@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { generate, solve } from '../src/core/gen.ts';
+import { makeTopo, ray, DIRS } from '../src/core/topo.ts';
+import { KINDS, dailyRef, dayKey, freeRef, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
+import { MASKS } from '../src/core/masks.ts';
+import { Track } from '../src/render/track.ts';
+
+const refs = [...Array.from({ length: 150 }, (_, i) => journeyRef(i + 1)), ...KINDS.flatMap(k => [0, 1, 2, 3].flatMap(d => [1, 2, 3, 4].map(s => freeRef(k, d, s * 9973)))),
+  ...Array.from({ length: 40 }, (_, i) => dailyRef(dayKey(new Date(2027, 0, 1 + i))))];
+const levels = refs.map(r => ({ r, l: generate(specFor(r)) }));
+
+test('長方體拓撲：每一步可逆，四次翻稜回到原點', () => {
+  const t = makeTopo({ kind: 'box', a: 3, b: 4, c: 5 });
+  assert.equal(t.count, 2 * (12 + 20 + 15));
+  for (let c = 0; c < t.count; c++) for (let d = 0; d < 6; d++) {
+    const e = t.next[c * 6 + d];
+    if (d >> 1 === t.nor[c] >> 1) { assert.equal(e, -1); continue; }
+    const back = t.next[(e >> 3) * 6 + ((e & 7) ^ 1)];
+    assert.equal(back >> 3, c); assert.equal((back & 7) ^ 1, d);
+    let k = c, q = d, n = 0;
+    do { const f = t.next[k * 6 + q]; k = f >> 3; q = f & 7; n++; } while (!(k === c && q === d));
+    const ax = [0, 1, 2].filter(a => a === d >> 1 || a === t.nor[c] >> 1);
+    assert.equal(n, 2 * ax.reduce((s, a) => s + [3, 4, 5][a], 0));
+  }
+});
+
+test('關卡：可解、無重疊、路徑連續、填滿度', () => {
+  for (const { r, l } of levels) {
+    const id = refKey(r), t = l.topo, seen = new Set<number>();
+    assert.ok(l.stats.ok, id); assert.ok(l.stats.fill > 0.8, `${id} fill ${l.stats.fill}`); assert.ok(l.arrows.length >= 4, id);
+    l.arrows.forEach((a, i) => {
+      assert.ok(a.cells.length >= 2, id);
+      a.cells.forEach((c, k) => {
+        assert.ok(t.solid[c] && !seen.has(c), id); seen.add(c);
+        if (k) assert.ok([0, 1, 2, 3, 4, 5].some(d => t.next[a.cells[k - 1] * 6 + d] >> 3 === c && t.next[a.cells[k - 1] * 6 + d] >= 0), id);
+      });
+      const h = a.cells.at(-1)!, p = a.cells.at(-2)!;
+      assert.equal(t.next[h * 6 + (a.dir ^ 1)] >> 3, p, id + ' 箭頭後第一節要直');
+      assert.deepEqual(l.rays[i], ray(t, h, a.dir, l.spec.wrap));
+      assert.ok(!l.rays[i].some(c => a.cells.includes(c)), id + ' 不會撞到自己');
+    });
+  }
+});
+
+test('任何順序亂放都不會卡死', () => {
+  for (const { r, l } of levels.filter((_, i) => i % 3 === 0)) {
+    const occ = new Int32Array(l.topo.count).fill(-1);
+    l.arrows.forEach((a, i) => a.cells.forEach(c => (occ[c] = i)));
+    const left = new Set(l.arrows.keys()); let n = 0;
+    while (left.size) {
+      const f = [...left].filter(i => l.arrows[i].lock <= n && l.rays[i].every(c => occ[c] < 0));
+      assert.ok(f.length, refKey(r));
+      const i = f[(Math.random() * f.length) | 0];
+      left.delete(i); n++; l.arrows[i].cells.forEach(c => (occ[c] = -1));
+    }
+  }
+});
+
+test('同一關每次產生都相同；連結可往返', () => {
+  for (const { r, l } of levels.filter((_, i) => i % 9 === 0)) {
+    assert.deepEqual(generate(specFor(r)).arrows, l.arrows);
+    assert.deepEqual(parseRef(refKey(r)), r);
+  }
+  for (const bad of ['', 'x', 'journey-0', 'journey-', 'free-cube-9-a', 'free-zzz-1-a', 'daily-1', 'free-cube-1-__proto__']) assert.equal(parseRef(bad), null);
+});
+
+test('軌道：弧長連續、法線不扭轉、停點落在格中心', () => {
+  for (const { r, l } of levels.filter((_, i) => i % 7 === 0)) l.arrows.forEach((a, i) => {
+    const tk = new Track(l.topo, a.cells, a.dir, l.rays[i]), f = () => ({ p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] }) as { p: [number, number, number]; t: [number, number, number]; n: [number, number, number] };
+    let q = tk.at(-0.1, f());
+    for (let s = -0.05; s < tk.exit + 2; s += 0.05) {
+      const c = tk.at(s, f()), d = Math.hypot(...c.p.map((v, k) => v - q.p[k]));
+      assert.ok(d > 0.044 && d < 0.0505, `${refKey(r)} ${d}`);
+      assert.ok(Math.abs(c.t[0] * c.n[0] + c.t[1] * c.n[1] + c.t[2] * c.n[2]) < 1e-6);
+      assert.ok(Math.abs(Math.hypot(...c.n) - 1) < 1e-6);
+      q = c;
+    }
+    const h = tk.at(tk.body, f()).p, hp = l.topo.pos[a.cells.at(-1)!];
+    assert.ok(Math.hypot(...h.map((v, k) => v - hp[k])) < 1e-6);
+    assert.deepEqual([...tk.at(tk.body, f()).t].map(Math.round), [...DIRS[a.dir]].map(Math.round));
+  });
+});
+
+test('所有圖形都填得出像樣的盤面', () => {
+  for (const mask of Object.keys(MASKS)) {
+    const l = generate({ shape: { kind: 'flat', w: 12, h: 13, mask }, wrap: 0, len: [2, 7], bend: 0.5, hard: 0.6, locks: 0, seed: 5 });
+    assert.ok(l.stats.ok && l.stats.fill > 0.85, mask + l.stats.fill);
+    assert.ok(solve(l.arrows, l.rays, Int32Array.from({ length: l.topo.count }, (_, c) => l.arrows.findIndex(a => a.cells.includes(c)))).ok);
+  }
+});
