@@ -1,0 +1,12 @@
+piano.mp3, strings.mp3
+  Versilian Studios Chamber Orchestra 2: Community Edition (VSCO 2 CE), Sam Gossner 等
+  CC0 1.0 Universal  https://creativecommons.org/publicdomain/zero/1.0/
+  經由 npm 套件 @minicut/music-samples-1、@minicut/music-samples-2 取得；裁切、濾波、調整音量、轉檔。
+
+guitar.mp3
+  tonejs-instruments（guitar-nylon），Nicholaus P. Brosowsky
+  CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+  經由 npm 套件 tonejs-instrument-guitar-nylon-mp3 取得；裁切、濾波、調整音量、轉檔。
+
+kalimba.mp3, rhodes.mp3, vibes.mp3, bass.mp3
+  由本專案的 tools/samples.cjs 以泛音模型產生，與程式碼同為 MIT。
