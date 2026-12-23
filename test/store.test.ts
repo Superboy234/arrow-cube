@@ -33,3 +33,11 @@ test('備份：來回一致，壞的擋下', async () => {
   disk.clear(); const a = await open('b1'); a.data.next = 5; a.data.saves.journey = save('journey-5'); const code = a.backup(); a.wipe(); assert.equal(a.data.next, 1); assert.ok(a.restore(code)); assert.equal(a.data.next, 5); assert.equal(a.data.saves.journey?.key, 'journey-5');
   for (const bad of ['', '{}', '{"v":1,"next":"9"}', '{"v":1,"stars":{"<img>":1}}', '{"v":1,"settings":{"music":"x"}}']) assert.ok(!a.restore(bad), bad); assert.equal(a.data.next, 5);
 });
+test('四軌音遊：設定與成績壞掉會換回預設，兩個分頁的成績取好的', async () => {
+  disk.clear(); const { clean } = await open('l0'), def = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
+  const d = clean({ v: 1, settings: { lanes: { keys: ['KeyA', 'KeyA', 'KeyS', 'KeyL'], speed: 99, lag: 'x', level: 12 } }, lanes: { 'soda:1': { acc: 9000, combo: 5, full: 0 }, bad: 3 } })!;
+  assert.deepEqual(d.settings.lanes.keys, def); assert.equal(d.settings.lanes.speed, 2); assert.equal(d.settings.lanes.lag, 0); assert.equal(d.settings.lanes.level, 7); assert.deepEqual(Object.keys(d.lanes), ['soda:1']);
+  assert.deepEqual(clean({ v: 1 })!.settings.lanes.keys, def); assert.deepEqual(clean({ v: 1 })!.lanes, {});
+  const a = await open('l1'), b = await open('l2'); a.data.lanes['soda:1'] = { acc: 9000, combo: 50, full: 0 }; a.persist(); b.data.lanes['soda:1'] = { acc: 8000, combo: 90, full: 1 }; b.persist(); assert.deepEqual(b.data.lanes['soda:1'], { acc: 9000, combo: 90, full: 1 });
+  const code = b.backup(); b.wipe(); assert.deepEqual(b.data.lanes, {}); assert.ok(b.restore(code)); assert.equal(b.data.lanes['soda:1'].combo, 90);
+});

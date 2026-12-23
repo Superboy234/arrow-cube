@@ -29,6 +29,7 @@
 | `src/core/levels.ts` | 關卡編號、難度參數、分享連結格式、玩法位元 `MOD` |
 | `src/core/assault.ts`、`src/core/twist.ts` | Boss 出招與改路，純函式 |
 | `src/core/chart.ts`、`src/rhythm.ts` | 核心戰：排譜、判定與繪圖 |
+| `src/core/lanes.ts`、`src/lanes.ts`、`src/lanes.css` | 四軌音遊（從配樂選單進入的小遊戲）：譜面、判定與畫面、版位 |
 | `src/core/side.ts` | 開場朝向：四個方向挑正面能走的箭最多的 |
 | `src/main.ts` | 流程、介面、輸入、鎖鏈與標記、結算 |
 | `src/render/scene.ts` | 方塊、起飛與撞擊特效，決定每支箭這一幀的姿態 |
@@ -53,6 +54,8 @@
 - **Boss 改路**：`core/twist.ts` 放一塊彎道或開一條稜線，每個候選都先把剩下的箭放完一遍，放得完才採用。彎道磚沒有箭要走就收掉（`bendsOf`），不然外層打掉後會飄在半空中。
 - **打擊感** 集中在 `scene.ts` 的 `slam`（定格、閃白、震動、往鏡頭頂）與 `audio.ts` 的 `thud`。安靜模式不定格、不閃。
 - **核心戰**（音遊）：`core/chart.ts` 由曲子的旋律與鼓點排譜，`rhythm.ts` 判定與繪圖。光圈從四周收向核心，貼上判定圈時點、滑、按住；左右拇指各管半邊。難度表是 `LEVELS`，套路（交互、階梯、縱連、折返、雙押）依曲子段落挑。音符要落在聽得到的拍子上，別為了湊密度塞進沒有聲音的格子。中段有兩小節過場（`Io.scene`），點一下就跳過，音樂不停。漏太多會被震開，外殼長回一部分。
+- **四軌音遊** 跟核心戰是兩回事，互不影響。譜面前四級直接轉換 `chart()` 的結果（滑變成點，按住只留一軌，彎變成另一隻手的點），第五級起由 `lanes()` 照同一份乾跑加密並重排軌道；`fits` 是「手按不按得出來」的唯一標準，`RANKS` 是難度表。慢歌聽得到的格子少，最高級也密不起來，這是刻意的。改了 `chart()` 這裡的譜也會變。
+- **四軌音遊的生命週期**：開著時 `wakeUp` 不排下一格，首頁整個停住，背景留著最後一格；離開一律走 `goHome`。暫停不凍結音訊，而是 `endDuel` 後從那一小節重新 `duel`，前面有預備拍。有搖擺的歌（`swing`）弱拍會晚一點，音符時間要一起加。`聲音延遲` 會動畫面與判定，`判定偏移` 只動判定。裡面沒有教學，舊版就是示範教學卡住才一直沒有音符，不要加回來。
 - **核心的外形** 由 `formOf` 依曲子決定，過場後換成下一種，光圈跟著變形（`rhythm.ts` 的 `shape`）。
 - **最後一層** 不會一面一面開：`crackShell` 依剩下的箭加裂痕（`uCrack`），全清掉才由 `wakeCore` 一起揭開。
 - **離線版**：`npm run build:offline` 用 vite 的 `offline` 模式把音色與字型塞進程式，再由 `tools/offline.mjs` 併成一個 HTML。這個模式不註冊 service worker，分享連結指向線上版。
@@ -119,6 +122,7 @@ URL='http://127.0.0.1:5200/?debug' node tools/e2e.cjs      # 互動流程，也�
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-boss.cjs # 連擊與 Boss 戰，可以跟上一個同時跑
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-settings.cjs # 設定頁
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-safe.cjs     # 存檔、返回鍵、鍵盤與朗讀、畫面中斷
+URL='http://127.0.0.1:5200/?debug' node tools/e2e-lanes.cjs    # 四軌音遊；會用真的按鍵對拍，機器太忙會誤判。ONLY=desk、touch、mute 可分開跑
 URL='http://127.0.0.1:5200/?debug' node tools/play.cjs     # 用觸控把幾關玩到底
 URL='http://127.0.0.1:5200/?debug' node tools/promo.cjs    # 重拍 README 與分享圖
 npx vite --port 5311 --strictPort --host 127.0.0.1         # 音訊檢查要連開發伺服器
