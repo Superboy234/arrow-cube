@@ -12,7 +12,7 @@ async function render({ id, lv, T, spam, swap, solo }) {
     c[f] = () => { const n = make(), a = n.start.bind(n), z = n.stop.bind(n); let e; n.start = (t, ...r) => { spans.push(e = [t, Infinity]); open.add(e); a(t, ...r); }; n.stop = t => { e[1] = t; open.delete(e); z(t); }; return n; };
   }
   if (solo) s.musicVol = 0;
-  s.play(id); s.attach(c); s.setIntensity(lv); s.intensity = lv; s.pump(0.3);
+  s.play(id); s.attach(c); await s.ready; s.setIntensity(lv); s.intensity = lv; s.pump(0.3);
   const all = ['press', 'ui', 'hit', 'locked', 'unlockChime', 'win', 'lose', 'face', 'burn', 'pierceReady', 'pierce', 'rushNext', 'medal'];
   let n = 0, beatBad = 0;
   for (let t = 0.2; t < T - 0.05; t += 0.2) c.suspend(t).then(() => {
