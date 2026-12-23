@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, relative } from 'node:path';
 const walk = d => readdirSync(d).flatMap(f => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
-const files = walk('dist').filter(f => !/(sw\.js|og\.png|\.zip|(back|lead)-[\w-]+\.mp3)$/.test(f)).sort();
+const files = walk('dist').filter(f => !/(sw\.js|og\.png|\.zip|(back|lead)-[\w-]+\.mp3)$|assets.rearrange./.test(f)).sort();
 const h = createHash('sha256'); files.forEach(f => h.update(f).update(readFileSync(f)));
 const list = ['./', ...files.map(f => './' + relative('dist', f).replaceAll('\\', '/'))];
 writeFileSync('dist/sw.js', `const V='arrow-cube-${h.digest('hex').slice(0, 12)}',F=${JSON.stringify(list)};
@@ -13,8 +13,8 @@ const put=async(c,u)=>{const h=u.startsWith('./assets/'),x=h&&await old(u);retur
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>Promise.all(F.map(u=>put(c,u)))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('arrow-cube-')&&x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||r.cache==='no-store'||new URL(r.url).origin!==location.origin||r.url.endsWith('.zip'))return;
-// 成品曲一首四 MB，打到那首 Boss 才下載，下載過就留著
-if(/-(back|lead)-[\w-]+\.mp3$/.test(r.url)){e.respondWith(caches.open('arrow-tracks').then(async c=>{const h=await c.match(r.url);if(h)return h;const x=await fetch(r);if(x.ok)c.put(r.url,x.clone());return x}));return}
+// 成品曲一首兩到四 MB，輪到才下載，下載過就留著
+if(/-(back|lead)-[\w-]+\.mp3$|\/assets\/rearrange\//.test(r.url)){e.respondWith(caches.open('arrow-tracks').then(async c=>{const h=await c.match(r.url);if(h)return h;const x=await fetch(r);if(x.ok)c.put(r.url,x.clone());return x}));return}
 // 開頁先問伺服器；2.5 秒沒回應就用快取開，不讓連得上卻不通的網路把人卡在空白畫面
 if(r.mode==='navigate'){const hit=()=>caches.match('./index.html',{ignoreVary:true}),net=fetch(r.url,{cache:'no-cache'}).then(x=>{if(!x.ok)throw 0;return x}).catch(hit);e.respondWith(Promise.race([net,new Promise(s=>setTimeout(s,2500)).then(hit).then(x=>x||net)]));return}
 e.respondWith(caches.match(r,{ignoreSearch:true,ignoreVary:true}).then(x=>x||fetch(r)))});

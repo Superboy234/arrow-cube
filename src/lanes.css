@@ -16,7 +16,7 @@ body.lanes :is(#field, #ui, #badges, #fx, #calls, #mark, #ring) { visibility: hi
 #lanes [data-s=pick] .scroll { flex: 1; min-height: 0; }
 #lanes [data-s=pick] footer { flex: none; padding-top: 6px; }
 #lanes .tr { min-height: 54px; } #lanes .tr .ck { opacity: .72; min-height: 46px; } #lanes .tr.on .ck { opacity: 1; color: var(--accent); }
-#lanes .tr .chip { flex-direction: column; justify-content: center; gap: 0; min-width: 82px; padding: 0 10px; line-height: 1.2; } #lanes .tr .chip small { opacity: .75; font-variant-numeric: tabular-nums; }
+#lanes .tr .chip { flex-direction: column; justify-content: center; gap: 0; flex: none; width: 76px; padding: 0 4px; font-size: 15px; line-height: 1.2; } #lanes .tr .chip small { opacity: .75; font-variant-numeric: tabular-nums; }
 .lnlv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; } .lnlv .chip { justify-content: center; padding: 0 4px; min-height: 42px; font-size: 15px; }
 .lnmode { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; } .lnmode .chip { justify-content: center; }
 .lnkeys span { display: grid; gap: 4px; font-size: 14px; color: var(--soft); text-align: center; } .lnkeys span .kb { color: var(--ink); }
@@ -31,6 +31,7 @@ body.lanes :is(#field, #ui, #badges, #fx, #calls, #mark, #ring) { visibility: hi
 
 /* 暫停與結算擺正中間，不用讓開方塊 */
 @media (min-width: 620px) and (min-height: 481px), (orientation: landscape) { #lanes .sheet:is([data-s=pause], [data-s=end]) { left: 0; right: 0; top: 50%; bottom: auto; margin: 0 auto; translate: 0 -50%; width: min(420px, 60vw); max-width: none; } }
+@media (max-width: 380px) { #lanes .tr { gap: 4px; } #lanes .tr .chip { width: 66px; font-size: 14px; } #lanes .tr .ck { font-size: 15px; } }
 /* 桌機與平板 */
 @media (min-width: 620px) and (min-height: 620px) { #lanes .sheet { max-width: 560px; } .lnbar { max-width: 460px; left: 0; right: 0; margin: 0 auto; padding: 0 6px; } }
 /* 橫向手機：左邊歌單、右邊級數與開始；遊玩時按鈕靠兩側，不壓到軌道 */

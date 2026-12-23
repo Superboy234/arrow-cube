@@ -10,9 +10,11 @@ import { backRay, tailDir } from './core/topo.ts';
 import { CHAPTER, genOf, KINDS, MOD, MODS, dailyRef, dayKey, freeRef, journeyKind, journeyRef, parseRef, refKey, rushRef, specFor, type Kind, type Ref } from './core/levels.ts';
 import { LAIR, THEMES } from './themes.ts';
 import { LOG, VERSION } from './changelog.ts';
+import { CREDITS } from './credits.ts';
 import { BOSS_IDS, Sound, type BossId, type TrackId } from './audio.ts';
 import { Music } from './music.ts';
 import { LaneGame } from './lanes.ts';
+import { onset } from './core/rearrange.ts';
 import { Backdrop } from './render/backdrop.ts';
 import { Geo, WALLS } from './render/geo.ts';
 import { SKINS } from './skins.ts';
@@ -21,7 +23,7 @@ import { MEDALS } from './medals.ts';
 import { Dizzy, GOLD_ODDS, GUEST_ODDS, Guest, snow, Den } from './eggs.ts';
 import { haptics, hapticKind } from './haptics.ts';
 import { data, noDisk, persist, sync, wipe, backup, restore, PREFS, newest, putSave, takeAside, type SaveMode } from './store.ts';
-import { t, type Key } from './i18n.ts';
+import { songName, t, type Key } from './i18n.ts';
 import { isReady, prepare, take } from './maker.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
@@ -143,13 +145,20 @@ const OFFLINE = import.meta.env.MODE === 'offline';
 let tune: { key: string; id: TrackId } | null = null;
 function songFor(r: Ref): TrackId {
   if (r.mods === MOD.boss) return music.boss(r.seed + r.diff);
-  const key = [refKey(r), S.tune, S.pack, S.songs].join(), was = tune?.id;
-  if (tune?.key === key) return tune.id;
+  const key = [refKey(r), S.tune, S.pack, S.songs].join(); if (tune?.key === key) return tune.id;
+  tune = ahead?.key === key ? ahead : { key, id: draw(r, tune?.id) }; ahead = null; return tune.id;
+}
+/** 先抽好的下一首；重編版要趁這一局快結束時先下載 */
+let ahead: { key: string; id: TrackId } | null = null;
+function draw(r: Ref, was?: TrackId): TrackId {
   const n = r.mode === 'free' ? r.seed : r.mode === 'journey' ? (S.tune === 'three' ? Math.floor((r.n - 1) / 3) : r.n - 1) : r.n;
   let id = music.pick(S.tune === 'random' ? Math.floor(Math.random() * 997) : S.tune === 'keep' ? 0 : n);
   if (S.tune === 'random' || S.tune === 'each') for (let k = 1; id === was && k < 9; k++) id = music.pick(n + k); // 不連播同一首
-  tune = { key, id }; return id;
+  return id;
 }
+/** 這一局解到六成：把下一關的歌先抓回來。Boss 戰與衝刺也算進去，同一首就不用抓 */
+function cue() { if (rush || tuned === g) return; tuned = g; const r = nextRef(g.ref); if (r.mods === MOD.boss) { void sound.queue(songFor(r)); return; } ahead = { key: [refKey(r), S.tune, S.pack, S.songs].join(), id: draw(r, sound.track as TrackId) }; void sound.queue(ahead.id); }
+let tuned: Game | null = null;
 function floater(text: string, x: number, y: number, cls = '') {
   const e = document.createElement('b'); e.textContent = text; e.className = cls; e.style.left = Math.max(50, Math.min(W - 50, x)) + 'px'; e.style.top = Math.max(110, y) + 'px';
   fx.append(e); setTimeout(() => e.remove(), 1000);
@@ -348,7 +357,7 @@ function goHome() {
   if (stale) { location.reload(); return; }
   const kept = homeRef(), stay = !!g && !!kept && onStage(kept, saved(kept.mode as SaveMode)!.gone);
   leaving = true; titled = false;
-  homeDay = dayKey(); closeSheet(); setCoach(null); sound.clear(); bankRush(); rush = null; guest.leave(); snow($('#bg'), !S.calm); award(); fx.innerHTML = ''; calls.reset(); music.home(); back.setProgress(0.6); geo.setProgress(0.6);
+  homeDay = dayKey(); closeSheet(); setCoach(null); sound.clear(); sound.pinned = false; bankRush(); rush = null; guest.leave(); snow($('#bg'), !S.calm); award(); fx.innerHTML = ''; calls.reset(); music.home(); back.setProgress(0.6); geo.setProgress(0.6);
   const r = resumable(), today = data.daily[dayKey()], k = streak();
   const mainRef = r ?? journeyRef(data.next);
   const label = mainRef.mode === 'journey' ? t('level', { n: mainRef.n }) : mainRef.mode === 'daily' ? t('daily') : t(mainRef.kind);
@@ -395,11 +404,11 @@ function start(ref: Ref, fresh = false) {
   const tool = (a: string, i: string, k: Key) => `<button data-a="${a}"><span class="round">${ic(i)}</span>${t(k)}</button>`;
   const from = $('.home', ui), same = $('.hud .mid', ui)?.firstChild?.textContent === title; bye(from); // 同一個標題（重來、衝刺換題）就不淡入，免得像閃一下
   ui.innerHTML = `<div class="hud ${from ? 'in' : same ? '' : 're'}"><div class="top"><button class="round" data-a="home" aria-label="${t('home')}">${ic(I.back)}</button><div class="mid">${title}<small id="left"></small></div><div class="hearts" id="hearts" role="img"></div></div>
-    ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${hpBar(level)}</div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${t(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
+    ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${hpBar(level)}</div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${songName(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
     <div class="tools">${tool('restart', I.redo, 'restart')}${tool('hint', I.bulb, 'hint')}${ref.mods === MOD.volley || ref.mods === MOD.reverse ? `<div class="skills">${ref.mods === MOD.volley ? tool('volley', I.volley, 'volley') : tool('reverse', I.reverse, 'reverse')}<div class="en" id="en" role="img"></div></div>` : tool('view', I.view, 'view')}</div></div>`;
   applyTheme(chapterOf(ref)); dizzy.reset(); guest.leave();
   if (!rush && !level.layer && Math.random() < GUEST_ODDS) guest.invite(theme.id);
-  sound.play(songFor(ref)); armed = -1; keepAwake(); if (again) { const b = $('#prog', ui); b.style.transform = `scaleX(${order.length / level.arrows.length})`; void b.offsetWidth; } paintHud(); paintRun(); paintEnergy();
+  sound.pinned = false; sound.play(songFor(ref)); armed = -1; keepAwake(); if (again) { const b = $('#prog', ui); b.style.transform = `scaleX(${order.length / level.arrows.length})`; void b.offsetWidth; } paintHud(); paintRun(); paintEnergy();
   const game = g;
   const seat = (load: () => void) => {
     insets(); stage.autoSpin = 0; stage.form = formNow()[0]; load(); back.fresh(); held = false;
@@ -437,7 +446,7 @@ function paintHud(pop = false) {
   } else $('#prog').style.transform = `scaleX(${g.gone.size / n})`;
   if (g.level.layer) sound.setPhase(phase());
   sound.setIntensity(rush ? 0.75 : g.core ? 1 : g.level.layer ? 0.38 + (g.gone.size / n) * 0.6 : 0.08 + (g.gone.size / n) * 0.92);
-  stage.setProgress(g.gone.size / n); back.setProgress(g.gone.size / n); geo.setProgress(g.gone.size / n);
+  if (g.gone.size > n * 0.6) cue(); stage.setProgress(g.gone.size / n); back.setProgress(g.gone.size / n); geo.setProgress(g.gone.size / n);
 }
 /** 血條一段：變短就震一下，歸零那一刻整段炸開 */
 const hpWas = new WeakMap<Element, number>();
@@ -812,7 +821,7 @@ const CORE = 3;
 const duelLevel = () => { const n = shells(); return Math.max(0, Math.min(5, (n.length > 2 ? 4 : n[0] - 3) + (S.pace === 'slow' ? -1 : S.pace === 'fast' ? 1 : 0) - (S.calm || S.zen ? 1 : 0) - g.eased)); };
 let score: { key: string; c: Chart } | null = null;
 function chartNow() {
-  const id = sound.track, lv = duelLevel(), key = [id, lv, shells().length, g.ref.seed % 2].join(); if (score?.key === key) return score.c;
+  const id = sound.track, lv = duelLevel(), key = [id, sound.arranged, lv, shells().length, g.ref.seed % 2].join(); if (score?.key === key) return score.c;
   const c = chart(id, sound.tune, Sound.prototype, lv, shells().length); score = { key, c: g.ref.seed % 2 ? mirror(c) : c }; return score.c;
 }
 /** 連續幾個完美 */
@@ -852,7 +861,7 @@ function coreBar() { coreAtHit = duel.progress; const e = $('#hp .core', ui), w 
 const first = () => (g.round ? Math.max(0, chartNow().blocks.findIndex(b => b.id === 'climax')) : 0);
 const from0 = () => { const c = chartNow(); return c.blocks[first()].from * c.steps / c.len; };
 function showCore() {
-  if (g.core || g.over) return; g.core = CORE; stage.orbitEnd(); stage.wakeCore(); if (!g.knocks) sound.shatter(1); if (shells().length > 2 && !g.round) prepare(roundSpec(g.ref)); sound.pierceReady(); haptics.unlock(); back.pulse('win', 0.8); live.textContent = t('coreUp');
+  if (g.core || g.over) return; g.core = CORE; sound.pinned = true; stage.orbitEnd(); stage.wakeCore(); if (!g.knocks) sound.shatter(1); if (shells().length > 2 && !g.round) prepare(roundSpec(g.ref)); sound.pierceReady(); haptics.unlock(); back.pulse('win', 0.8); live.textContent = t('coreUp');
   if (g.hearts < 3 && !S.zen && !g.knocks && !g.round) { g.hearts++; sound.star(1); } paintHud(true); store();
 }
 /** 極限 Boss：第一次打爆核心是假的。碎光散開、全場安靜、兩下心跳，核心重新凝聚，外面多長一層殼 */
@@ -1040,7 +1049,7 @@ function backupSheet() {
 }
 function logSheet() {
   data.ver = VERSION; persist(); $('.ver i', ui)?.remove();
-  sheet(`${head('log')}<div class="scroll log">${LOG.map((r, i) => `<h3>v${r.v}${i ? '' : `<b>${t('current')}</b>`}<time>${r.date.replaceAll('-', '/')}</time></h3><ul>${r[S.lang].map(x => `<li>${x}</li>`).join('')}</ul>`).join('')}</div>`);
+  sheet(`${head('log')}<div class="scroll log">${LOG.map((r, i) => `<h3>v${r.v}${i ? '' : `<b>${t('current')}</b>`}<time>${r.date.replaceAll('-', '/')}</time></h3><ul>${r[S.lang].map(x => `<li>${x}</li>`).join('')}</ul>`).join('')}<details class="cred"><summary>${t('credits')}</summary>${CREDITS[S.lang]}</details></div>`);
 }
 function lookSheet() {
   const n = starSum(), th = ['auto', ...THEMES.map(x => x.id)].map(id => { const x = THEMES.find(y => y.id === id); return `<button class="chip" aria-pressed="${S.theme === id}" data-a="theme:${id}">${x ? `<b style="background:${x.arrows[0]};border-color:${x.bg[0]}"></b>` : ''}${t(id as Key)}</button>`; }).join('');
@@ -1467,7 +1476,7 @@ void Promise.race([document.fonts.load('20px Huninn', '第關').catch(() => {}),
 if (link) { history.replaceState(null, '', location.pathname + location.search); start(link); }
 requestAnimationFrame(loop);
 
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { game: { get g() { return g; }, stage, tap, blocker, isFree, bestFree, canReverse, locked, start, journeyRef, freeRef, dailyRef, data, sound, act, duel, lanes, haptics, get rush() { return rush; }, fire, back, guest, snow, get chains() { return chains; }, get sel() { return sel; }, before, clears, parseRef, calls, ready, prepare, isReady, specFor, generate } });
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { game: { get g() { return g; }, stage, tap, blocker, isFree, bestFree, canReverse, locked, start, journeyRef, freeRef, dailyRef, data, sound, act, duel, lanes, onset, haptics, get rush() { return rush; }, fire, back, guest, snow, get chains() { return chains; }, get sel() { return sel; }, before, clears, parseRef, calls, ready, prepare, isReady, specFor, generate } });
 // 更新：新版下載好就換上。在首頁直接重新整理，遊玩中等回到首頁再換，不打斷這一局
 const WORKER = import.meta.env.PROD && !OFFLINE && 'serviceWorker' in navigator;
 /** 快取整個遊戲；等畫面與音色都到了才做，不跟它們搶網路 */

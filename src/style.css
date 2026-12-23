@@ -447,3 +447,9 @@ body.duel .tools, body.duel .np { opacity: 0; pointer-events: none; } body.duel 
 }
 /* 極窄的直式螢幕：標題讓開愛心，連擊跳大時先收起曲名，不要疊在一起 */
 @media (max-width: 350px) and (orientation: portrait) { .top .mid { font-size: 16px; } .hearts { gap: 2px; padding-right: 2px; } .hearts svg { width: 18px; height: 18px; } .hud.hot:not(:has(.run)) .np { opacity: 0; } }
+/* 三個版本並排：曲名留得住，正在播的才顯示圖示 */
+[data-k=music] .tr .chip { padding: 0 9px; font-size: 14px; min-height: 42px; } [data-k=music] .tr .ck { gap: 8px; font-size: 16px; } .np.now small { font-size: 13px; color: var(--soft); }
+@media (max-width: 430px) { [data-k=music] .tr { gap: 4px; } [data-k=music] .tr .chip[aria-pressed=false] .ic { display: none; } }
+/* 更新紀錄最下面的授權 */
+.cred { margin-top: 18px; border-top: 1px solid color-mix(in srgb, var(--dot) 45%, transparent); font-size: 14px; color: var(--soft); } .cred summary { min-height: 48px; display: flex; align-items: center; color: var(--ink); font-size: 16px; cursor: pointer; pointer-events: auto; list-style: none; } .cred summary::after { content: '＋'; margin-left: auto; } .cred[open] summary::after { content: '－'; }
+.cred p { margin-bottom: 10px; line-height: 1.5; } .cred b { display: block; font-weight: 400; color: var(--ink); } .cred a { color: var(--accent); pointer-events: auto; }

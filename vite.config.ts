@@ -40,7 +40,12 @@ const fontCheck = (): Plugin => ({
 /** 離線版沒有檔案可以預先下載；留著那行，字型就會被分出去、併不進樣式 */
 const noPreload = (): Plugin => ({ name: 'no-preload', transformIndexHtml: { order: 'pre', handler: html => html.replace(/<link rel="preload"[^>]*>\n?/g, '') } });
 
+/** 離線單檔版不帶重編包（五十幾 MB）：整張清單換成空的，選單就不會出現 */
+const noTapes = (): Plugin => ({ name: 'no-tapes', enforce: 'pre', load: id => (/\/src\/tracks\/rearrange\.ts$/.test(id) ? `export const ARRANGED = [], tapeUrl = () => '', scoreUrl = () => '';` : null) });
+/** 重編包放在自己的資料夾，service worker 才認得出來；樂譜再小也不併進程式 */
+const tapes = /(?:deliver|tracks)[\\/]rearrange[\\/]/;
+
 // offline：音色與字型全部塞進程式，再由 tools/offline.mjs 併成一個 HTML
 export default defineConfig(({ mode }) => mode === 'offline'
-  ? { base: './', plugins: [slim(), fontCheck(), noPreload()], publicDir: false, build: { outDir: 'dist-offline', target: 'es2022', assetsInlineLimit: 1e8, chunkSizeWarningLimit: 1e5 } }
-  : { base: './', plugins: [slim(), fontCheck(), inlineCss()], build: { target: 'es2022', chunkSizeWarningLimit: 900 } });
+  ? { base: './', plugins: [noTapes(), slim(), fontCheck(), noPreload()], publicDir: false, build: { outDir: 'dist-offline', target: 'es2022', assetsInlineLimit: 1e8, chunkSizeWarningLimit: 1e5 } }
+  : { base: './', plugins: [slim(), fontCheck(), inlineCss()], build: { target: 'es2022', chunkSizeWarningLimit: 900, assetsInlineLimit: f => (tapes.test(f) ? false : undefined), rollupOptions: { output: { assetFileNames: a => (a.originalFileNames.some(f => tapes.test(f)) ? 'assets/rearrange/[name]-[hash][extname]' : 'assets/[name]-[hash][extname]') } } } });

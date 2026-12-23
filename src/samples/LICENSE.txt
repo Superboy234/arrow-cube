@@ -12,3 +12,10 @@ kalimba.mp3, rhodes.mp3, vibes.mp3, bass.mp3
   由本專案的 tools/samples.cjs 以泛音模型產生，與程式碼同為 MIT。
 
 remix、原創新曲與 Boss 曲都沒有新增取樣：沿用以上音色，其餘（低音、風琴、合成器、鼓、破音）由 src/audio.ts 即時合成。
+
+Rearrange 音樂包（studio/deliver/rearrange）
+  弦樂、銅管、鋼琴：VSCO 2 CE，CC0 1.0（同上）
+  其他真實樂器：tonejs-instruments，Nicholaus P. Brosowsky，CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+    尼龍吉他原始錄音：quartertone「ClassicalGuitar-multisampled」（Freesound），CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+    木吉他原始錄音：University of Iowa Musical Instrument Samples；電吉他、電貝斯、薩克斯風：Karoryfer；長笛、豎琴、低音提琴、小號：VSCO 2 CE
+  經裁切、濾波、變調、混音後做成成品音檔。鼓與合成器由 studio/ 的程式產生。
