@@ -1,6 +1,8 @@
 <div align="center">
 
-<a href="https://superboy234.github.io/arrow-cube/"><img src="docs/banner.jpg" alt="箭頭方塊：半透明的正方體，六個面上都是箭"></a>
+<a href="https://superboy234.github.io/arrow-cube/">
+  <img src="docs/banner.jpg" width="100%" alt="箭頭方塊：片名由一支支箭排成，旁邊是懸在日蝕前的半透明方塊，幾支箭正往外飛">
+</a>
 
 <h1>箭頭方塊</h1>
 
@@ -24,9 +26,28 @@
 
 ## 畫面
 
-| 首頁 | 連擊 | 旅程抽到連動 | 圖形盤面 |
-|:---:|:---:|:---:|:---:|
-| <img src="docs/home.jpg" width="190" alt="首頁：旅程、每日一題、限時衝刺、自選等入口"> | <img src="docs/combo.jpg" width="190" alt="連擊 12 支，方塊的邊框發亮"> | <img src="docs/journey.jpg" width="190" alt="旅程第 51 關，成對的箭用鎖鏈相連"> | <img src="docs/shape.jpg" width="190" alt="排成愛心輪廓的平面盤面"> |
+<table>
+  <tr>
+    <td width="33%"><img src="docs/loop-play.webp" width="100%" alt="按住箭先看路線，放手後它滑出方塊"></td>
+    <td width="33%"><img src="docs/loop-fold.webp" width="100%" alt="箭翻過方塊的稜線，從另一面飛走"></td>
+    <td width="33%"><img src="docs/loop-combo.webp" width="100%" alt="一支接一支放走，連擊數往上跳，方塊的邊框越來越亮"></td>
+  </tr>
+  <tr>
+    <td align="center">放箭</td>
+    <td align="center">翻稜</td>
+    <td align="center">連擊</td>
+  </tr>
+</table>
+
+<div align="center">
+
+<a href="https://superboy234.github.io/arrow-cube/film/trailer.mp4"><img src="docs/trailer-poster.jpg" width="100%" alt="播放預告片：核心戰打到一半，光圈從四周收向核心"></a>
+
+**[▶ 預告片](https://superboy234.github.io/arrow-cube/film/trailer.mp4)** · [直式版](https://superboy234.github.io/arrow-cube/film/trailer-vertical.mp4) · [English](https://superboy234.github.io/arrow-cube/film/trailer-en.mp4)（35 秒，有聲音）
+
+<sub>預告片和動圖都是遊戲實際畫面，預告片另外加了黑邊與景深，配樂是遊戲裡的曲子。橫幅是拿其中一關重新打光算的。</sub>
+
+</div>
 
 ## 怎麼玩
 
@@ -77,16 +98,23 @@ Boss 戰固定用立方，其他玩法都能換盤面。
 
 ### Boss 戰
 
-| 集氣出招 | 整顆裂開 | 核心對拍 |
-|:---:|:---:|:---:|
-| <img src="docs/boss-ring.jpg" width="250" alt="外層打破一面，露出內層的箭，Boss 用紅圈鎖定其中一支"> | <img src="docs/boss-crack.jpg" width="250" alt="最後一層只剩幾支箭，整顆方塊布滿裂痕"> | <img src="docs/boss-core.jpg" width="250" alt="核心現身，光圈正在往核心縮小"> |
+<table>
+  <tr>
+    <td width="50%"><img src="docs/loop-counter.webp" width="100%" alt="Boss 用紅圈鎖定一支箭，搶先放走它就能反擊"></td>
+    <td width="50%"><img src="docs/loop-core.webp" width="100%" alt="核心戰：光圈從四周收向核心，跟著曲子打回去"></td>
+  </tr>
+  <tr>
+    <td align="center">反擊</td>
+    <td align="center">核心戰</td>
+  </tr>
+</table>
 
 1. 清空一面就打破那面外牆。內層的箭會撞上還沒打破的外牆，所以先拆哪一面有差。
-2. 外圈集滿氣，Boss 就出招。**鎖定**：紅圈縮到底之前放走那支箭就能反擊，多震飛兩支；來不及扣一顆心。**護盾**：整顆亮起紅邊時先停手，硬放會被彈回來扣心。打破一面會中斷它的招。
+2. 外圈集滿氣，Boss 就出招。**鎖定**：期限內放走被圈住的箭就能反擊，前面有擋路的要先搬開；來不及扣一顆心。**護盾**：張開時先停手，硬放會被彈回來扣心。它還會放彎道、打開稜線、把箭補回來。
 3. 最後一層不會一面一面開，而是隨著箭變少，整顆越裂越多。
-4. 箭全部清空後核心現身。光圈貼上核心時點下去才算，點中三次過關。
+4. 箭全部清空後打核心戰，大約一分鐘：光圈從四周收向核心，跟著曲子點、滑、按住，左右拇指各管一邊，越後面越快。打到一半核心會變形，光圈跟著換樣子。漏太多會被震開，外殼長回一部分，打過的段落不用重來。
 
-難度越高、打得越深，出招越勤。自選的極限難度有三層，其他難度兩層。
+難度越高、打得越深、破的面越多，出招越勤。自選的極限難度有三層，其他難度兩層；極限的核心打爆一次還不算完。
 
 ## 操作
 
@@ -125,7 +153,7 @@ Boss 戰固定用立方，其他玩法都能換盤面。
 
 ### 配樂
 
-輪播共 13 首原創曲，每首都有 remix，其中兩首是電音。Boss 戰另有九首戰鬥曲：破殼、白夜、過載、鬼燈、深淵、假面舞會、狂奔、迴路、彗星，各有原版與 remix，隨戰況分三個階段推進。
+輪播共 13 首原創曲，每首都有 remix，其中兩首是電音。Boss 戰另有十首戰鬥曲：破殼、白夜、過載、鬼燈、深淵、假面舞會、狂奔、迴路、彗星、臨界，前九首各有原版與 remix，隨戰況分三個階段推進。
 
 配樂選單可以試聽、換音樂包、挑選要輪播的歌。盤面清得越多，編曲越滿；箭飛出去的音高會跟著當下的和弦。
 
@@ -140,7 +168,7 @@ Boss 戰固定用立方，其他玩法都能換盤面。
 - **Boss 出招節奏**：慢、標準、快。
 - **換歌**：每關、每三關、隨機或不換。
 - **備份與還原**：進度是一串文字，貼到另一台裝置就能接著玩。
-- **減少動態**：預設跟著系統設定，也能自己開關。開啟後 Boss 核心不用對拍。
+- **減少動態**：預設跟著系統設定，也能自己開關。開啟後核心戰的譜比較簡單，判定也比較寬。
 - **不扣愛心**：撞到不扣心，Boss 也不會出招，但每關最多一顆星。
 - **鍵盤與螢幕閱讀器**：可以只用鍵盤操作。愛心數、提示訊息與成就會寫進即時朗讀區。
 - **震動**：Android 支援完整震動。iPhone 的瀏覽器只開放點中箭時的單次輕觸感。
@@ -215,7 +243,7 @@ src/
 test/          單元測試
 ios/           iOS 外殼 App 與編譯腳本
 tools/         瀏覽器測試、截圖、字型與取樣工具
-docs/          README 用的圖
+docs/          README 用的圖與影片
 ```
 
 更多運作原理、設計決定和注意事項寫在 [HANDOFF.md](HANDOFF.md)。裡面有彩蛋清單，會爆雷。
@@ -251,6 +279,7 @@ node tools/play.cjs      # 用觸控事件玩幾關，檢查瞄準與結算
 | `node tools/balance.ts` | 齊發玩法的平衡 | 無 |
 | `node tools/stats.ts` | 列出各關的大小、箭數與填滿度 | 無 |
 | `python3 tools/font.py` | 重新產生字型，只收錄用到的字。改過介面文字就要跑 | Python 套件 fontTools 與 brotli |
+| `node tools/film.cjs` | 重拍影片、動圖與主視覺，[用法](tools/film/README.md) | Playwright 與 ffmpeg |
 | `node tools/icons.cjs` | 從 `public/icon.svg` 產生各尺寸圖示 | Playwright |
 | `node tools/samples.cjs <素材資料夾>` | 重新產生樂器取樣 | ffmpeg 與素材 |
 

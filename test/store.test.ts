@@ -33,3 +33,27 @@ test('備份：來回一致，壞的擋下', async () => {
   disk.clear(); const a = await open('b1'); a.data.next = 5; a.data.saves.journey = save('journey-5'); const code = a.backup(); a.wipe(); assert.equal(a.data.next, 1); assert.ok(a.restore(code)); assert.equal(a.data.next, 5); assert.equal(a.data.saves.journey?.key, 'journey-5');
   for (const bad of ['', '{}', '{"v":1,"next":"9"}', '{"v":1,"stars":{"<img>":1}}', '{"v":1,"settings":{"music":"x"}}']) assert.ok(!a.restore(bad), bad); assert.equal(a.data.next, 5);
 });
+test('四軌音遊：設定與成績壞掉會換回預設，兩個分頁的成績取好的', async () => {
+  disk.clear(); const { clean } = await open('l0'), def = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
+  const d = clean({ v: 1, settings: { lanes: { keys: ['KeyA', 'KeyA', 'KeyS', 'KeyL'], speed: 99, lag: 'x', level: 12 } }, lanes: { 'soda:1': { acc: 9000, combo: 5, full: 0 }, bad: 3 } })!;
+  assert.deepEqual(d.settings.lanes.keys, def); assert.equal(d.settings.lanes.speed, 2); assert.equal(d.settings.lanes.lag, 0); assert.equal(d.settings.lanes.level, 7); assert.deepEqual(Object.keys(d.lanes), ['soda:1']);
+  assert.deepEqual(clean({ v: 1 })!.settings.lanes.keys, def); assert.deepEqual(clean({ v: 1 })!.lanes, {});
+  const a = await open('l1'), b = await open('l2'); a.data.lanes['soda:1'] = { acc: 9000, combo: 50, full: 0 }; a.persist(); b.data.lanes['soda:1'] = { acc: 8000, combo: 90, full: 1 }; b.persist(); assert.deepEqual(b.data.lanes['soda:1'], { acc: 9000, combo: 90, full: 1 });
+  const code = b.backup(); b.wipe(); assert.deepEqual(b.data.lanes, {}); assert.ok(b.restore(code)); assert.equal(b.data.lanes['soda:1'].combo, 90);
+});
+test('存檔：接最近玩的那一局，沒有時間的舊存檔照旅程優先', async () => {
+  disk.clear(); const { newest, clean } = await open('n1'), j = save('journey-5'), f = save('free-cube-1-a-0');
+  assert.equal(newest([j, null, f])!.key, 'journey-5'); assert.equal(newest([{ ...j, at: 10 }, undefined, { ...f, at: 20 }])!.key, f.key); assert.equal(newest([j, null, { ...f, at: 20 }])!.key, f.key); assert.equal(newest([null, undefined]), null);
+  const d = clean({ v: 1, saves: { journey: { ...j, at: 'x' }, free: f }, aside: { key: 3 } })!; assert.ok(!('at' in d.saves.journey!) && d.saves.free && !('aside' in d));
+});
+test('存檔：旅程玩到一半去玩別關，原本那局不會被蓋掉', async () => {
+  disk.clear(); const s = await open('n2'), at = (k: string, n: number) => ({ ...save(k), at: n });
+  s.putSave('journey', 'journey-40', at('journey-40', 1)); s.putSave('journey', 'journey-3', null); assert.equal(s.data.saves.journey?.key, 'journey-40', '別關還沒動手，不能刪');
+  s.putSave('journey', 'journey-3', at('journey-3', 2)); assert.equal(s.data.saves.journey?.key, 'journey-3'); assert.equal(s.data.aside?.key, 'journey-40');
+  s.takeAside('journey-40'); assert.equal(s.data.saves.journey?.key, 'journey-40'); assert.equal(s.data.aside?.key, 'journey-3'); s.takeAside('journey-3');
+  s.putSave('journey', 'journey-3', null); assert.equal(s.data.saves.journey?.key, 'journey-40'); assert.ok(!s.data.aside); s.data.aside = save('journey-9'); s.wipe(); assert.ok(!s.data.aside);
+});
+test('兩個分頁：另一頁後來玩的那局不會被這一頁的舊局蓋掉', async () => {
+  disk.clear(); const a = await open('n3'), b = await open('n4'), T = Date.now();
+  a.putSave('free', 'free-cube-1-a-0', { ...save('free-cube-1-a-0'), at: T + 50 }); a.persist(); b.persist(); assert.equal(JSON.parse(disk.get('arrow-cube')!).saves.free.key, 'free-cube-1-a-0');
+});
