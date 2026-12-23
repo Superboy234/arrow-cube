@@ -46,6 +46,9 @@ await p.evaluate(() => { game.data.settings.keys = {}; game.act('settings'); gam
 ok('改鍵並對調', await p.evaluate(() => game.data.settings.keys.hint === 'KeyE' && game.data.settings.keys.reverse === 'KeyH')); await p.keyboard.press('Escape');
 await p.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { key: 'Process', code: 'KeyE' }))); ok('輸入法開著也能用', await p.evaluate(() => game.stage.hint >= 0));
 await p.evaluate(() => { for (let n = 0; n < 80 && (game.sel < 0 || !game.isFree(game.sel)); n++) dispatchEvent(new KeyboardEvent('keydown', { key: 'd', code: 'KeyD' })); }); await p.keyboard.press('Space'); ok('純鍵盤放箭', await p.evaluate(() => game.g.gone.size === 1));
+// 轉場：翻面落在預設姿態、退場的圖層會清掉、視角被接手就停、關面板後方塊滑回原位
+ok('換關翻面落在定位', await p.evaluate(async () => { const s = game.stage, nap = ms => new Promise(r => setTimeout(r, ms)); game.start(game.freeRef('cube', 0, 0, 5), true); const quiet = !game.ready(), left = s.outT >= 0; for (let n = 0; n < 200 && (s.viewT || !game.ready()); n++) await nap(30); const v = s.view, m = (v.yaw + 0.68) / (2 * Math.PI); return quiet && left && Math.abs(m - Math.round(m)) < 1e-3 && Math.abs(v.pitch - 0.56) < 1e-3 && !document.querySelector('.bye'); }));
+ok('重來時標題不閃，換場途中點箭不算也不出錯', await p.evaluate(async () => { const nap = ms => new Promise(r => setTimeout(r, ms)); game.tap(game.bestFree()); await nap(300); game.act('retry'); const i = game.bestFree(), hud = document.querySelector('.hud'), still = getComputedStyle(hud.querySelector('.mid')).animationName === 'none'; game.tap(i); const quiet = !game.ready() && !game.g.gone.size; for (let n = 0; n < 200 && !game.ready(); n++) await nap(30); const clean = !game.g.gone.size; game.tap(i); return still && quiet && clean && game.g.gone.size === 1; }));
 // 玩法
 ok('主玩法沒有技能列', await p.evaluate(() => !document.querySelector('.skills') && !document.querySelector('#run')));
 await p.evaluate(() => game.start(game.freeRef('cube', 1, 1, 77), true)); await p.waitForTimeout(1500);
@@ -104,7 +107,7 @@ for (const [was, want] of [[['canon'], 13], [['joy', 'gymno'], 6], [['noon', 'ed
   ok('舊歌單 ' + was.join(), await p.evaluate(([w, n]) => { const s = game.data.settings.songs; return s.length === n && !s.some(x => ['joy', 'canon', 'gymno', 'minuet'].includes(x)) && w.every(x => !['noon', 'edge'].includes(x) || s.includes(x)); }, [was, want]));
 }
 await p.tap('[data-a=music]'); await p.waitForTimeout(400); await p.locator('[data-a="music:try:overload"]').tap(); await p.waitForTimeout(200);
-ok('Boss 曲可以試聽，不進輪播', await p.evaluate(() => game.sound.track === 'overload' && document.querySelector('.now span').textContent === '過載' && !document.querySelector('[data-a="music:use:overload"]') && document.querySelectorAll('[data-a^="music:try:"]').length === 44));
+ok('Boss 曲可以試聽，不進輪播', await p.evaluate(() => game.sound.track === 'overload' && document.querySelector('.now span').textContent === '過載' && !document.querySelector('[data-a="music:use:overload"]') && document.querySelectorAll('[data-a^="music:try:"]').length === 45));
 await p.evaluate(() => { game.sound.volumes(0.7, 0.8); }); await p.locator('[data-a="music:phase:2"]').tap(); await p.waitForTimeout(1900);
 ok('Boss 曲的階段可以分開試聽，換版本時留在同一階段', await p.evaluate(() => { const on = () => document.querySelector('[data-a^="music:phase"][aria-pressed=true]').dataset.a, a = on() === 'music:phase:2' && game.sound.stage === 2; game.act('music:try:overload_r'); return a && on() === 'music:phase:2' && game.sound.track === 'overload_r'; })); await p.evaluate(() => game.act('music:try:overload'));
 await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('[data-a="music:all"]').tap(); await p.waitForTimeout(200);
@@ -112,9 +115,18 @@ ok('試聽 Boss 曲時換包、只留一首都不會出錯', await p.evaluate(()
 ok('Boss 曲版本跟著音樂包', await p.evaluate(() => { const S = game.data.settings, is = pack => { S.pack = pack; game.start(game.freeRef('cube', 0, 32, 5), true); return game.sound.track; }; const r = is('remix'), o = is('orig'); return r === o + '_r'; }));
 ok('Boss 曲九首都會出現，同一局固定', await p.evaluate(() => { const seen = new Set(); for (const n of [5, 6, 7, 8, 9, 10, 11, 12, 13]) { const t = () => { game.start(game.freeRef('cube', 0, 32, n), true); return game.sound.track; }; const a = t(); if (a !== t()) return false; seen.add(a); } return seen.size === 9; }));
 await p.evaluate(() => game.act('look')); ok('外觀面板不再有配樂', await p.locator('.sheet [data-a^="song"]').count() === 0);
+ok('面板換過內容再關閉，一樣有退場', await p.evaluate(async () => { const nap = () => new Promise(r => setTimeout(r, 400)); game.act('close'); await nap(); game.act('settings'); await nap(); game.act('keys'); await nap(); game.act('close'); const e = document.querySelector('.bye .sheet'); return !!e && getComputedStyle(e).animationName === 'down'; }));
+  // 線框的 CSS 與 Stage 的 insets、refit 是兩份算式，改了一邊「線框疊在方塊上」會擋
+  const mark = () => addEventListener('DOMContentLoaded', () => { window.__boot = [...document.querySelectorAll('#boot p')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }); });
+  const fits = () => { const s = game.stage, h = s.level.topo.shape.a / 2; s.autoSpin = 0; s.side = 0; s.home(false); s.off.set(0, 0, 0); s.punch = s.quake = 0; const F = [[[1, 1, 1], [-1, 1, 1], [1, -1, 1], [-1, -1, 1]], [[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1]], [[1, 1, 1], [-1, 1, 1], [1, 1, -1], [-1, 1, -1]]]; return window.__boot.length === 3 && F.every((f, k) => { const p = f.map(v => s.worldToScreen(v.map(x => x * h))), X = p.map(a => a.x), Y = p.map(a => a.y), q = window.__boot[k]; return [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)].every((v, i) => Math.abs(v - q[i]) < 5); }); };
 { // 開場圖案會收掉；著色器開場後就全部編好，之後玩什麼都不該再編新的
-  const q = require('./pace.cjs')(await c.newPage()); q.on('pageerror', e => errs.push(e.stack)); await q.goto(U); await q.waitForFunction(() => window.game?.stage.level); await q.waitForTimeout(3500);
+  const q = require('./pace.cjs')(await c.newPage()); q.on('pageerror', e => errs.push(e.stack)); await q.addInitScript(mark); await q.goto(U); await q.waitForFunction(() => window.game?.stage.level); await q.waitForTimeout(3500);
+  ok('開場線框疊在方塊上', await q.evaluate(fits));
   ok('開場圖案收掉', await q.evaluate(() => !document.querySelector('#boot') && !document.body.classList.contains('boot')));
   ok('之後不再編著色器', await q.evaluate(async () => { const s = game.stage, n = () => s.renderer.info.programs.length, a = n(), wait = ms => new Promise(r => setTimeout(r, ms)); for (const [k, m] of [['fold', 0], ['cube', 32], ['flat', 4]]) { game.start(game.freeRef(k, 0, m, 9), true); await wait(1200); game.tap(game.bestFree()); await wait(700); } return a > 8 && n() === a; })); await q.close();
+  // 分享連結直接進關卡：線框要照關卡的位置與格數排；平面沒有立方體線框
+  const at = async (hash, w, h) => { const r = await c.newPage(); r.on('pageerror', e => errs.push(e.stack)); await r.setViewportSize({ width: w, height: h }); await r.addInitScript(mark); await r.goto(U + hash); await r.waitForFunction(() => window.game?.stage.level); const v = await r.evaluate(fits); await r.close(); return v; };
+  for (const [hash, w, h] of [['#free-cube-1-5-0', 390, 844], ['#free-cube-0-5-32', 844, 390], ['#journey-2', 1440, 900]]) ok(`分享連結的線框疊在方塊上 ${hash} ${w}x${h}`, await at(hash, w, h));
+  { const r = await c.newPage(); await r.addInitScript(() => addEventListener('DOMContentLoaded', () => { window.__line = getComputedStyle(document.querySelector('#boot p')).boxShadow; })); await r.goto(U + '#free-pic-1-5-0'); await r.waitForFunction(() => window.game); ok('圖形關卡開場不畫立方體線框', await r.evaluate(() => window.__line === 'none')); await r.close(); }
 }
 ok('沒有例外 ' + errs.join('\n'), !errs.length); await b.close(); process.exit(bad ? 1 : 0); })();
