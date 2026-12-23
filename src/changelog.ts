@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.17.2', date: '2026-12-23',
+    zh: ['長的提示會停久一點，看得完', '限時衝刺第一次玩會說明加時與扣時，續玩最多一顆星也會先講', '分享或複製失敗時會把連結攤開給你，不再毫無反應', '英文版有自己的名字，也修正擠在一起或折行的字'],
+    en: ['Longer tips stay on screen long enough to read', 'Rush now explains how time is added and lost, and you are told up front that continuing caps a level at one star', 'If sharing or copying fails, you get the link to copy yourself instead of nothing', 'The English version has its own title, and crowded or wrapping text is fixed'] },
   { v: '1.17.1', date: '2026-12-23',
     zh: ['手機跑不到 60 fps 時會更早處理：先降背景，還不夠才分段調低方塊的解析度，順了會自己調回來，切換時方塊也不再閃一下', '設定可以打開 FPS 顯示', '背面的箭少做看不出來的光影運算，畫起來更輕', '第一次點擊不再頓一下，靜止時更省電，背景動畫也更輕', '音樂會跟著戰況走：打爆 Boss 核心時瞬間安靜，愛心用完像沉進水裡，繼續玩再浮上來', '首頁的方塊會踩著拍子放箭，拿到三顆星多一聲和弦'],
     en: ['When a phone cannot hold 60 fps the game reacts sooner: the backdrop gives way first, then the cube loses sharpness in steps. It comes back by itself, and the cube no longer blinks when it changes', 'New setting to show FPS', 'Arrows on the far side skip lighting work you could not see, so they are lighter to draw', 'The first tap no longer stutters, idle screens use less power, and animated backdrops are lighter', 'Music follows the action: it cuts to silence when the Boss core bursts, sinks underwater when you run out of hearts and rises when you continue', 'The cube on the home screen launches arrows on the beat, and a third star adds a chord'] },
