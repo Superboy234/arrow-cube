@@ -6,7 +6,7 @@ import { KINDS, dailyRef, dayKey, freeRef, journeyRef, parseRef, refKey, specFor
 import { MASKS } from '../src/core/masks.ts';
 import { Track } from '../src/render/track.ts';
 
-const refs = [...Array.from({ length: 150 }, (_, i) => journeyRef(i + 1)), ...KINDS.flatMap(k => [0, 1, 2, 3].flatMap(d => [1, 2, 3, 4].map(s => freeRef(k, d, s * 9973)))),
+const refs = [...Array.from({ length: 150 }, (_, i) => journeyRef(i + 1)), ...KINDS.flatMap(k => [0, 1, 2, 3].flatMap(d => [1, 2, 3, 4].map(s => freeRef(k, d, (s * 5 + d) & 15, s * 9973)))),
   ...Array.from({ length: 40 }, (_, i) => dailyRef(dayKey(new Date(2027, 0, 1 + i))))];
 const levels = refs.map(r => ({ r, l: generate(specFor(r)) }));
 
@@ -49,10 +49,10 @@ test('任何順序亂放都不會卡死', () => {
     l.arrows.forEach((a, i) => a.cells.forEach(c => (occ[c] = i)));
     const left = new Set(l.arrows.keys()); let n = 0;
     while (left.size) {
-      const f = [...left].filter(i => l.arrows[i].lock <= n && l.rays[i].every(c => occ[c] < 0));
+      const f = [...left].filter(i => l.arrows[i].lock <= n && l.rays[i].every(c => occ[c] < 0)).filter((i, _, a) => l.arrows[i].link < 0 || a.includes(l.arrows[i].link));
       assert.ok(f.length, refKey(r));
       const i = f[(Math.random() * f.length) | 0];
-      left.delete(i); n++; l.arrows[i].cells.forEach(c => (occ[c] = -1));
+      for (const j of l.arrows[i].link < 0 ? [i] : [i, l.arrows[i].link]) { left.delete(j); n++; l.arrows[j].cells.forEach(c => (occ[c] = -1)); }
     }
   }
 });
@@ -84,8 +84,23 @@ test('軌道：弧長連續、法線不扭轉、停點落在格中心', () => {
 
 test('所有圖形都填得出像樣的盤面', () => {
   for (const mask of Object.keys(MASKS)) {
-    const l = generate({ shape: { kind: 'flat', w: 12, h: 13, mask }, wrap: 0, len: [2, 7], bend: 0.5, hard: 0.6, locks: 0, seed: 5 });
+    const l = generate({ shape: { kind: 'flat', w: 12, h: 13, mask }, wrap: 0, len: [2, 7], bend: 0.5, hard: 0.6, locks: 0, fuses: 0, links: 0, turns: 0, seed: 5 });
     assert.ok(l.stats.ok && l.stats.fill > 0.85, mask + l.stats.fill);
     assert.ok(solve(l.arrows, l.rays, Int32Array.from({ length: l.topo.count }, (_, c) => l.arrows.findIndex(a => a.cells.includes(c)))).ok);
   }
+});
+
+test('機關：倒數照標準解走不會燒到，連動成對，彎道會被用到', () => {
+  let used = 0, fuse = 0, link = 0, lock = 0;
+  for (const { r, l } of levels) {
+    const pos = new Map(l.stats.order.map((id, i) => [id, i]));
+    l.arrows.forEach((a, i) => {
+      if (a.fuse) { fuse++; assert.ok(a.fuse > pos.get(i)! + 1, refKey(r)); }
+      if (a.link >= 0) { link++; assert.equal(l.arrows[a.link].link, i); assert.notEqual(a.link, i); }
+      if (a.lock) lock++;
+      if (l.rays[i].some(c => l.topo.bend[c] >= 0)) used++;
+    });
+    if (l.spec.turns) assert.ok(l.topo.bend.some(b => b >= 0), refKey(r));
+  }
+  assert.ok(used > 100 && fuse > 50 && link > 50 && lock > 50, [used, fuse, link, lock].join());
 });

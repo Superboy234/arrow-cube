@@ -21,6 +21,8 @@ export interface Topo {
   /** next[cell*6+dir] = cell*8+dir，或 -1 表示離開盤面 */
   next: Int32Array;
   solidCount: number;
+  /** 彎道：-1 無；0／1 為兩種 Truchet 磚（兩段四分之一圓弧），進來的箭一律轉 90° */
+  bend: Int8Array;
 }
 
 export type MaskFn = (x: number, y: number) => boolean;
@@ -42,7 +44,7 @@ export function makeTopo(shape: Shape, mask?: MaskFn): Topo {
       if (y > 0) next[i * 6 + 2] = (i - w) * 8 + 2;
       if (y + 1 < h) next[i * 6 + 3] = (i + w) * 8 + 3;
     }
-    return { shape, count: w * h, pos, nor, solid, next, solidCount: solid.filter(Boolean).length };
+    return { shape, count: w * h, pos, nor, solid, next, solidCount: solid.filter(Boolean).length, bend: new Int8Array(w * h).fill(-1) };
   }
 
   const dim: V3 = [shape.a, shape.b, shape.c];
@@ -78,19 +80,34 @@ export function makeTopo(shape: Shape, mask?: MaskFn): Topo {
       }
     }
   }
-  return { shape, count: pos.length, pos, nor, solid, next, solidCount: pos.length };
+  return { shape, count: pos.length, pos, nor, solid, next, solidCount: pos.length, bend: new Int8Array(pos.length).fill(-1) };
 }
 
-/** 箭頭從 cell 朝 dir 出發會經過的格子（不含自己）。wrap = 起飛前可翻過幾條稜。 */
-export function ray(t: Topo, cell: number, dir: number, wrap: number): number[] {
-  const out: number[] = [];
+/** 前進一格並套用彎道；回傳 cell*8+dir，-1 為離開盤面 */
+export function step(t: Topo, cell: number, dir: number): number {
+  const e = t.next[cell * 6 + dir];
+  if (e < 0) return e;
+  const c = e >> 3, k = t.bend[c];
+  if (k < 0) return e;
+  // 磚 0：+u↔+v；磚 1：+u↔−v
+  const d = e & 7, u = ((t.nor[c] >> 1) + 1) % 3, v = (u + 1) % 3;
+  return c * 8 + ((d >> 1 === u ? v : u) * 2 + ((d & 1) ^ k));
+}
+
+/**
+ * 箭頭從 cell 朝 dir 出發會經過的格子（不含自己）。wrap = 起飛前可翻過幾條稜。
+ * 彎道可能把路線繞回自己走過的格子，這種路線視為無效，回傳 null。
+ */
+export function ray(t: Topo, cell: number, dir: number, wrap: number): number[] | null {
+  const out: number[] = [], seen = new Set([cell]);
   let c = cell, d = dir, w = wrap;
   for (;;) {
-    const e = t.next[c * 6 + d];
+    const e = step(t, c, d);
     if (e < 0) return out;
     const nc = e >> 3;
     if (t.nor[nc] !== t.nor[c] && w-- <= 0) return out;
+    if (seen.has(nc)) return null;
     c = nc; d = e & 7;
-    out.push(c);
+    out.push(c); seen.add(c);
   }
 }

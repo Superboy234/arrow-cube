@@ -1,7 +1,7 @@
 // 箭的行進軌道：把「格子路徑」變成可用弧長取樣的平滑曲線。
 // 面內轉彎與翻過稜線都用圓角處理，差別只在法線要不要跟著轉。
 
-import { DIRS, type Topo, type V3 } from '../core/topo.ts';
+import { DIRS, step, type Topo, type V3 } from '../core/topo.ts';
 
 /** 稜線圓角與面內圓角；格中心到稜線只有 0.5，兩者相加不得超過 */
 export const EDGE = 0.21, TURN = 0.29;
@@ -40,7 +40,7 @@ export class Track {
       pts.push({ p: t.pos[c], n, cell: i });
     });
     let last = dir;
-    for (let i = 0, c = cells[cells.length - 1]; i < path.length; i++) { const e = t.next[c * 6 + last]; c = e >> 3; last = e & 7; }
+    for (let i = 0, c = cells[cells.length - 1]; i < path.length; i++) { const e = step(t, c, last); c = e >> 3; last = e & 7; }
 
     let s = 0, from = pts[0].p, n = pts[0].n;
     const at: number[] = [0];
@@ -49,7 +49,7 @@ export class Track {
       const dirIn = add([0, 0, 0], [cur.p[0] - pts[i - 1].p[0], cur.p[1] - pts[i - 1].p[1], cur.p[2] - pts[i - 1].p[2]], 1 / len);
       const nx = pts[i + 1];
       const l2 = nx ? dist(cur.p, nx.p) : 1;
-      const dirOut: V3 = nx ? add([0, 0, 0], [nx.p[0] - cur.p[0], nx.p[1] - cur.p[1], nx.p[2] - cur.p[2]], 1 / l2) : dirIn;
+      const dirOut: V3 = nx ? add([0, 0, 0], [nx.p[0] - cur.p[0], nx.p[1] - cur.p[1], nx.p[2] - cur.p[2]], 1 / l2) : DIRS[last];
       if (same(dirIn, dirOut)) {
         const l = dist(from, cur.p);
         this.segs.push({ s, len: l, p: from, t: dirIn, n, r: 0 });
