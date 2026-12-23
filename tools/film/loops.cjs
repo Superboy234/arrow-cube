@@ -9,9 +9,8 @@
     { id: 'l-combo', file: 'combo', len: 4.4, theme: 'persimmon', ref: 'free-cube-1-n4-0', hud: 'cb', plain: [0.13, 0.03], set: () => { game.g.hits = 0; },
       cue: () => { const n = H.left().length; return H.left().map((_, k) => [0.35 + 3.1 * (k / n) ** 0.75, () => H.go()]); }, cam: (t, u) => t > 3.5 ? null : ({ yaw: Y + 0.5 * ease(t / 3.4), pitch: P, zoom: 1 }) },
     { id: 'l-boss', file: 'counter', len: 3.8, theme: 'harbor', ref: boss, hud: '', plain: [0.05, 0.05], set: F.SHOTS.find(s => s.id === 'mark').set,
-      cue: () => { const a = game.g.atk; if (a) a.t = Math.max(0, a.dur - 1.9); return [[1.75, () => { const i = game.g.atk?.ids[0]; if (i !== undefined) H.go(i); }]]; }, cam: (t, u) => ({ yaw: Y - 0.05, pitch: P - 0.06, zoom: 1.02 + 0.06 * (t < 1.75 ? ease(t / 1.75) : 1 - out((t - 1.75) * 2)) }) },
-    { id: 'l-core', file: 'core', len: 4.4, theme: 'harbor', ref: boss, hud: '', plain: [0.05, 0.05], bpm: 1, set: F.SHOTS.find(s => s.id === 'core').set,
-      cue: () => [[0, () => { game.g.pos = 0; }], ...[1, 2, 3].map(b => [b * F.beatB * 4 * 0.8, () => film.strike()])], rate: t => t < 3.33 ? 1 : 0.7, cam: () => null },
+      cue: () => { const a = game.g.atk; if (!a?.ids.length) return []; const ids = H.order([...a.ids]); a.t = Math.max(0, Math.min(...a.due) - 1.95); return ids.map((i, k) => [1.6 - (ids.length - 1 - k) * 0.45, () => H.go(i)]); }, cam: (t, u) => ({ yaw: Y - 0.05, pitch: P - 0.06, zoom: 1.02 + 0.06 * (t < 1.75 ? ease(t / 1.75) : 1 - out((t - 1.75) * 2)) }) },
+    { id: 'l-core', size: 720, file: 'core', len: 4.6, theme: 'harbor', ref: 'free-cube-3-2o-32', hud: '', duel: ['climax', 2, 3], plain: [0, 0], set: () => H.duel(['climax', 2]), cam: () => null },
   ];
   let at = 100; for (const l of LOOPS) { l.at = at; l.to = at + l.len; l.loop = 1; at += 10; F.SHOTS.push(l); }
   F.LOOPS = LOOPS; if (typeof module !== 'undefined') module.exports = F;
