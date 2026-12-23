@@ -3,8 +3,9 @@
 #lanes[hidden] { display: none; }
 #lanes > canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .lnui { position: absolute; inset: 0; pointer-events: none; }
+/* 上面那張收觸控，下面那張放不會動的 */
 /* 首頁停住：背景留著最後一格，方塊與介面先藏起來 */
-body.lanes :is(#field, #ui, #badges, #fx, #calls, #mark, #ring) { visibility: hidden; } body.lanes #ui :is(.home, .home *) { pointer-events: none; }
+body.lanes :is(#field, #ui, #badges, #fx, #calls, #mark, #ring) { visibility: hidden; } body.lanes .snow i { animation-play-state: paused; } body.lanes #ui :is(.home, .home *) { pointer-events: none; }
 .lnbar { position: absolute; top: calc(var(--st) + 7px); left: calc(var(--sl) + 12px); right: calc(var(--sr) + 14px); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; font-size: 17px; line-height: 1.2; text-align: center; }
 .lnbar small { display: block; font-size: 13px; color: var(--soft); } .lnbar output { justify-self: end; font-variant-numeric: tabular-nums; }
 
@@ -17,6 +18,9 @@ body.lanes :is(#field, #ui, #badges, #fx, #calls, #mark, #ring) { visibility: hi
 #lanes .tr { min-height: 54px; } #lanes .tr .ck { opacity: .72; min-height: 46px; } #lanes .tr.on .ck { opacity: 1; color: var(--accent); }
 #lanes .tr .chip { flex-direction: column; justify-content: center; gap: 0; min-width: 82px; padding: 0 10px; line-height: 1.2; } #lanes .tr .chip small { opacity: .75; font-variant-numeric: tabular-nums; }
 .lnlv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; } .lnlv .chip { justify-content: center; padding: 0 4px; min-height: 42px; font-size: 15px; }
+.lnmode { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; } .lnmode .chip { justify-content: center; }
+.lnkeys span { display: grid; gap: 4px; font-size: 14px; color: var(--soft); text-align: center; } .lnkeys span .kb { color: var(--ink); }
+.lnhint { position: absolute; left: 50%; bottom: calc(var(--sb) + 18px); translate: -50% 0; width: max-content; max-width: calc(100vw - 32px); padding: 9px 16px; border-radius: 16px; background: var(--ink); color: var(--on); font-size: 15px; text-align: center; text-wrap: balance; pointer-events: none; }
 .lnkeys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } .lnkeys .kb { min-width: 0; min-height: 58px; padding: 0 4px; font-size: 20px; } .lnsay { min-height: 24px; margin: 6px 0; font-size: 15px; text-align: center; color: var(--accent); }
 #lanes .lnr output { margin-left: 10px; color: var(--soft); font-variant-numeric: tabular-nums; } #lanes .lnr input { flex: none; }
 #lanes [data-s=pause] .cta, #lanes [data-s=end] .cta { flex: none; } #lanes [data-s=pause] .row { margin: 4px 0 10px; }
@@ -33,7 +37,8 @@ body.lanes :is(#field, #ui, #badges, #fx, #calls, #mark, #ring) { visibility: hi
 @media (max-height: 480px) and (orientation: landscape) {
   #lanes .sheet { max-width: 480px; max-height: 100%; } #lanes .sheet:not([data-s=pick]) { top: 50%; bottom: auto; translate: 0 -50%; border-radius: 24px; padding-bottom: 16px; }
   #lanes [data-s=pick] { max-width: none; height: 100%; border-radius: 0; display: grid; grid-template: auto 1fr / 1fr 300px; column-gap: 22px; padding-top: calc(var(--st) + 8px); padding-bottom: calc(var(--sb) + 8px); overflow: hidden; }
-  #lanes [data-s=pick] header { grid-column: 1 / 3; margin-bottom: 6px; } #lanes [data-s=pick] .scroll { margin: 0; padding: 12px 4px; } #lanes [data-s=pick] .trs { display: block; } #lanes [data-s=pick] footer { align-self: center; } .lnlv { grid-template-columns: repeat(2, 1fr); }
+  #lanes [data-s=pick] { grid-template-rows: auto auto 1fr; } #lanes [data-s=pick] header { grid-column: 1 / 3; margin-bottom: 6px; } .lnmode { grid-area: 2 / 2; margin: 0; } #lanes [data-s=pick] footer { grid-area: 3 / 2; } #lanes [data-s=pick] .scroll { grid-area: 2 / 1 / 4 / 2; margin: 0; padding: 12px 4px; } #lanes [data-s=pick] .trs { display: block; } #lanes [data-s=pick] footer { align-self: center; } .lnlv { grid-template-columns: repeat(2, 1fr); }
   .lnbar { display: block; } .lnbar > * { position: absolute; top: 0; } .lnbar > span { left: 60px; max-width: 13vw; text-align: left; font-size: 15px; } .lnbar output { right: 0; font-size: 20px; }
   #lanes [data-s=end] .nums.huge { font-size: 40px; margin: 0; } #lanes [data-s=end] .nums { margin: 4px 0 8px; } #lanes .res .note { margin-bottom: 4px; }
 }
+@media (orientation: landscape) { .lnhint { left: calc(var(--sl) + 14px); bottom: calc(var(--sb) + 14px); translate: none; max-width: 20vw; text-align: start; } }

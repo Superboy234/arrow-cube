@@ -23,11 +23,11 @@ interface Live { n: Note; t: number; end: number; /** 判定範圍，兩個音�
 interface Finger { x: number; y: number; t: number; /** 沒校正過的時刻 */ raw: number; hist: { x: number; y: number; t: number }[]; /** 剛滑過，停下來或轉向才能再滑 */ used: number | null }
 interface Fx { k: 'hit' | 'in' | 'slash' | 'drop' | 'touch'; t: number; /** 弧的中心角、半張角 */ a: number; h: number; c: string; big: number; dir?: string; part?: Part; x: number; y: number }
 
-const ANGLE: Record<string, number> = { R: 0, D: Math.PI / 2, L: Math.PI, U: -Math.PI / 2 };
+export const ANGLE: Record<string, number> = { R: 0, D: Math.PI / 2, L: Math.PI, U: -Math.PI / 2 };
 /** 四個弧的中心角（y 往下）：左下、左上、右上、右下 */
 const AT = [2.27, 4.01, 5.41, 0.87], SPAN = 0.66, TAU = Math.PI * 2;
 const left = (lane: number) => lane < 2;
-const turnBy = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+export const turnBy = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 const LAG = 'arrow-cube-lag';
 const KEYS: Record<string, number> = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3 };
 const ARROWS: Record<string, string> = { ArrowLeft: 'L', ArrowRight: 'R', ArrowUp: 'U', ArrowDown: 'D' };
