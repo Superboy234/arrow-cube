@@ -8,7 +8,7 @@ import { DIRS, type Topo, type V3 } from '../core/topo.ts';
 import type { Level } from '../core/gen.ts';
 import type { Theme } from '../themes.ts';
 import { SKINS, type Skin } from '../skins.ts';
-import { Track, EDGE, type Frame } from './track.ts';
+import { Track, EDGE, TURN, type Frame } from './track.ts';
 
 const K = 13;                  // 箭身每圈頂點數
 const CAP = 6;                 // 尾端與前端圓頭各幾圈
@@ -282,42 +282,73 @@ const dotMat = () => new ShaderMaterial({
 
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Q = new Quaternion(), MAXP = 1.35, WHITE = new Color('#ffffff');
 
-/** 彎道磚：嵌進面裡的圓弧溝槽。頂點貼著方塊的圓角走，稜邊上的磚才不會翹起來 */
-function tileMesh(t: Topo): Mesh {
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [], N = 8;
+/** 翻稜磚的長（跨稜方向）與寬 */
+const FOLD_L = 0.94, FOLD_W = 0.62;
+/** 翻稜的位置：從格 a 翻到格 b；同一處可能兩個方向都有箭要走。users 為還會用到的箭 */
+interface Fold { a: number; b: number; users: [Set<number>, Set<number>] }
+function foldsOf(level: Level, gone: Set<number>): Map<string, Fold> {
+  const t = level.topo, m = new Map<string, Fold>();
+  if (level.spec.wrap) level.arrows.forEach((ar, i) => {
+    if (gone.has(i)) return;
+    [ar.cells[ar.cells.length - 1], ...level.rays[i]].forEach((c, k, all) => {
+      const q = all[k - 1]; if (!k || t.nor[q] === t.nor[c]) return;
+      const a = Math.min(q, c), b = Math.max(q, c), key = `${a}:${b}`;
+      if (!m.has(key)) m.set(key, { a, b, users: [new Set(), new Set()] }); m.get(key)!.users[q === a ? 0 : 1].add(i);
+    });
+  });
+  return m;
+}
+/**
+ * 路標磚：彎道畫出箭實際會走的兩條彎線；翻稜的跨在稜上，箭號指向要翻過去的那一面。
+ * 頂點貼著方塊的圓角走，稜邊上的磚才不會翹起來。
+ */
+function tileMesh(t: Topo, folds: Fold[]): Mesh {
+  const pos: number[] = [], uv: number[] = [], out: number[] = [], id: number[] = [], nrm: number[] = [], idx: number[] = [], N = 8;
   const half = t.shape.kind === 'box' ? [t.shape.a / 2, t.shape.b / 2, t.shape.c / 2] : null;
-  for (let c = 0; c < t.count; c++) {
-    const k = t.bend[c]; if (k < 0) continue;
-    const ax = t.nor[c] >> 1, n = DIRS[t.nor[c]], ua = (ax + 1) % 3, va = (ua + 1) % 3, o = t.pos[c], base = pos.length / 3;
-    for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
-      const u = i / N - 0.5, v = j / N - 0.5, p = [...o]; p[ua] += u; p[va] += v;
+  const grid = (nu: number, nv: number, at: (u: number, v: number) => number[], n: V3 | null, w: (u: number, v: number) => [number, number], o: [number, number], k: number) => {
+    const base = pos.length / 3;
+    for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
+      const p = at(i / nu - 0.5, j / nv - 0.5);
       if (half) {
         const inn = p.map((q, a) => Math.max(EDGE - half[a], Math.min(half[a] - EDGE, q))), dl = p.map((q, a) => q - inn[a]), l = Math.hypot(...dl) || 1;
         for (let a = 0; a < 3; a++) p[a] = inn[a] + dl[a] / l * (EDGE + 0.004);
-      } else for (let a = 0; a < 3; a++) p[a] += n[a] * 0.004;
-      pos.push(...p); uv.push(k ? u : -u, v); // 磚 0 是磚 1 的鏡像
+        nrm.push(...dl.map(q => q / l));
+      } else { for (let a = 0; a < 3; a++) p[a] += n![a] * 0.004; nrm.push(...n!); }
+      pos.push(...p); uv.push(...w(i / nu - 0.5, j / nv - 0.5)); out.push(...o); id.push(k);
     }
-    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const a = base + i * (N + 1) + j, b = a + N + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = base + i * (nv + 1) + j, b = a + nv + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  };
+  for (let c = 0; c < t.count; c++) {
+    const k = t.bend[c]; if (k < 0) continue;
+    const ax = t.nor[c] >> 1, ua = (ax + 1) % 3, va = (ua + 1) % 3;
+    grid(N, N, (u, v) => { const p = [...t.pos[c]]; p[ua] += u; p[va] += v; return p; }, DIRS[t.nor[c]], (u, v) => [k ? u : -u, v], [1e9, 1e9], -1); // 磚 0 是磚 1 的鏡像
   }
-  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2)); g.setIndex(idx);
+  folds.forEach((f, k) => {
+    const na = DIRS[t.nor[f.a]], nb = DIRS[t.nor[f.b]], w = [na[1] * nb[2] - na[2] * nb[1], na[2] * nb[0] - na[0] * nb[2], na[0] * nb[1] - na[1] * nb[0]];
+    grid(2, 20, (u, v) => { const y = v * FOLD_L; return [0, 1, 2].map(a => t.pos[f.a][a] + nb[a] * (0.5 + Math.min(y, 0)) - na[a] * Math.max(y, 0) + w[a] * u * FOLD_W); }, null, (u, v) => [u * FOLD_W, v * FOLD_L], [f.users[0].size ? 1e9 : -9, f.users[1].size ? 1e9 : -9], k);
+  });
+  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  g.setAttribute('aOut', new BufferAttribute(new Float32Array(out), 2)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3)); g.setAttribute('aId', new BufferAttribute(new Float32Array(id), 1)); g.setIndex(idx);
   const m = new Mesh(g, new ShaderMaterial({
-    side: DoubleSide, transparent: true, depthWrite: false, uniforms: { uLo: { value: new Color() }, uHi: { value: new Color() } },
-    vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */`uniform vec3 uLo; uniform vec3 uHi; varying vec2 vU;
+    side: DoubleSide, transparent: true, depthWrite: false, uniforms: { uLo: { value: new Color() }, uHi: { value: new Color() }, uOn: { value: new Color() }, uSel: { value: -9 }, uTime: { value: 0 } },
+    vertexShader: 'attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vK = step(-0.5, aId); vS = 1.0 - step(0.5, abs(aId - uSel)); vA = 1.0 - smoothstep(0.0, 0.35, uTime - aOut); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: /* glsl */`varying float vF; uniform vec3 uLo; uniform vec3 uHi; uniform vec3 uOn; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS;
+      float cov(float d){ float w = fwidth(d) * 0.75 + 0.002; return 1.0 - smoothstep(-w, w, d); }
+      float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+      float chev(vec2 p){ p.x = abs(p.x); vec2 a = p - vec2(0.0, 0.33), d = vec2(0.15, -0.15); return length(a - d * clamp(dot(a, d) / dot(d, d), 0.0, 1.0)) - 0.042; }
       void main(){
-        vec2 c = vU.x + vU.y < 0.0 ? vec2(-0.5) : vec2(0.5); float r = length(vU - c), d = r - 0.5, a = abs(d), e = fwidth(r) * 0.75 + 0.003;
-        float groove = 1.0 - smoothstep(0.125 - e, 0.125 + e, a);
-        float lip = 1.0 - smoothstep(0.012, 0.012 + e * 1.5, abs(a - 0.135));
-        // 受光側的溝壁暗、背光側亮，看起來是凹下去的
-        vec2 g = vec2(dFdx(r), dFdy(r)); float lit = dot(normalize(g + 1e-5), vec2(-0.47, 0.88)) * sign(d);
-        float al = groove * (0.62 + 0.26 * smoothstep(0.03, 0.125, a) * smoothstep(0.0, 0.9, lit));
-        float la = lip * mix(0.12, 0.55, smoothstep(0.3, -0.7, lit)), o = la + al * (1.0 - la);
-        // 淡淡一塊圓角底板，讓兩段溝槽讀成同一塊轉彎磚
-        vec2 b = abs(vU) - 0.36; float bd = length(max(b, 0.0)) + min(max(b.x, b.y), 0.0) - 0.1, be = fwidth(bd) + 0.002;
-        float plate = 1.0 - smoothstep(-be, be, bd), pa = plate * 0.16 + (1.0 - smoothstep(0.006, 0.006 + be * 1.5, abs(bd))) * 0.2;
-        o *= plate; la *= plate; float q = o + pa * (1.0 - o);
-        if (q < 0.01) discard;
-        gl_FragColor = vec4((mix(uLo, uHi, la / max(o, 0.001)) * o + uHi * pa * (1.0 - o)) / q, q);${COLOR_OUT}
+        float plate, line, al = 1.0;
+        if (vK < 0.5) {
+          // 跟箭的軌跡同一條線：直走到格子中間，圓角半徑 TURN
+          vec2 q = vU.x + vU.y < 0.0 ? vU + 0.5 : 0.5 - vU, e = q - ${(0.5 - TURN).toFixed(3)};
+          float r = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - ${TURN.toFixed(3)};
+          plate = box(vU, vec2(0.46), 0.12); line = cov(abs(r) - 0.066);
+        } else {
+          al = max(vA.x, vA.y); plate = box(vU, vec2(${(FOLD_W / 2 - 0.02).toFixed(3)}, ${(FOLD_L / 2 - 0.02).toFixed(3)}), 0.12);
+          line = max(max(cov(chev(vU)) * vA.x, cov(chev(-vU)) * vA.y), cov(box(vU, vec2(0.042, 0.29), 0.04)));
+        }
+        float pa = cov(plate); line *= pa; float a = max(pa * mix(0.5, 0.78, vS), line * 0.95) * al * mix(0.1, 1.0, smoothstep(-0.02, 0.12, vF)); if (a < 0.01) discard;
+        gl_FragColor = vec4(mix(uLo, mix(uHi, uOn, vS), line), a);${COLOR_OUT}
       }` }));
   m.frustumCulled = false; m.renderOrder = 0.5;
   return m;
@@ -538,7 +569,7 @@ export class Stage {
   private cam = new PerspectiveCamera(26, 1, 1, 400);
   private root = new Group();
   private spin = new Group();
-  private mesh?: Mesh; private shadow?: Mesh; private outline?: Mesh; private boxes: Mesh[] = []; private dots?: InstancedMesh; private tiles?: Mesh;
+  private mesh?: Mesh; private shadow?: Mesh; private outline?: Mesh; private boxes: Mesh[] = []; private dots?: InstancedMesh; private tiles?: Mesh; private folds: Fold[] = [];
   private aMat = arrowMat(); private sMat = shadowMat(); private oMat = outlineMat(); private bMat = boxMat(); private mats = [this.bMat]; private dMat = dotMat();
   private guide: InstancedMesh; private bits = new Bits(); private rings = new Rings(); private ripI = 0; private trails = new Trails();
   private items: Item[] = [];
@@ -583,7 +614,8 @@ export class Stage {
     this.renderer.setClearColor(0, 0);
     this.cam.position.z = 100;
     this.scene.add(this.root); this.root.add(this.spin);
-    const disc = new CircleGeometry(0.105, 14);
+    // 路線預覽：一串指著前進方向的小箭號
+    const disc = new BufferGeometry(); disc.setAttribute('position', new BufferAttribute(new Float32Array([0, 0.16, 0, -0.15, -0.12, 0, 0, -0.05, 0, 0.15, -0.12, 0]), 3)); disc.setIndex([0, 1, 2, 0, 2, 3]);
     disc.setAttribute('aShow', new InstancedBufferAttribute(new Float32Array(64).fill(-9), 1));
     this.guide = new InstancedMesh(disc, dotMat(), 64);
     this.guide.count = 0; this.guide.frustumCulled = false; this.guide.renderOrder = 5;
@@ -662,7 +694,7 @@ export class Stage {
   private tint() {
     if (!this.tiles) return;
     const u = (this.tiles.material as ShaderMaterial).uniforms, t = this.theme, f = new Color(t.face);
-    u.uLo.value.copy(f).multiplyScalar(t.dark ? 0.42 : 0.6); u.uHi.value.set(t.dot).lerp(t.dark ? new Color(t.ink) : new Color(t.soft), 0.3);
+    u.uLo.value.copy(f).multiplyScalar(t.dark ? 0.4 : 0.34); u.uHi.value.set(t.dot).lerp(new Color(t.ink), t.dark ? 0.6 : 0.9); u.uOn.value.set(t.accent);
   }
   setSkin(id: string) { this.skin = SKINS.find(k => k.id === id) ?? SKINS[0]; this.head = headShape(this.skin); if (this.theme) this.setTheme(this.theme); }
   private paint(it: Item, i: number) { it.color.set(it.key === 3 ? GOLD : this.theme.arrows[this.level!.arrows[i].color]); }
@@ -726,7 +758,8 @@ export class Stage {
     } else this.sizes = [];
     this.sweep = new Array(6 * Math.max(1, this.sizes.length)).fill(0); this.openT = [...this.sweep];
     this.core.visible = sh.kind === 'box'; this.core.scale.setScalar(sh.kind === 'box' ? sh.a * 0.62 : 1);
-    if (topo.bend.some(b => b >= 0)) { this.tiles = tileMesh(topo); if (this.theme) this.tint(); this.spin.add(this.tiles); }
+    this.folds = [...foldsOf(level, gone).values()];
+    if (this.folds.length || topo.bend.some(b => b >= 0)) { this.tiles = tileMesh(topo, this.folds); if (this.theme) this.tint(); this.spin.add(this.tiles); }
     const solid = [...topo.solid.keys()].filter(c => topo.solid[c]);
     this.dots = new InstancedMesh(new CircleGeometry(0.06, 16), this.dMat, solid.length);
     this.dots.frustumCulled = false;
@@ -922,6 +955,11 @@ export class Stage {
     seq.forEach((c, k) => this.show.setX(this.dotOf.get(c)!, t0 + when(k + 0.4)));
     this.show.needsUpdate = true;
     it.back = o.back; it.streak = o.streak ?? 1; it.exited = false; it.dim = 0; it.t = 0; it.delay = wait; it.mode = 'wait'; it.dirty = true;
+    if (this.folds.length) {
+      // 沒有別的箭要從這裡翻過去了，路標就收掉
+      const at = this.tiles!.geometry.getAttribute('aOut') as BufferAttribute, ids = this.tiles!.geometry.getAttribute('aId');
+      this.folds.forEach((f, k) => f.users.forEach((u, side) => { if (u.delete(i) && !u.size) for (let v = 0; v < ids.count; v++) if (ids.getX(v) === k) at.setComponent(v, side, t0 + 0.25); })); at.needsUpdate = true;
+    }
     if (this.hint === i) this.hint = -1;
     this.setHold(null); this.poke();
   }
@@ -1051,9 +1089,11 @@ export class Stage {
   }
   wiggle(i: number) { this.items[i].shake = 1; this.poke(0.8); }
   setHint(i: number) { this.hint = i; this.poke(); }
+  private selFold(k: number) { return k < 0 ? -9 : k; }
   setHold(h: { i: number; blocked: number; k?: number } | null) {
     if (this.hold && this.hold.i !== h?.i) this.items[this.hold.i].dirty = true;
     this.hold = h ? { ...h, t: this.clock } : null;
+    if (this.tiles) (this.tiles.material as ShaderMaterial).uniforms.uSel.value = this.selFold(h ? this.folds.findIndex(f => f.users.some(u => u.has(h.i))) : -1);
     this.guide.count = 0; this.poke();
   }
   /** 整顆清空：六面依序掃光，五色光點向外散成一圈，方塊緩緩轉半圈 */
@@ -1072,6 +1112,21 @@ export class Stage {
     if (this.isBox) { this.velX = 5; this.punchV += 3; }
   }
   worldToScreen(p: V3) { this.sync(); const v = new Vector3(...p).applyMatrix4(this.spin.matrixWorld).project(this.cam); return { x: (v.x + 1) / 2 * this.W, y: (1 - v.y) / 2 * this.H }; }
+  /** 把字印在某一面上的 CSS 矩陣（1px 為一格的 1/100），隨方塊轉；面背對鏡頭時為 null */
+  faceMatrix(n: number): string | null {
+    const f = n % 6, ax = f >> 1, h = (this.sizes[(n / 6) | 0] ?? 1) / 2, at = (a: number, k: number) => { const p: V3 = [0, 0, 0]; p[ax] = f & 1 ? -h : h; p[a] += k; return p; };
+    this.sync();
+    const o = new Vector3(...at(ax, 0)).applyMatrix4(this.spin.matrixWorld), nn = new Vector3(...DIRS[f]).transformDirection(this.spin.matrixWorld);
+    if (nn.dot(this.cam.position.clone().sub(o).normalize()) < 0.2) return null;
+    const c = this.worldToScreen(at(ax, 0)), ax2 = [(ax + 1) % 3, (ax + 2) % 3];
+    // 四種擺法挑最接近水平的，另一軸取不鏡像的那邊
+    let u = { x: -1e9, y: 0 }, ua = 0;
+    ax2.forEach((a, i) => { for (const k of [1, -1]) { const q = this.worldToScreen(at(a, k)), d = { x: q.x - c.x, y: q.y - c.y }; if (d.x - Math.abs(d.y) * 0.5 > u.x - Math.abs(u.y) * 0.5) { u = d; ua = i; } } });
+    const q = this.worldToScreen(at(ax2[1 - ua], 1)), v = { x: q.x - c.x, y: q.y - c.y }, s = (u.x * v.y - u.y * v.x > 0 ? 1 : -1) / 100;
+    return `matrix(${u.x / 100},${u.y / 100},${v.x * s},${v.y * s},${c.x},${c.y})`;
+  }
+  /** 方塊上緣的螢幕高度 */
+  topY() { const h = (this.sizes[0] ?? 1) / 2; return Math.min(...[0, 1, 2, 3, 4, 5, 6, 7].map(k => this.worldToScreen([k & 1 ? h : -h, k & 2 ? h : -h, k & 4 ? h : -h]).y)); }
   arrowColor(i: number) { return this.items[i].key === 3 ? GOLD : this.theme.arrows[this.level!.arrows[i].color]; }
 
   /** 還被外層蓋著 */
@@ -1266,7 +1321,7 @@ export class Stage {
     if (this.panels.busy) { this.panels.step(dt); busy = true; }
 
     if (!busy && this.wake <= 0) return false;
-    this.dMat.uniforms.uTime.value = this.clock;
+    this.dMat.uniforms.uTime.value = this.clock; if (this.tiles) (this.tiles.material as ShaderMaterial).uniforms.uTime.value = this.clock;
     this.sync();
     this.renderer.render(this.scene, this.cam);
     this.adapt(dt);
@@ -1320,13 +1375,13 @@ export class Stage {
     const h = this.hold!, it = this.items[h.i], tk = it.track;
     const k = h.blocked >= 0 ? h.k ?? this.level!.rays[h.i].findIndex(c => this.level!.arrows[h.blocked].cells.includes(c)) : tk.ahead.length;
     const end = h.blocked >= 0 ? tk.ahead[k] - 0.45 : tk.exit + 1.6;
-    const m = new Matrix4(), q = new Quaternion(), z = new Vector3(0, 0, 1), sc = new Vector3();
+    const m = new Matrix4(), rot = new Matrix4(), q = new Quaternion(), tt = new Vector3(), side = new Vector3(), sc = new Vector3();
     const phase = (this.clock * 3.2) % 0.5, grow = (this.clock - h.t - 0.07) * 40;
     let n = 0;
     for (let s = tk.body + 0.55 + phase; s < end && n < 64 && s - tk.body < grow; s += 0.5) {
       tk.at(s, this.fr);
       const nn = new Vector3(...this.fr.n), e = Math.min(1, (s - tk.body - 0.5) * 3, (end - s) * 3);
-      this.guide.setMatrixAt(n++, m.compose(new Vector3(...this.fr.p).addScaledVector(nn, 0.2), q.setFromUnitVectors(z, nn), sc.setScalar(Math.max(0.01, e))));
+      this.guide.setMatrixAt(n++, m.compose(new Vector3(...this.fr.p).addScaledVector(nn, 0.2), q.setFromRotationMatrix(rot.makeBasis(side.crossVectors(tt.set(...this.fr.t), nn), tt, nn)), sc.setScalar(Math.max(0.01, e))));
     }
     this.guide.count = n; this.guide.instanceMatrix.needsUpdate = true;
     const u = (this.guide.material as ShaderMaterial).uniforms;

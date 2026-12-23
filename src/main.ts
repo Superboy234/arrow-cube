@@ -104,6 +104,16 @@ function floater(text: string, x: number, y: number, cls = '') {
   fx.append(e); setTimeout(() => e.remove(), 1000);
   while (fx.childElementCount > 8) fx.firstElementChild!.remove();
 }
+/** 清空一面：字印在那一面上，跟著方塊轉。Boss 的裡層還有箭，看不到的面也一樣，改放在方塊上方 */
+let stamps: { el: HTMLElement; n: number }[] = [];
+function stamp(n: number, boss: boolean) {
+  const e = document.createElement('div'); e.className = 'stamp'; e.innerHTML = `<span>${t(boss ? 'faceBrk' : 'faceClr')}</span>`;
+  const m = boss ? null : stage.faceMatrix(n);
+  // 字寬約佔這一面的七成
+  if (m) { (e.firstElementChild as HTMLElement).style.fontSize = Math.min(110, (g.level.topo.shape as { a: number }).a * 70 / (S.lang === 'zh' ? 4.4 : 7.6)) + 'px'; e.style.transform = m; stamps.push({ el: e, n }); }
+  else { fx.querySelectorAll('.stamp.out').forEach(x => x.remove()); e.classList.add('out'); e.style.top = Math.max(innerHeight < 480 ? 96 : 150, stage.topY() - 20) + 'px'; }
+  fx.append(e); setTimeout(() => { e.remove(); stamps = stamps.filter(s => s.el !== e); }, 1300);
+}
 let sheetOpen = false, coach: string | null = null, coachCell = -1, coachTimer = 0, busySwap = 0;
 
 function setup(ref: Ref, level: Level, demo: boolean): Game {
@@ -278,17 +288,20 @@ function earn() {
   g.energy++; paintEnergy(true); sound.pierceReady(); haptics.unlock();
   if (once('energy')) setCoach('skill', 'c11', -1, 5200, true);
 }
-// ── 連擊：數字固定在進度條旁邊，方塊邊框跟著變亮 ──
+// ── 連擊：數字固定在進度條正下方，曲名往下讓，方塊邊框跟著變亮 ──
 const COMBO_S = 3, TIERS = [5, 10, 20, 35];
 const tier = (n: number) => TIERS.filter(x => n >= x).length;
+let hotT = 0;
+function hot(on: boolean) { clearTimeout(hotT); const h = $('.hud', ui); h?.classList.toggle('hot', on); if (on) hotT = window.setTimeout(() => h?.classList.remove('hot'), COMBO_S * 1000 + 100); }
 function hitCombo(n: number) {
   const was = tier(g.hits); g.hits += n; g.topHits = Math.max(g.topHits, g.hits); data.stats.hits = Math.max(data.stats.hits, g.hits);
   const k = tier(g.hits), up = k > was, el = $('#cb', ui);
   stage.combo(g.hits < 2 ? 0 : Math.min(1, 0.12 + g.hits / 35), COMBO_S, up);
   if (up) { for (let m = 0; m < Math.min(3, k); m++) setTimeout(() => sound.star(m), m * 70); haptics.face(); }
+  hot(g.hits > 1);
   if (el) el.innerHTML = g.hits > 1 ? `<span class="t${k} ${up ? 'up' : ''}"><b>${g.hits}</b>${t('hits')}<i style="animation-duration:${COMBO_S}s"></i></span>` : '';
 }
-function breakCombo() { if (g.demo) return; g.hits = 0; stage.combo(0, 0, false); const el = $('#cb span', ui); if (el) el.className = 'cut'; }
+function breakCombo() { if (g.demo) return; g.hits = 0; stage.combo(0, 0, false); const el = $('#cb span', ui); if (el) el.className = 'cut'; hot(false); }
 /** 失誤的代價：一般扣愛心，衝刺扣時間 */
 function penalty() {
   if (rush) { rush.left -= 4000; floater('−4', innerWidth - 60, 120, 'bad'); paintClock(); return; }
@@ -476,7 +489,7 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   if (!done) {
     // 技能放走的不再換能量，免得無限循環
     if (g.ref.mods === MOD.volley && how === 'tap' && Math.floor(g.combo / RUN) > Math.floor((g.combo - n) / RUN)) earn();
-    refreshBadges(); const me = g; cleared.forEach((f, k) => setTimeout(() => { if (g === me) { stage.faceClear(f); sound.face(); if (level.layer) { sound.thud(0.85); haptics.smash(); } else haptics.face(); back.pulse('face', 1); } }, 420 + k * 180));
+    refreshBadges(); const me = g; cleared.forEach((f, k) => setTimeout(() => { if (g === me) { stage.faceClear(f); if (!level.layer || Math.floor(f / 6) < level.spec.nest!.length - 1) stamp(f, !!level.layer); sound.face(); if (level.layer) { sound.thud(0.85); haptics.smash(); } else haptics.face(); back.pulse('face', 1); } }, 420 + k * 180));
   }
   if (stage.isBox) data.stats.faces += cleared.length;
   // Boss：整層打完，換下一層登場
@@ -925,7 +938,7 @@ function loop(now: number) {
   }
   paintBars(); bossLoop(dt);
   if (stage.frame(dt)) {
-    placeBadges(); const v = stage.view;
+    placeBadges(); for (const s of stamps) { const m = stage.faceMatrix(s.n); s.el.style.visibility = m ? '' : 'hidden'; if (m) s.el.style.transform = m; } const v = stage.view;
     if (!g.demo && !g.over && !rush && stage.isBox && dizzy.turn(v.yaw, dt)) {
       const p = stage.worldToScreen([0, 0, 0]), el = document.createElement('div'); el.className = 'dizzy'; el.style.cssText = `left:${p.x}px;top:${p.y}px`;
       el.innerHTML = [0, 1, 2, 3, 4].map(n => `<i style="animation-delay:${-n * 0.36}s">★</i>`).join(''); fx.append(el); setTimeout(() => el.remove(), 2700);

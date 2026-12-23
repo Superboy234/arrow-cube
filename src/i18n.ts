@@ -19,6 +19,7 @@ const T = {
   hint: ['提示', 'Hint'], view: ['回正', 'Recenter'], restart: ['重來', 'Restart'], home: ['回首頁', 'Home'], close: ['關閉', 'Close'], back: ['返回', 'Back'],
   next: ['下一關', 'Next level'], again: ['再玩一次', 'Play again'], another: ['再來一題', 'Another one'], share: ['分享這關', 'Share'], copied: ['連結已複製', 'Link copied'],
   win3: ['箭無虛發', 'Flawless'], win2: ['漂亮', 'Nicely done'], win1: ['清空了', 'Cleared'],
+  faceClr: ['清空一面', 'Side cleared'], faceBrk: ['擊破一面', 'Side smashed'],
   time: ['時間', 'Time'], combo: ['同色連發', 'Best streak'], arrows: ['箭數', 'Arrows'],
   loseT: ['愛心用完了', 'Out of hearts'], loseD: ['還剩 {n} 支箭', '{n} arrows left'], revive: ['補滿愛心，接著解', 'Refill and carry on'],
   left: ['剩 {n} 支', '{n} left'], lockT: ['先放走帶著鑰匙的那支', 'Send off the arrow with the key first'],
@@ -26,7 +27,7 @@ const T = {
   c2: ['前面有東西擋著就飛不出去，先放走擋路的', 'A blocked arrow can’t leave. Clear the way first'],
   c3: ['按住箭不放，可以先看它的路線', 'Press and hold an arrow to preview its path'],
   c4: ['拖曳來轉動，隔著表面看得到背面的箭', 'Drag to turn it. You can see the far side through the glass'],
-  c5: ['這裡的箭會翻過稜線，衝完下一面才起飛', 'Here arrows cross the edge and run over the next side too'],
+  c5: ['箭會翻到下一面，稜上的記號就是它要去的方向', 'Arrows cross to the next side. The marks on the edges show which way'],
  
   c7: ['雙指可以放大', 'Pinch to zoom'],
   hintStar: ['用過提示，這關最多兩顆星', 'With a hint, two stars at most'],

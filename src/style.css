@@ -216,13 +216,23 @@ body.calm .guest { left: 60%; animation: none; } body.calm .guest svg, body.calm
 .np > div { display: flex; align-items: flex-end; gap: 2px; height: 16px; } .np i { width: 3px; height: 100%; border-radius: 1.5px; background: var(--accent); transform: scaleY(.12); transform-origin: 50% 100%; }
 .hud:has(.run) .np { top: auto; bottom: calc(var(--sb) + 116px); }
 @media (max-height: 480px) and (orientation: landscape) { .np, .hud:has(.run) .np { top: auto; bottom: calc(var(--sb) + 14px); left: calc(var(--sl) + 18px); right: auto; } }
-.cb { position: absolute; top: calc(var(--st) + 54px); left: calc(50% + min(105px, 25vw) + 10px); font-size: 13px; color: var(--soft); white-space: nowrap; pointer-events: none; }
-.cb span { position: relative; display: inline-flex; align-items: baseline; gap: 5px; padding-bottom: 6px; animation: cbfade 3.2s linear forwards; } .cb b { font-size: 21px; line-height: 1; font-weight: 400; color: var(--ink); font-variant-numeric: tabular-nums; animation: cbpop .22s var(--out); }
+.np { transition: transform .25s var(--out); } .hud.hot:not(:has(.run)) .np { transform: translateY(32px); }
+.cb { position: absolute; top: calc(var(--st) + 78px); left: 0; right: 0; text-align: center; font-size: 14px; color: var(--soft); white-space: nowrap; pointer-events: none; }
+.cb span { position: relative; display: inline-flex; align-items: baseline; gap: 5px; padding-bottom: 6px; animation: cbfade 3.2s linear forwards; } .cb b { font-size: 26px; line-height: 1; font-weight: 400; color: var(--ink); font-variant-numeric: tabular-nums; animation: cbpop .22s var(--out); }
 .cb .t2 b, .cb .t3 b, .cb .t4 b { color: var(--accent); }  .cb .up b { animation: cbup .45s var(--out); }
 .cb i { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--accent); transform-origin: 0 50%; animation: cbtime linear forwards; }
 .cb .cut { animation: cbcut .3s forwards; }
 @keyframes cbpop { from { transform: translateY(-3px); } } @keyframes cbup { from { transform: scale(1.35); } } @keyframes cbtime { to { transform: scaleX(0); } } @keyframes cbfade { 0%, 88% { opacity: 1; } 100% { opacity: 0; } } @keyframes cbcut { to { opacity: 0; transform: translateY(8px); } }
+.hud:has(.run) .cb { top: calc(var(--st) + 108px); }
+@media (max-height: 480px) and (orientation: landscape) { .cb { top: calc(var(--st) + 66px); left: calc(var(--sl) + 18px); right: auto; } .hud:has(.run) .cb { top: calc(var(--st) + 112px); } .hud.hot .np { transform: none !important; } }
 body.calm .cb b { animation: none; }
+.stamp { position: absolute; left: 0; top: 0; transform-origin: 0 0; white-space: nowrap; color: var(--ink); }
+.stamp span { position: absolute; font-size: 62px; line-height: 1; translate: -50% -50%; animation: stamp 1.25s var(--out) both; }
+.stamp span::after { content: ''; position: absolute; left: 0; right: .1em; bottom: -.32em; height: .07em; border-radius: 1em; background: var(--accent); animation: stline 1.25s var(--out) both; }
+.stamp.out { left: 50%; } .stamp.out span { font-size: 22px; }
+@keyframes stamp { 0% { opacity: 0; letter-spacing: .55em; } 22% { opacity: 1; letter-spacing: .1em; } 72% { opacity: 1; } 100% { opacity: 0; letter-spacing: .1em; } }
+@keyframes stline { 0%, 12% { transform: scaleX(0); } 42%, 100% { transform: scaleX(1); } }
+body.calm .stamp span { animation: stcalm 1.25s both; letter-spacing: .1em; } body.calm .stamp span::after { animation: none; } @keyframes stcalm { 0%, 100% { opacity: 0; } 20%, 75% { opacity: 1; } }
 .bar.hp { display: flex; gap: 4px; background: none; border-radius: 0; height: 7px; margin-top: -1px; } .hp b { flex: 1; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--dot) 45%, transparent); } .hp b i { background: var(--bad); }
 .kinds[hidden] { display: none; }
 /* 配樂選單 */
