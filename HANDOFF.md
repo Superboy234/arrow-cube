@@ -29,7 +29,7 @@
 | `src/render/scene.ts` | 方塊、箭、起飛與撞擊特效 |
 | `src/render/backdrop.ts` | 場景背景的著色器 |
 | `src/render/geo.ts` | 線框幾何與極簡背景，純 SVG 與 CSS |
-| `src/audio.ts`、`src/samples/` | 配樂引擎、七首曲子、音效、取樣 |
+| `src/audio.ts`、`src/samples/` | 配樂引擎、十一首曲子、音效、取樣 |
 | `src/eggs.ts` | 彩蛋 |
 | `src/i18n.ts`、`src/medals.ts`、`src/themes.ts`、`src/skins.ts` | 文字、成就、配色、箭的樣式 |
 

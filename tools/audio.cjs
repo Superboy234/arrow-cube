@@ -42,12 +42,13 @@ async function theory() {
   for (const id of SONG_IDS) SONGS[id].parts.forEach((part, p) => {
     if (part.length !== 8) out.push(`${id} 段落${p} 不是八小節`);
     part.forEach((b, i) => {
-      const pc = new Set([...b.c, b.b].map(n => n % 12)), st = SONGS[id].steps; let last = -1;
+      const st = SONGS[id].steps; let last = -1;
       if (b.c.length !== 4) out.push(`${id} ${p}:${i} 和弦不是四音`);
       for (const [k, n] of b.m) {
-        const at = `${id} ${'AB'[p]}${i + 1} 第${k}格 音${n}`, on = pc.has(n % 12);
+        const h = b.half && k >= st / 2 ? b.half : b, pc = new Set([...h.c, h.b].map(x => x % 12));
+        const at = `${id} ${'ABCD'[p]}${i + 1} 第${k}格 音${n}`, on = pc.has(n % 12);
         if (k <= last || k >= st) out.push(at + ' 位置錯'); last = k;
-        if (n < 65 || n > 91) out.push(at + ' 超出音域');
+        if (n < 62 || n > 91) out.push(at + ' 超出音域');
         if (!on && (k === 0 || (st === 16 && k === 8))) out.push(at + ' 強拍非和弦音');
         else if (!on && k % 4 === 0) out.push(at + (pc.has((n + 11) % 12) ? ' 拍點小九度' : ' 延伸音（可）'));
       }
@@ -58,14 +59,14 @@ async function theory() {
 
 (async () => {
   const only = process.env.ONLY; // 例如 ONLY=home,rain 只量這幾首、不跑音效與換歌
-  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), ids = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit'];
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), ids = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit', 'joy', 'canon', 'gymno', 'minuet'];
   const T = +(process.env.T ?? 24), jobs = [{ id: 'home', lv: 0, T }];
   for (const id of ids) jobs.push({ id, lv: 0.1, T }, { id, lv: 1, T }, { id, lv: 0.1, T, spam: 1 }, { id, lv: 1, T, spam: 1 });
-  ids.forEach((id, i) => jobs.push({ id, lv: 1, T: 8, swap: [ids[(i + 1) % 7], 4] }));
+  ids.forEach((id, i) => jobs.push({ id, lv: 1, T: 8, swap: [ids[(i + 1) % ids.length], 4] }));
   const sfx = [['fly', 1, 8], ['fly', 7, 8], ['pair', 3], ['face'], ['fuse', 5], ['fuse', 1], ['burn'], ['pierceReady'], ['pierce'], ['rushTick', 9], ['rushTick', 1], ['rushNext'], ['medal'], ['win'], ['hit'], ['locked']];
   for (const solo of sfx) jobs.push({ id: 'noon', lv: 0, T: 4, solo });
   // FULL=1：整個曲式跑完一輪，涵蓋每種旋律處理與過門
-  const FULL = { noon: 134, edge: 123, pixel: 114, drive: 116, rain: 120, bazaar: 125, orbit: 180 };
+  const FULL = { noon: 134, edge: 123, pixel: 114, drive: 116, rain: 120, bazaar: 125, orbit: 180, joy: 100, canon: 130, gymno: 100, minuet: 109 };
   if (process.env.FULL) for (const id of ids) jobs.push({ id, lv: 1, T: FULL[id] });
   if (only) { const keep = jobs.filter(j => !j.solo && !j.swap && !j.spam && only.split(',').includes(j.id)); jobs.length = 0; jobs.push(...keep); }
   const res = [], errors = []; let i = 0;
