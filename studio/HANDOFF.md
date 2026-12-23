@@ -5,7 +5,8 @@
 ## 現況
 
 - 〈臨界〉：190 BPM，2 分 07 秒，原曲版。玩家的評語是「非常好」，開頭的拍子修正後也確認過了。
-- 還沒有 remix。**接進遊戲由主代理負責**，這裡只管編曲與交付素材。
+- 重編包 Rearrange（第三包）：22 首做完初版，等玩家試聽，**還沒核准上線**。見下面「重編包」。
+- 〈臨界〉還沒有 remix。**接進遊戲由主代理負責**，這裡只管編曲與交付素材。
 - 之前用瀏覽器即時合成的 Boss 曲，玩家認為跟正規音遊有差距。之後的 Boss 曲都走這裡的離線製作。
 
 ## 在自己的電腦上重跑
@@ -17,7 +18,7 @@ cd studio
 python -m venv .venv
 source .venv/bin/activate        # Windows：.venv\Scripts\activate
 pip install -r requirements.txt
-python get_samples.py            # 第一次才要，約 300 MB
+python get_samples.py            # 第一次才要，約 410 MB（解壓後）
 python critical.py               # 一分半左右，產生 out/critical.wav 與頻譜圖
 python check_beat.py out/critical.wav
 ffmpeg -i out/critical.wav -t 127 -b:a 256k out/critical.mp3
@@ -36,6 +37,27 @@ Windows 主控台若出現中文編碼錯誤，先設 `PYTHONUTF8=1`。亂數種
 | `get_samples.py` | 下載素材並核對雜湊 |
 | `deliver/critical/` | 給遊戲用的成品：`back.mp3` 伴奏、`lead.mp3` 主奏、`score.json` 音符資料 |
 | `samples/`、`out/` | 素材與輸出，不進 git |
+
+## 重編包
+
+有 remix 的 22 首，每首都用真實樂器取樣與離線混音重新編曲。旋律與和弦照遊戲內的原曲。
+
+```sh
+python rearrange.py              # 全部，單核約 20 分鐘；也可以只給 id：python rearrange.py noon boss
+python check_rearrange.py noon   # 檢查旋律有沒有被蓋住、單聲道損失
+```
+
+| 檔案 | 內容 |
+|---|---|
+| `rearrange.py` | 每首一個函式：段落、配器、節奏、混音設定 |
+| `kit.py` | 共用樂器、鼓組、效果、混音與母帶 |
+| `songs.json` | 從遊戲 `src/audio.ts` 匯出的原曲樂譜 |
+
+輸出在 `out/rearrange/`：`id.wav`、`id.mp3`（160 kbps）與 `id.json`。JSON 的 `sections` 是各段起點秒數，`end` 是最後一小節的結尾，後面約 2.5 秒是餘音；`lead` 是主旋律 `[秒, 第幾格, MIDI 音高, 長度]`。
+
+- 循環播放：在 `end` 那一刻開始播下一輪，讓上一輪的餘音疊過去。
+- Boss 曲的段落：`in`、`A`～`C` 給外層，`br`～`up` 給最後一層，後面給核心。前六首是 `C`～`C3`，`stampede`／`circuit`／`comet` 是 `D`、`E`、`D2`。
+- 22 首共約 48 MB，要點到才下載，不要放進預先快取。
 
 ## 曲子怎麼排
 
@@ -67,6 +89,7 @@ Windows 主控台若出現中文編碼錯誤，先設 `PYTHONUTF8=1`。亂數種
 ## 地雷
 
 - **開頭一定要有東西數正拍。** 主題是切分節奏。原本前四小節沒有鼓，後四小節的踩鈸又都敲反拍，音全在格子上，玩家還是聽成沒對到拍。
+- **連續拉弦起音要 0.15 秒以上。** 快歌的旋律會聽起來慢半拍，`kit.py` 的 `vln` 從已拉開處切入。
 - **取樣的起音有快有慢。** 斷奏弦樂和銅管要 30～60 毫秒才響，`lag`／`early` 會提早下。加新的取樣樂器也要這樣做。
 - **不要只看取樣點的峰值。** 第一版轉 MP3 後真峰值到 +1.9 dBFS，會破音，所以 `limit` 先做四倍超取樣。
 - **安靜段還可以再退。** 目前中段比高潮低約 4 dB，參考值是 6～9 dB，調 `critical.py` 裡的 `au`。
@@ -81,3 +104,14 @@ Windows 主控台若出現中文編碼錯誤，先設 `PYTHONUTF8=1`。亂數種
 ## 授權
 
 素材是 Versilian Studios Chamber Orchestra 2: Community Edition（VSCO 2 CE），CC0 1.0，經 npm 套件 `@minicut/music-samples-1`、`@minicut/music-samples-2` 取得。鼓與合成器由程式產生。旋律與和聲是原創。
+
+重編包另外用了 tonejs-instruments（Nicholaus P. Brosowsky，樣本標示 CC BY 3.0，經 npm 套件 `tonejs-instrument-*-mp3` 取得，經過裁切、濾波、變調與混音）。公開發布時要標示作者。它列出的原始來源：
+
+| 樂器 | 原始來源 | 來源的授權 |
+|---|---|---|
+| 長笛、豎琴、低音提琴、小號 | VSCO 2 CE | CC0 |
+| 電吉他、電貝斯、薩克斯風 | Karoryfer | 官網寫免費音源庫都是 CC0 |
+| 木吉他 | 愛荷華大學樂器取樣 | 官網寫可用於任何專案，沒有限制 |
+| 尼龍吉他 | Freesound 使用者 quartertone 的 ClassicalGuitar-multisampled | CC BY 4.0（抽查兩個音），**要標示作者** |
+
+同一套的單簧管沒有寫來源，所以沒有用。
