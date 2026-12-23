@@ -68,7 +68,7 @@ async function theory() {
   const sfx = [['fly', 1, 8], ['fly', 7, 8], ['pair', 3], ['face'], ['fuse', 5], ['fuse', 1], ['burn'], ['pierceReady'], ['pierce'], ['rushTick', 9], ['rushTick', 1], ['rushNext'], ['medal'], ['win'], ['hit'], ['locked']];
   for (const solo of sfx) jobs.push({ id: 'noon', lv: 0, T: 4, solo });
   // 整個曲式跑完一輪，涵蓋每種旋律處理與過門
-  const FULL = { boss: 78, noon: 134, edge: 123, pixel: 114, drive: 116, rain: 120, bazaar: 125, orbit: 180, joy: 100, canon: 130, gymno: 100, minuet: 109, noon_r: 145, edge_r: 113, pixel_r: 124, drive_r: 153, rain_r: 110, bazaar_r: 142, orbit_r: 144, joy_r: 85, canon_r: 104, gymno_r: 99, minuet_r: 93 };
+  const FULL = { boss: 78, noon: 134, edge: 123, pixel: 114, drive: 116, rain: 120, bazaar: 125, orbit: 180, joy: 100, canon: 130, gymno: 100, minuet: 109, noon_r: 134, edge_r: 123, pixel_r: 98, drive_r: 116, rain_r: 120, bazaar_r: 107, orbit_r: 150, joy_r: 98, canon_r: 128, gymno_r: 82, minuet_r: 107 };
   if (process.env.FULL) for (const id of ids) jobs.push({ id, lv: 1, T: FULL[id] });
   if (set) { const keep = jobs.filter(j => (j.solo ? 'sfx' : j.id.endsWith('_r') ? 'remix' : 'orig') === set); jobs.length = 0; jobs.push(...keep); }
   if (only) { const keep = jobs.filter(j => !j.solo && !j.swap && !j.spam && only.split(',').includes(j.id)); jobs.length = 0; jobs.push(...keep); }

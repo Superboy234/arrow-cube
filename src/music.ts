@@ -60,10 +60,10 @@ export class Music {
   private show() {
     const { ic, head, sheet, bars } = this.host, now = this.now, vol = Math.round(S.music * 100), all = S.songs.length === SONG_IDS.length;
     const listen = (id: TrackId, label: string) => `<button class="chip" aria-pressed="${now === id}" aria-label="${t('tryIt')} ${t(id)}" data-a="music:try:${id}">${ic(now === id ? 'M8 5.5v13M16 5.5v13' : 'M8 5l11 7-11 7z')}${label}</button>`;
-    sheet(`${head('musicMenu')}<div class="np now"><span>${t(now)}${now.endsWith('_r') ? `<small>${t(`s_${songOf(now)}`)}</small>` : ''}</span><div aria-hidden="true">${'<i></i>'.repeat(bars())}</div></div>
+    sheet(`${head('musicMenu')}<div class="np now"><span>${t(now)}</span><div aria-hidden="true">${'<i></i>'.repeat(bars())}</div></div>
     <div class="scroll" data-k="music"><div class="mtop"><label class="row"><span>${t('music')}</span><input type="range" min="0" max="100" value="${vol}" style="--v:${vol}%" data-r="music"></label>
     <div><h3>${t('pack')}</h3><div class="chips">${PACKS.map(p => `<button class="chip" aria-pressed="${S.pack === p}" data-a="music:pack:${p}">${t(`p_${p}`)}</button>`).join('')}</div></div></div>
     <div class="trh"><h3>${t('tracks')}<small>${S.songs.length}/${SONG_IDS.length}</small></h3><button class="chip" data-a="music:all">${t(all ? 'pickOne' : 'pickAll')}</button></div>
-    <div class="trs">${SONG_IDS.map(id => { const on = S.songs.includes(id); return `<div class="tr${songOf(now) === id ? ' on' : ''}"><button class="ck" role="checkbox" aria-checked="${on}" data-a="music:use:${id}"><i>${on ? ic('M5.5 12.5l4.5 4.5 8.5-10') : ''}</i><span>${t(id)}<small>Remix・${t(`s_${id}`)}</small></span></button>${listen(id, t('p_orig'))}${listen(remix(id), t('p_remix'))}</div>`; }).join('')}</div></div>`);
+    <div class="trs">${SONG_IDS.map(id => { const on = S.songs.includes(id); return `<div class="tr${songOf(now) === id ? ' on' : ''}"><button class="ck" role="checkbox" aria-checked="${on}" data-a="music:use:${id}"><i>${on ? ic('M5.5 12.5l4.5 4.5 8.5-10') : ''}</i><span>${t(id)}</span></button>${listen(id, t('p_orig'))}${listen(remix(id), t('p_remix'))}</div>`; }).join('')}</div></div>`);
   }
 }
