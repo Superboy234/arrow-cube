@@ -820,7 +820,7 @@ export class Stage {
         if (tn > tf || this.broken.has(l * 6 + f0)) continue;
         hit = o.clone().addScaledVector(d, tn); face = f0; lay = l;
       }
-      if (!hit) return -1;
+      if (!hit) return this.nearest(x, y);
     }
     const tol = Math.max(0.6, Math.min(1.25, 26 / this.cellPx));
     let best = -1, bd = tol;
@@ -835,6 +835,20 @@ export class Stage {
         if (fr.n[0] * fn[0] + fr.n[1] * fn[1] + fr.n[2] * fn[2] < 0.6) continue;
         const q = Math.hypot(fr.p[0] - hit!.x, fr.p[1] - hit!.y, fr.p[2] - hit!.z) - (s > it.track.body - 0.15 ? 0.1 : 0);
         if (q < bd) { bd = q; best = i; }
+      }
+    });
+    return best >= 0 ? best : this.nearest(x, y);
+  }
+  /** 手指落在方塊外或稜線另一側：改用螢幕上的距離，26 px 內最近的那支 */
+  private nearest(x: number, y: number): number {
+    if (!this.isBox) return -1;
+    const fr: Frame = { p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] }, v = new Vector3(), n = new Vector3(), eye = this.cam.position; let best = -1, bd = 26;
+    this.items.forEach((it, i) => {
+      if (!onBoard(it) || this.covered(i)) return;
+      for (let s = -0.1; s <= it.track.body + TIP; s += 0.12) {
+        it.track.at(s, fr); v.set(...fr.p).applyMatrix4(this.spin.matrixWorld);
+        if (n.set(...fr.n).transformDirection(this.spin.matrixWorld).dot(v.clone().sub(eye).normalize()) > -0.12) continue; // 背對鏡頭
+        v.project(this.cam); const q = Math.hypot((v.x + 1) / 2 * this.W - x, (1 - v.y) / 2 * this.H - y); if (q < bd) { bd = q; best = i; }
       }
     });
     return best;

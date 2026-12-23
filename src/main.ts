@@ -355,7 +355,7 @@ function hitCombo(n: number) {
   hot(g.hits > 1);
   if (el) el.innerHTML = g.hits > 1 ? `<span class="t${k} ${up ? 'up' : ''}"><b>${g.hits}</b>${t('hits')}<i style="animation-duration:${COMBO_S}s"></i></span>` : '';
 }
-function breakCombo() { if (g.demo) return; g.hits = 0; stage.combo(0, 0, false); const el = $('#cb span', ui); if (el) el.className = 'cut'; hot(false); }
+function breakCombo() { if (g.demo) return; g.hits = g.quick = 0; stage.combo(0, 0, false); const el = $('#cb span', ui); if (el) el.className = 'cut'; hot(false); }
 /** 失誤的代價：一般扣愛心，衝刺扣時間 */
 function penalty() {
   if (rush) { rush.left -= 4000; floater('−4', innerWidth - 60, 120, 'bad'); paintClock(); return; }
@@ -500,7 +500,7 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   const { level } = g, { arrows } = level, color = arrows[i].color, cleared: number[] = [], was = g.combo;
   const cells = arrows[i].cells, at = stage.project(cells[how === 'reverse' ? 0 : cells.length - 1]);
   const now = performance.now(); if (now - g.lastFly > COMBO_S * 1000) g.hits = 0;
-  g.quick = now - g.lastFly < 1700 ? g.quick + 1 : 1; g.lastFly = now;
+  g.quick = now - g.lastFly < COMBO_S * 1000 ? g.quick + 1 : 1; g.lastFly = now;
   let n = 0;
   const go = (k: number, delay: number) => {
     if (how !== 'reverse' && level.rays[k].some(c => level.topo.bend[c] >= 0)) data.stats.bends++;
@@ -515,9 +515,9 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
     for (let wave = 0, at0 = 0; ; wave++) {
       const ids = arrows.map((_, k) => k).filter(k => arrows[k].color === color && isFree(k));
       if (!ids.length) break;
-      ids.forEach((k, m) => go(k, at0 + m * 70)); at0 += ids.length * 70 + 240;
+      ids.forEach((k, m) => { const d = at0 + m * 70; go(k, d); const c = n, me = g; if (ids.length < 15 || m % 2 === 0) setTimeout(() => { if (g === me) sound.fly(c, arrows[k].cells.length, 0); }, d); }); at0 += ids.length * 70 + 240;
     }
-    sound.pair(n); data.stats.volley = Math.max(data.stats.volley, n); haptics.fly(6);
+    data.stats.volley = Math.max(data.stats.volley, n); haptics.fly(6);
   } else {
     go(i, 0); if (how === 'tap' && mate(i) >= 0 && !g.gone.has(mate(i))) go(mate(i), 0);
   }
@@ -535,7 +535,7 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
     if (g.charge < 0) g.charge = 0;
     const a = g.atk; if (a?.kind === 'mark') { a.ids = a.ids.filter(k => !g.gone.has(k)); if (!a.ids.length) counter(); }
     if (cleared.length || g.gone.size === arrows.length) endAttack(2.4);
-    sound.thud(0.22);
+    sound.thud(0.4);
     const k = level.spec.nest!.length - 1; if (level.layer[i] === k) { const all = level.layer.filter(x => x === k).length; stage.crackShell(level.layer.filter((x, j) => x === k && g.gone.has(j)).length / all); }
   }
   data.total += n; if (g.ref.mods === MOD.volley) data.stats.chain = Math.max(data.stats.chain, g.combo);
@@ -558,7 +558,7 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   if (stage.isBox) { const me = g; setTimeout(() => { if (here(me) && !g.over && S.autoTurn && !stage.anyVisible()) { const k = bestFree(); if (k >= 0) stage.focus(k); } }, 420); }
 }
 // ── Boss 出招：外圈集滿氣就攻擊。鎖定要搶先放走，護盾要停手；接住就反擊，震飛兩支箭 ──
-interface Attack { kind: 'mark' | 'guard'; t: number; dur: number; ids: number[] }
+interface Attack { kind: 'mark' | 'guard'; t: number; dur: number; ids: number[]; /** 倒數敲到第幾下 */ n?: number }
 const ring = document.querySelector<SVGSVGElement>('#ring')!, [track, burn] = [...ring.children] as SVGCircleElement[], marks = document.querySelector<SVGSVGElement>('#mark')!;
 /** 層數越裡面、難度越高，出招越勤 */
 const phase = () => (g.core ? 2 : g.level.layer!.some((l, i) => !l && !g.gone.has(i)) ? 0 : 1);
@@ -576,7 +576,7 @@ function attack() {
     g.atk = { kind: 'mark', t: 0, dur: (pace() * 0.35 + 1.8 + (ids.length - 1) * 1.4) * slow, ids }; ids.forEach(i => stage.wiggle(i));
   }
   const key = g.atk.kind === 'mark' ? 'atkMark' : 'atkGuard';
-  stage.guard(g.atk.kind === 'guard'); sound.pierceReady(); haptics.locked(); if (!g.told[key]) { g.told[key] = true; toast(t(key), true); } else live.textContent = t(key);
+  stage.guard(g.atk.kind === 'guard'); if (g.atk.kind === 'guard') sound.shield(); else sound.warn(); haptics.locked(); if (!g.told[key]) { g.told[key] = true; toast(t(key), true); } else live.textContent = t(key);
 }
 function endAttack(rest: number) { g.atk = null; g.charge = 0; g.stun = rest; stage.guard(false); }
 /** 接住了：重重打回去，再震飛兩支箭 */
@@ -584,7 +584,7 @@ function counter() {
   endAttack(2.4); stage.counter(); sound.thud(1); sound.pierce(); haptics.smash();
   const me = g; [170, 300].forEach(ms => setTimeout(() => { if (!here(me) || g.over || sheetOpen) return; const k = bestFree(); if (k >= 0) fire(k); }, ms));
 }
-function lashOut(key: Key = 'lash') { endAttack(1.6); breakCombo(); stage.lash(); sound.burn(); sound.thud(0.9); haptics.smash(); back.pulse('hit', 1); penalty(); if (g.hearts > 0) toast(t(key), true); }
+function lashOut(key: Key = 'lash') { endAttack(1.6); breakCombo(); stage.lash(); if (key === 'guardHit') { sound.clang(); sound.thud(0.6); } else { sound.burn(); sound.thud(0.9); } haptics.smash(); back.pulse('hit', 1); penalty(); if (g.hearts > 0) toast(t(key), true); }
 /** 鎖定的準星：外圈往箭頭縮，貼上就來不及了 */
 function paintMarks() {
   const a = g.atk, ids = a?.kind === 'mark' ? a.ids : [];
@@ -618,6 +618,7 @@ function bossLoop(dt: number) {
   if (live && !S.zen && g.gone.size < g.level.arrows.length) {
     if (a) {
       a.t += Math.min(dt, 0.25);
+      const n = Math.ceil((1 - a.t / a.dur) * 6); if (a.kind === 'mark' && n && n < 5 && n !== a.n && !S.calm) sound.fuse(a.n = n);
       if (a.t >= a.dur) { if (a.kind === 'mark') lashOut(); else { endAttack(1.2); sound.unlockChime(); } }
     } else if (g.stun > 0) g.stun -= dt;
     else if (g.charge >= 0) { g.charge += Math.min(dt, 0.25) / pace(); if (g.charge >= 1) attack(); }
@@ -636,7 +637,7 @@ function strike() {
   g.pos = 0;
   g.core--; const n = CORE - g.core, last = !g.core;
   g.over = last;
-  hitCombo(1); g.lastFly = performance.now(); stage.crackCore(n, last); sound.thud(1); sound.pierce(); sound.star(n * 2); haptics.smash(); paintHud();
+  hitCombo(1); g.lastFly = performance.now(); stage.crackCore(n, last); sound.thud([0.65, 0.8, 1][Math.min(2, n - 1)] ?? 1); sound.pierce(); sound.star(n * 2); haptics.smash(); paintHud();
   if (last) { sound.hush(); store(); void win(120); } // 一定要在 paintHud 之後，它會把配樂強度設回來
 }
 let medalQ = 0;
@@ -644,7 +645,7 @@ function award() {
   const d = { ...data, streak: streak() }; // 只算一次，天天玩的人這一項最花時間
   for (const m of MEDALS) if (!data.medals[m.id] && m.now(d) >= m.goal) {
     data.medals[m.id] = 1; persist();
-    const at = Math.max(performance.now(), medalQ); medalQ = at + 2600;
+    const at = Math.max(performance.now() + (g?.over && !leaving ? 2600 : 0), medalQ); // 過關時等星星落完 medalQ = at + 2600;
     setTimeout(() => { const e = document.createElement('div'); e.className = 'medal'; e.innerHTML = `${ic(I.cup)}<span>${t('gotMedal', { n: t(('a_' + m.id) as Key) })}</span>`; document.body.append(e); sound.medal(); haptics.star(); live.textContent = e.textContent; setTimeout(() => e.remove(), 2500); }, at - performance.now() + 500);
   }
 }
