@@ -7,6 +7,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; position
 body { font-family: "Huninn", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; font-synthesis: none; color: var(--ink); background: var(--bg1);
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; line-height: 1.4; }
 #bg { position: fixed; inset: 0; background: radial-gradient(120% 80% at 50% 38%, var(--bg0), var(--bg1)); transition: opacity .5s; }
+#b { transition: opacity .5s; }
 #b { position: absolute; inset: 0; width: 100%; height: 100%; }
 #field, #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #c { transition: opacity .18s; outline: none; }
@@ -107,7 +108,11 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; bord
 .lv button { aspect-ratio: 1; border-radius: 17px; background: color-mix(in srgb, var(--dot) 28%, transparent); font-size: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
 .lv button[disabled] { opacity: .35; cursor: default; }
 .lv .now { background: var(--accent); color: var(--on); }
-.lv span { display: flex; gap: 2px; height: 11px; } .lv span svg { width: 11px; height: 11px; }
+.lv span { display: flex; gap: 2px; height: 11px; }
+/* 關卡列表：三顆星用一張遮罩，看不到的章節先不排版 */
+.chap { content-visibility: auto; contain-intrinsic-size: auto 164px; margin: 8px -8px 10px; padding: 0 8px 6px; } .scroll .chap h3 { margin-top: 0; }
+.lv .st { width: 37px; height: 11px; background: linear-gradient(90deg, var(--star) var(--w), color-mix(in srgb, currentColor 22%, transparent) var(--w)); --w: 0px; -webkit-mask: url(data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2024%2024%27%3E%3Cpath%20d=%27M12%203.4l2.6%205.5%206%20.8-4.4%204.2%201.1%206L12%2017l-5.3%202.9%201.1-6L3.4%209.7l6-.8z%27%20stroke=%27%23000%27%20stroke-width=%272%27%20stroke-linejoin=%27round%27/%3E%3C/svg%3E) 0 0 / 11px 11px space; mask-repeat: space; }
+.lv .s1 { --w: 12px; } .lv .s2 { --w: 25px; } .lv .s3 { --w: 100%; }
 .star path { fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; } .star.no { opacity: .22; }
 .res { text-align: center; } .res h2 { font-size: 34px; margin-bottom: 4px; }
 .res .stars, .lv .star.yes { color: var(--star); }

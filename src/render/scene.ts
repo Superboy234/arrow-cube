@@ -465,7 +465,7 @@ export class Stage {
   /** 降解析度的試用期：剩幾幀、降之前與之後的平均幀時；沒有變快就還原，不再嘗試 */
   /** 掉格時先問問別人能不能讓，真的不行才降方塊的解析度 */
   relief = () => false;
-  private trial = 0; private dtAvg = 0.016; private dtWas = 0; private keepRes = false;
+  private trial = 0; private dtAvg = 0.016; private dtWas = 0;
   private hold: { i: number; blocked: number; k?: number; t: number } | null = null;
   private hint = -1;
   private dotOf = new Map<number, number>(); private show!: InstancedBufferAttribute;
@@ -609,11 +609,11 @@ export class Stage {
     u.uInk.value.set(t.onAccent);
     u.uOn.value.set(t.accent);
   }
-  setSkin(id: string) { this.skin = SKINS.find(k => k.id === id) ?? SKINS[0]; this.arrows.setSkin(this.skin); if (this.theme) this.setTheme(this.theme); }
+  setSkin(id: string) { const k = SKINS.find(k => k.id === id) ?? SKINS[0]; if (k === this.skin && this.theme) return; this.skin = k; this.arrows.setSkin(this.skin); if (this.theme) this.setTheme(this.theme); }
   private paint(it: Item, i: number) { it.color.set(it.key === 3 ? GOLD : this.theme.arrows[this.level!.arrows[i].color]); }
 
   load(level: Level, gone: Set<number>, intro = true) {
-    this.level = level;
+    this.level = level; this.settle = performance.now() + 3000; this.slow = 0; // 進場那三秒在準備盤面，掉幀不算
     for (const m of [...this.boxes, this.dots, this.tiles]) if (m) { this.spin.remove(m); if (!this.boxes.includes(m)) m.geometry.dispose(); if (m instanceof InstancedMesh) m.dispose(); }
     this.boxes = []; this.mats.slice(1).forEach(m => m.dispose()); this.mats = [this.bMat]; this.broken.clear(); this.panels?.clear(); if (level.spec.nest) this.bossParts(); this.stopT = this.hitV = this.guardT = this.guardV = 0; this.gem?.reset(!!level.spec.nest); this.crackT = this.crackV = 0; this.bMat.uniforms.uCrack.value = 0; this.edge = this.edgeT = 0; this.tiles = undefined; this.guide.count = 0; this.guide.visible = false; this.hold = null; this.hint = -1; this.picking = false; this.heat = 0;
     this.bits.clear(); this.rings.clear(); this.bMat.uniforms.uSweep.value.fill(0); this.bMat.uniforms.uGone.value.fill(0); this.bMat.uniforms.uEdge.value = 0;
@@ -730,7 +730,7 @@ export class Stage {
   sense = 1; glide = true;
   private quality: 'auto' | 'save' | 'max' = 'auto';
   setGlass(a: number) { this.glass = a; this.haze(); this.poke(); }
-  setQuality(q: 'auto' | 'save' | 'max') { if (q === this.quality) return; this.quality = q; this.keepRes = false; this.trial = 0; this.slow = 0; if (this.W) this.resize(); }
+  setQuality(q: 'auto' | 'save' | 'max') { if (q === this.quality) return; this.quality = q; this.until = 0; this.need = 8; this.trial = 0; this.slow = this.good = 0; if (this.W) this.resize(); }
   drag(dx: number, dy: number) {
     this.viewT = null; this.autoSpin = 0;
     if (this.isBox) {
@@ -980,7 +980,7 @@ export class Stage {
   }
   /** 連擊：邊框隨連擊數一路變亮，每放一支再閃一下；sec 秒沒接上就暗掉；up 為剛升級，盪開一圈細光 */
   combo(glow: number, sec: number, up: boolean) {
-    this.edgeT = 0.75 * glow; this.edgeHold = sec; if (glow && !this.calm) this.edge = Math.max(this.edge, this.edgeT + 0.12); this.poke(sec);
+    this.edgeT = 0.75 * glow; this.edgeHold = sec; if (glow && !this.calm) this.edge = Math.max(this.edge, this.edgeT + 0.12); this.poke(); // 倒數在 springs() 裡走，時間到會自己醒來淡出
     if (!up || this.calm) return;
     this.halo(this.isBox ? this.spanT * 1.15 : Math.max(...this.dims()) * 0.62); this.punchV += 0.9;
   }
@@ -1074,7 +1074,7 @@ export class Stage {
   /** 有實際畫出一幀才回傳 true；靜止時不耗電 */
   frame(dt: number): boolean {
     if (!this.level || !this.theme || this.cold) return false;
-    dt = Math.min(dt, 0.05);
+    const wall = dt; dt = Math.min(dt, 0.05);
     if (this.stopT > 0) { this.stopT -= dt; dt *= 0.04; } // 定格：重擊的瞬間整個場景停一下
     this.clock += dt; this.wake -= dt;
 
@@ -1158,11 +1158,11 @@ export class Stage {
     if (this.gem?.busy) { this.gem.step(dt, this.calm); busy = true; }
     if (this.panels?.busy) { this.panels.step(dt); busy = true; }
 
-    if (!busy && this.wake <= 0) return false;
+    if (!busy && this.wake <= 0) { this.slow = Math.max(0, this.slow - wall); return false; }
+    this.adapt(wall); // 要在畫之前：改尺寸會清空畫布，畫完才改那一格就是空的
     this.dMat.uniforms.uTime.value = this.clock; if (this.tiles) (this.tiles.material as ShaderMaterial).uniforms.uTime.value = this.clock;
     this.sync(); this.arrows.flush();
     this.renderer.render(this.scene, this.cam);
-    this.adapt(dt);
     return true;
   }
 
@@ -1190,25 +1190,27 @@ export class Stage {
       if (this.sweep[k]) { this.sweep[k] += dt * (this.sweep[k] < 0 ? 0.6 : 1.35); if (this.sweep[k] >= 1) this.sweep[k] = 0; sw[i] = Math.max(0, this.sweep[k]); on = true; }
       if (op[i] !== this.openT[k]) { op[i] += Math.sign(this.openT[k] - op[i]) * Math.min(Math.abs(this.openT[k] - op[i]), dt * 1.4); on = true; }
     }
-    (this.core.material as ShaderMaterial).uniforms.uA.value = (this.theme.dark ? 0.3 : 0.2) * this.coreLv;
+    (this.core.material as ShaderMaterial).uniforms.uA.value = (this.theme.dark ? 0.3 : 0.2) * this.coreLv; this.core.visible = this.isBox && this.coreLv > 0.003; // 透明度 0 就別畫，它是面積最大的一層
     return on;
   }
 
-  /** 連續掉幀就降解析度，不犧牲流暢度 */
-  private adapt(dt: number) {
-    if (this.quality !== 'auto' || ++this.frames < 40) return;
-    this.dtAvg += (dt - this.dtAvg) * 0.05;
+  private settle = 0; private until = 0; private good = 0; private need = 8;
+  /** 掉幀累計超過一秒就降解析度；在低檔順了 need 秒再升回來，撐不住就隔三倍久再試。wall 是真實經過的秒數 */
+  private adapt(wall: number) {
+    const now = performance.now(); if (this.quality !== 'auto' || wall > 0.25 || ++this.frames < 40 || now < this.settle) return;
+    this.dtAvg += (wall - this.dtAvg) * 0.05;
+    const full = this.fullDpr(), part = full * 0.7, low = part < 1.1 ? 1 : part, set = (v: number) => { this.dpr = v; this.slow = this.good = 0; this.applySize(); };
     if (this.trial > 0) {
-      // 省電模式或 30 Hz 螢幕降了也不會變快，那就把畫質還回去
-      if (--this.trial === 0 && this.dtAvg > this.dtWas * 0.85) { this.keepRes = true; this.dpr = this.fullDpr(); this.applySize(); }
+      // 省電模式或 30 Hz 螢幕降了也不會變快，那就把畫質還回去，一分鐘內不再試
+      if (--this.trial === 0 && this.dtAvg > this.dtWas * 0.85) { this.until = now + 6e4; set(full); }
       return;
     }
-    if (this.keepRes) return;
-    this.slow += dt > 0.0235 ? 1 : -0.6;
-    this.slow = Math.max(0, this.slow);
-    if (this.slow > 24 && this.relief()) this.slow = 0;
-    const low = Math.max(1, this.fullDpr() * 0.7);
-    if (this.slow > 60 && this.dpr > low) { this.dpr = low; this.slow = 0; this.dtWas = this.dtAvg; this.trial = 90; this.applySize(); }
+    const bad = wall > 0.0235; this.slow = Math.max(0, this.slow + (bad ? wall : -wall * 0.9)); this.good = bad ? Math.max(0, this.good - wall * 4) : this.good + wall;
+    if (this.dpr < full) { if (this.good > this.need) { this.need = Math.min(120, this.need * 3); set(full); } return; }
+    if (this.good > 60) this.need = 8;
+    if (now < this.until) return;
+    if (this.slow > 0.5 && this.relief()) this.slow = 0;
+    if (this.slow > 1.2 && this.dpr > low) { this.dtWas = this.dtAvg; this.trial = 90; set(low); }
   }
   private drawGuide() {
     const h = this.hold!, it = this.items[h.i], tk = it.track;

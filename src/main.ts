@@ -70,7 +70,7 @@ function applySettings() {
   stage.sense = S.sense; stage.glide = S.glide; stage.setGlass({ dim: 0.94, mid: 0.86, clear: 0.72 }[S.glass] ?? 0.86); stage.setQuality(S.quality); keepAwake();
   for (const [c, on] of [['no-np', !S.np], ['no-cb', !S.combo]] as const) document.body.classList.toggle(c, on);
   sound.volumes(S.music, S.sfx); haptics.on = S.haptic; stage.calm = S.calm; stage.setSkin(S.skin);
-  back.ease(S.quality === 'save'); back.setCalm(S.calm); back.setPaused(S.bg !== 'scene'); $('#b').style.display = S.bg === 'scene' ? '' : 'none';
+  back.setEco(S.quality === 'save'); back.setCalm(S.calm); back.setPaused(S.bg !== 'scene'); $('#b').style.display = S.bg === 'scene' ? '' : 'none';
   document.body.classList.toggle('calm', S.calm);
   document.documentElement.lang = S.lang === 'zh' ? 'zh-Hant' : 'en';
   if (S.haptic && hapticKind === 'tick') field.htmlFor = 'sw'; else field.htmlFor = 'none';
@@ -121,7 +121,7 @@ function songFor(r: Ref): TrackId {
   tune = { key, id }; return id;
 }
 function floater(text: string, x: number, y: number, cls = '') {
-  const e = document.createElement('b'); e.textContent = text; e.className = cls; e.style.left = Math.max(50, Math.min(innerWidth - 50, x)) + 'px'; e.style.top = Math.max(110, y) + 'px';
+  const e = document.createElement('b'); e.textContent = text; e.className = cls; e.style.left = Math.max(50, Math.min(W - 50, x)) + 'px'; e.style.top = Math.max(110, y) + 'px';
   fx.append(e); setTimeout(() => e.remove(), 1000);
   while (fx.childElementCount > 8) fx.firstElementChild!.remove();
 }
@@ -276,7 +276,7 @@ function start(ref: Ref, fresh = false) {
   sound.play(songFor(ref)); armed = -1; keepAwake(); paintHud(); paintRun(); paintEnergy();
   const game = g;
   void swap(() => {
-    insets(); stage.autoSpin = 0; stage.load(level, g.gone);
+    insets(); stage.autoSpin = 0; stage.load(level, g.gone); back.fresh();
     g.failed.forEach(i => { if (!g.gone.has(i)) stage.markFailed(i); });
     stage.setProgress(g.gone.size / level.arrows.length);
     if (rush) rush.hold = performance.now() + (S.calm ? 100 : 700);
@@ -507,7 +507,7 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   if (how === 'reverse') { sound.pierce(); data.stats.reverses++; haptics.fly(3); }
   else if (how === 'tap') {
     if (n > 1) { sound.pair(g.quick); data.stats.pairs++; } // pair 本身已含起飛聲
-    else sound.fly(g.quick, level.rays[i].length + cells.length, (at.x / innerWidth) * 1.6 - 0.8);
+    else sound.fly(g.quick, level.rays[i].length + cells.length, (at.x / W) * 1.6 - 0.8);
     haptics.fly(g.quick);
   }
   back.pulse('launch', Math.min(0.8, 0.3 + n * 0.08), at.x, at.y);
@@ -574,18 +574,26 @@ function paintMarks() {
   while (marks.children.length < ids.length) marks.insertAdjacentHTML('beforeend', '<g><circle/><circle/></g>');
   ids.forEach((i, k) => { const q = stage.project(headCell(i)), r = Math.max(17, stage.cellPx * 0.62), [dot, shut] = [...marks.children[k].children] as SVGCircleElement[]; put(dot, q.x, q.y, r); put(shut, q.x, q.y, r * (1 + 2.4 * (1 - a!.t / a!.dur))); (marks.children[k] as SVGElement).style.opacity = q.front ? '1' : '.45'; });
 }
-function put(c: SVGCircleElement, x: number, y: number, r: number) { c.setAttribute('cx', x.toFixed(1)); c.setAttribute('cy', y.toFixed(1)); c.setAttribute('r', Math.max(0, r).toFixed(1)); }
+const drawn = new WeakMap<SVGCircleElement, [string, string, string]>();
+/** 沒變就不寫，省下每格的排版與重繪 */
+function put(c: SVGCircleElement, x: number, y: number, r: number) {
+  const v: [string, string, string] = [x.toFixed(1), y.toFixed(1), Math.max(0, r).toFixed(1)], o = drawn.get(c);
+  if (o?.[0] !== v[0]) c.setAttribute('cx', v[0]); if (o?.[1] !== v[1]) c.setAttribute('cy', v[1]); if (o?.[2] !== v[2]) c.setAttribute('r', v[2]);
+  drawn.set(c, v);
+}
+/** 視窗大小記在這，每格讀 innerWidth 會逼瀏覽器當場重算樣式 */
+let W = innerWidth, H = innerHeight, lastDash = '';
 let lastBeat = 0;
 function bossLoop(dt: number) {
   const on = !!g.level.layer && !g.demo && !g.over; ring.classList.toggle('on', on && (g.core > 0 || !S.zen)); if (!on) { if (marks.firstChild) marks.replaceChildren(); return; }
   if (g.core && marks.firstChild) marks.replaceChildren();
-  const W = innerWidth, H = innerHeight, live = !sheetOpen && !document.hidden;
+  const live = !sheetOpen && !document.hidden;
   if (g.core) {
     // 光圈每四拍縮到核心邊上一次；沒有聲音時自己數拍
     const b = sound.beat(), d = b - lastBeat, step = b === lastBeat ? dt / 0.35 : d > 0 ? d : d < -0.5 ? d + 1 : 0; lastBeat = b;
     if (live) g.pos += Math.min(step, 0.5);
     const o = stage.coreSpot(), u = (g.pos % 4) / 4, near = onBeat();
-    put(track, o.x, o.y, o.r * 1.08); put(burn, o.x, o.y, o.r * (1.08 + 1.7 * (1 - u))); burn.style.strokeDasharray = ''; burn.style.opacity = String(Math.min(1, u * 2.5)); ring.classList.toggle('hot', near); return;
+    put(track, o.x, o.y, o.r * 1.08); put(burn, o.x, o.y, o.r * (1.08 + 1.7 * (1 - u))); burn.style.strokeDasharray = lastDash = ''; burn.style.opacity = String(Math.min(1, u * 2.5)); ring.classList.toggle('hot', near); return;
   }
   const r = Math.min(W * 0.47, H * (W > H ? 0.455 : 0.35)); for (const c of [track, burn]) put(c, W / 2, H * 0.495, r);
   const a = g.atk;
@@ -597,7 +605,7 @@ function bossLoop(dt: number) {
     else if (g.charge >= 0) { g.charge += Math.min(dt, 0.25) / pace(); if (g.charge >= 1) attack(); }
   }
   // 出招時外圈變紅、倒著收，收完就結算
-  const k = g.atk ? 1 - g.atk.t / g.atk.dur : Math.max(0, g.charge); burn.style.opacity = ''; burn.style.strokeDasharray = `${(k * 6.2832 * r).toFixed(1)} 9999`; ring.classList.toggle('hot', !!g.atk); paintMarks();
+  const k = g.atk ? 1 - g.atk.t / g.atk.dur : Math.max(0, g.charge); burn.style.opacity = ''; const dash = `${(k * 6.2832 * r).toFixed(1)} 9999`; if (dash !== lastDash) burn.style.strokeDasharray = lastDash = dash; ring.classList.toggle('hot', !!g.atk); paintMarks();
 }
 /** 光圈貼在核心上的前後 0.31 秒都算準，換算成拍數，快歌不會比較難；安靜與禪模式不用對拍 */
 const onBeat = () => S.calm || S.zen || Math.abs(g.pos - Math.round(g.pos / 4) * 4) <= 0.31 * sound.bpm / 60 && g.pos > 2;
@@ -773,7 +781,7 @@ function levelSheet() {
   let h = '';
   for (let c = 0; c < chs; c++) {
     h += `<div class="chap"><h3>${t('chapter', { n: c + 1 })}</h3><div class="lv">`;
-    for (let i = 1; i <= CHAPTER; i++) { const n = c * CHAPTER + i, s = data.stars[n] ?? 0; h += `<button data-a="lv:${n}" ${n > data.next ? 'disabled' : ''} class="${n === data.next ? 'now' : ''}" aria-label="${t('level', { n })} ${t(journeyKind(n))} ${s}/3">${n}<span>${n < data.next ? [0, 1, 2].map(k => star(k < s)).join('') : ''}</span></button>`; }
+    for (let i = 1; i <= CHAPTER; i++) { const n = c * CHAPTER + i, s = data.stars[n] ?? 0; h += `<button data-a="lv:${n}" ${n > data.next ? 'disabled' : ''} class="${n === data.next ? 'now' : ''}" aria-label="${t('level', { n })} ${t(journeyKind(n))} ${s}/3">${n}<span>${n < data.next ? `<i class="st s${s}"></i>` : ''}</span></button>`; }
     h += '</div></div>';
   }
   sheet(`${head('levels')}<div class="scroll">${h}</div>`);
@@ -859,7 +867,7 @@ ui.addEventListener('click', e => { const b = (e.target as HTMLElement).closest<
 ui.addEventListener('input', e => {
   const r = e.target as HTMLInputElement, k = r.dataset.r as 'music' | 'sfx' | 'sense' | undefined;
   if (!k) return;
-  S[k] = +r.value / 100; r.style.setProperty('--v', (+r.value - +r.min) / (+r.max - +r.min) * 100 + '%'); applySettings();
+  S[k] = +r.value / 100; r.style.setProperty('--v', (+r.value - +r.min) / (+r.max - +r.min) * 100 + '%'); if (k === 'sense') stage.sense = S.sense; else sound.volumes(S.music, S.sfx);
 });
 // 標題的箭：連點七下就飛走
 let logoN = 0, logoT = 0;
@@ -980,16 +988,18 @@ addEventListener('keydown', e => {
   if (e.code === 'Space' && (e.target as HTMLElement).matches('button:focus-visible') && sel < 0) return;
   e.preventDefault(); hotkey(a);
 });
-const onSize = () => { insets(); stage.resize(); back.resize(); };
+const onSize = () => { W = innerWidth; H = innerHeight; insets(); stage.resize(); back.resize(); };
 new ResizeObserver(onSize).observe(field);
 
 // ── 主迴圈 ──
 let last = performance.now();
 /** 曲名旁的長條圖；減少動態時停在固定高度 */
 const BARS = 14, bands: number[] = new Array(BARS).fill(0);
-let npShown = '';
+let npShown = '', barsAt = 0, npEl: Element | null = null;
 function paintBars() {
-  const el = ui.querySelector('.np > div'); if (!el || document.hidden) return;
+  if (!S.np && !sheetOpen || document.hidden) return;
+  const now = performance.now(); if (now - barsAt < 28) return; barsAt = now;
+  if (!npEl?.isConnected) npEl = ui.querySelector('.np > div'); const el = npEl; if (!el) return;
   if (S.calm) bands.fill(S.music > 0 ? 0.35 : 0); else sound.spectrum(bands);
   const key = bands.map(b => Math.round(b * 24)).join(), kids = el.children as HTMLCollectionOf<HTMLElement>;
   if (key === npShown && kids[0].style.transform) return;
@@ -1003,11 +1013,21 @@ function unveil() {
   document.fonts.forEach(f => void f.load().catch(() => {}));
   setTimeout(() => back.start(), 30);
   setTimeout(() => void Promise.race([sound.preload(), wait(9000)]).then(install), 500);
+  if (S.music || S.sfx) setTimeout(() => sound.prepare(), 1500);
 }
+let raf = 0, nap = 0, idle = false;
+/** 有東西在動就每格跑；靜止時一秒三十次，跟背景同一拍 */
+const wakeUp = () => { clearTimeout(nap); if (!raf) raf = requestAnimationFrame(loop); };
+for (const n of ['pointerdown', 'keydown', 'wheel']) addEventListener(n, wakeUp, { capture: true, passive: true });
 function loop(now: number) {
-  requestAnimationFrame(loop);
+  raf = 0; idle = false;
+  try { idle = !(run(now) || splash || g?.level.layer || rush); back.tick(now, idle); }
+  finally { if (idle) nap = window.setTimeout(wakeUp, 20); else wakeUp(); } // 丟例外也要排下一格
+}
+/** 做完這一格，回傳 3D 有沒有在動 */
+function run(now: number): boolean {
   const dt = (now - last) / 1000; last = now;
-  if (!g) return;
+  if (!g) return false;
   if (!g.demo && !g.over && !sheetOpen && !document.hidden && dt < 1) { g.ms += dt * 1000; data.stats.ms += dt * 1000; }
   if (g.demo && !sheetOpen && now > demoAt && !down) {
     const f = g.level.arrows.map((_, i) => i).filter(isFree);
@@ -1021,7 +1041,8 @@ function loop(now: number) {
   }
   if (S.clock && !g.demo) paintLeft();
   paintBars(); bossLoop(dt);
-  if (stage.frame(dt)) {
+  const moved = stage.frame(dt);
+  if (moved) {
     if (splash) unveil();
     placeBadges(); for (const s of stamps) { const m = stage.faceMatrix(s.n); s.el.style.visibility = m ? '' : 'hidden'; if (m) s.el.style.transform = m; } const v = stage.view;
     if (!g.demo && !g.over && !rush && stage.isBox && dizzy.turn(v.yaw, dt)) {
@@ -1030,6 +1051,7 @@ function loop(now: number) {
       stage.release(0, 0); stage.home(); toast(t('dizzyT'), true); sound.lose(); data.stats.dizzy++; award(); persist();
     }
     if (S.bg === 'scene') back.setView(v.yaw, v.pitch); else geo.setView(v.yaw, v.pitch); }
+  return moved;
 }
 
 if (!SKINS.some(k => k.id === S.skin)) S.skin = SKINS[0].id;

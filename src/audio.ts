@@ -392,6 +392,14 @@ const under = (m: number, c: number[]) => { let n = m - 3; while (!c.some(x => (
 
 /** 一首歌一組匯流排；換歌時整組淡出後拆掉，殘音不會跟新歌打架 */
 interface Deck { out: GainNode; rev: GainNode; dry: GainNode; wet: GainNode; lead: GainNode; pad: BiquadFilterNode; duck: GainNode; echo: DelayNode; bed: AudioBufferSourceNode | null; bedGain: GainNode | null; end: number; /** 破音音箱：[節奏吉他, 主奏] */ amp?: [GainNode, GainNode] }
+/** 殘響與雜訊的內容只跟取樣率有關：開場後趁空檔一小塊一小塊算好，第一次點擊不必等 */
+interface Room { ir: Float32Array<ArrayBuffer>[]; noise: Float32Array<ArrayBuffer> }
+function* brew(sr: number): Generator<void, Room> {
+  const len = Math.floor(sr * 2.6), r = rng(9), ir = [new Float32Array(len), new Float32Array(len)], noise = new Float32Array(sr * 2.3);
+  for (const d of ir) { let lp = 0; for (let i = 0; i < len; i++) { if (!(i & 4095)) yield; const u = i / len; lp += (r() * 2 - 1 - lp) * (0.55 - u * 0.45); d[i] = lp * (1 - u) ** 3.2; } }
+  for (let i = 0; i < noise.length; i++) { if (!(i & 4095)) yield; noise[i] = r() * 2 - 1; }
+  return { ir, noise };
+}
 /** 排程當下的一格 */
 interface Q { s: number; k: number; bar: number; t: number; six: number; x: number; b: Bar; c: number[]; r: () => number; part: number; mode: Mode; note: number; dur: number }
 
@@ -438,17 +446,25 @@ export class Sound {
 
   /** 必須在使用者手勢內呼叫 */
   unlock() {
-    if (!this.ctx) {
-      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AC) return;
-      try { this.attach(new AC({ latencyHint: 'interactive' })); } catch { return; }
-      window.setInterval(() => this.pump(), 60);
-    }
+    if (!this.ctx) { try { this.open(this.early ??= this.make()); } catch { return; } } // 還沒準備好就點了，照舊當場建
+    this.opened = true;
     const c = this.ctx as AudioContext;
     if (c.state !== 'running') void c.resume().catch(() => {});
   }
+  private early?: AudioContext; private opened = false; private room?: Room; private brewing?: Generator<void, Room>;
+  private make() { const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext; return new AC({ latencyHint: 'interactive' }); }
+  private open(c: AudioContext) { if (this.ctx) return; this.attach(c); window.setInterval(() => this.pump(), 60); }
+  /** 開場後趁空檔把音訊引擎建好，停在暫停狀態；手勢裡只剩 resume */
+  prepare() {
+    if (this.ctx || this.early) return;
+    let c: AudioContext; try { c = this.early = this.make(); } catch { return; }
+    void c.suspend().catch(() => {}); // 有的瀏覽器會放行自動播放，沒點之前一樣不出聲
+    const it = this.brewing = brew(c.sampleRate);
+    const go = () => { if (this.ctx) return; const t = performance.now(); while (!this.room && performance.now() - t < 3) { const x = it.next(); if (x.done) this.room = x.value; } setTimeout(this.room ? () => this.open(c) : go, 12); };
+    go();
+  }
   suspend() { const c = this.ctx as AudioContext | null; if (c?.state === 'running') void c.suspend(); }
-  resume() { const c = this.ctx as AudioContext | null; if (c && c.state !== 'running') void c.resume().catch(() => {}); }
+  resume() { const c = this.ctx as AudioContext | null; if (c && this.opened && c.state !== 'running') void c.resume().catch(() => {}); }
 
   private gain(v: number, ...to: AudioNode[]) { const n = this.ctx!.createGain(); n.gain.value = v; for (const x of to) n.connect(x); return n; }
   private echo(beat: number, ...to: AudioNode[]) {
@@ -470,10 +486,12 @@ export class Sound {
     this.duck = this.gain(1, this.master);
     this.music = this.gain(this.musicVol * 0.62, this.duck);
     this.sfx = this.gain(this.sfxVol, this.master);
-    this.scope = ctx.createAnalyser(); this.scope.fftSize = 2048; this.scope.smoothingTimeConstant = 0.72; this.music.connect(this.scope);
+    this.scope = ctx.createAnalyser(); this.scope.fftSize = 2048; this.scope.smoothingTimeConstant = 0.52; /* 一秒取樣三十次，餘韻長度跟原本六十次 0.72 一樣 */ this.music.connect(this.scope);
 
-    const len = Math.floor(ctx.sampleRate * 2.6), ir = ctx.createBuffer(2, len, ctx.sampleRate), r = rng(9);
-    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { const u = i / len; lp += (r() * 2 - 1 - lp) * (0.55 - u * 0.45); d[i] = lp * (1 - u) ** 3.2; } }
+    const len = Math.floor(ctx.sampleRate * 2.6), ir = ctx.createBuffer(2, len, ctx.sampleRate), it = this.brewing ?? brew(ctx.sampleRate);
+    while (!this.room) { const x = it.next(); if (x.done) this.room = x.value; }
+    const room = this.room; this.room = this.brewing = undefined;
+    room.ir.forEach((d, c) => ir.copyToChannel(d, c));
     const conv = ctx.createConvolver(); conv.buffer = ir; conv.connect(this.master);
     this.rev = this.gain(0.42, conv);
     this.musicRev = this.gain(this.musicVol * 0.62, this.rev);
@@ -481,7 +499,7 @@ export class Sound {
     this.sfxWet = this.gain(1, this.sfx, this.gain(0.35, this.rev), this.gain(0.13, this.sfxDelay));
 
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2.3, ctx.sampleRate);
-    const nd = this.noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = r() * 2 - 1;
+    this.noise.copyToChannel(room.noise, 0);
     // 自訂波形：高次諧波先削掉，一顆振盪器就有個性又不刺耳
     const wave = (n: number, f: (i: number) => number) => { const im = new Float32Array(n + 1); for (let i = 1; i <= n; i++) im[i] = f(i); return ctx.createPeriodicWave(new Float32Array(n + 1), im); };
     this.pulse = wave(12, i => Math.sin(i * Math.PI * 0.25) / i * (1 - i / 15));
@@ -569,7 +587,7 @@ export class Sound {
   pump(until?: number) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    if (until === undefined) { if ((this.ctx as AudioContext).state !== 'running') return; if (this.next < now - 0.3) this.next = now + 0.05; }
+    if (until === undefined) { if (!this.opened || (this.ctx as AudioContext).state !== 'running') return; if (this.next < now - 0.3) this.next = now + 0.05; }
     if (now < this.waitUntil) { this.next = Math.max(this.next, now + 0.08); return; }
     this.dying = this.dying.filter(d => { if (d.end > now) return true; d.out.disconnect(); d.rev.disconnect(); d.echo.disconnect(); return false; });
     while (this.chords.length > 1 && this.chords[1].t <= now) this.chords.shift();
@@ -1326,7 +1344,7 @@ export class Sound {
   private hat(t: number, v: number) { this.nz(t, 0.06, v * 1.4, 'bandpass', 6200, 0.6, this.deck.dry, 0.006); }
 
   // ── 音效 ──（音高一律取自正在響的和弦）
-  private get ok() { return !!this.ctx && this.sfxVol > 0.001; }
+  private get ok() { return !!this.ctx && this.opened && this.sfxVol > 0.001; }
   private get now() { return this.ctx!.currentTime + 0.001; }
   /** 依序敲和弦音 [第幾個音, 延遲秒數] */
   private run(t: number, v: number, notes: [number, number][], spread = 0) { const n = notes.length; notes.forEach(([i, d], j) => this.kalimba(this.tone(i, t), t + d, v * 0.55, n > 1 ? (j / (n - 1) - 0.5) * spread : 0, this.sfxWet, 0.45)); }
