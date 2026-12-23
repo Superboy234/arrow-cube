@@ -38,6 +38,7 @@ test('四軌音遊：設定與成績壞掉會換回預設，兩個分頁的成�
   const d = clean({ v: 1, settings: { lanes: { keys: ['KeyA', 'KeyA', 'KeyS', 'KeyL'], speed: 99, lag: 'x', level: 12 } }, lanes: { 'soda:1': { acc: 9000, combo: 5, full: 0 }, bad: 3 } })!;
   assert.deepEqual(d.settings.lanes.keys, def); assert.equal(d.settings.lanes.speed, 2); assert.equal(d.settings.lanes.lag, 0); assert.equal(d.settings.lanes.level, 7); assert.deepEqual(Object.keys(d.lanes), ['soda:1']);
   assert.deepEqual(clean({ v: 1 })!.settings.lanes.keys, def); assert.deepEqual(clean({ v: 1 })!.lanes, {});
+  const old = clean({ v: 1, settings: { lanes: { keys: ['ArrowLeft', 'KeyF', 'KeyJ', 'ArrowRight'], speed: 1.3, lag: 40, judge: 0, song: 'soda', level: 3 } }, lanes: { 'soda:3': { acc: 9100, combo: 5, full: 0 } } })!; assert.deepEqual([old.settings.lanes.keys, old.settings.lanes.dirs, old.settings.lanes.style, old.settings.lanes.speed], [['ArrowLeft', 'KeyF', 'KeyJ', 'ArrowRight'], ['Numpad4', 'ArrowDown', 'ArrowUp', 'Numpad6'], 'lane', 1.3]); assert.equal(old.lanes['soda:3'].acc, 9100); // 1.21 的存檔
   const a = await open('l1'), b = await open('l2'); a.data.lanes['soda:1'] = { acc: 9000, combo: 50, full: 0 }; a.persist(); b.data.lanes['soda:1'] = { acc: 8000, combo: 90, full: 1 }; b.persist(); assert.deepEqual(b.data.lanes['soda:1'], { acc: 9000, combo: 90, full: 1 });
   const code = b.backup(); b.wipe(); assert.deepEqual(b.data.lanes, {}); assert.ok(b.restore(code)); assert.equal(b.data.lanes['soda:1'].combo, 90);
 });

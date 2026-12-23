@@ -28,14 +28,14 @@ interface Fx { k: 'hit' | 'in' | 'away' | 'drop' | 'touch'; t: number; at: Seat;
 /** 滑鼠：沒按著也看得到它，快速劃過去也算滑 */
 interface Mouse { x: number; y: number; seen: number; on: boolean; hist: { x: number; y: number; t: number }[]; used: number | null }
 
-const ANGLE: Record<string, number> = { R: 0, D: Math.PI / 2, L: Math.PI, U: -Math.PI / 2 };
+export const ANGLE: Record<string, number> = { R: 0, D: Math.PI / 2, L: Math.PI, U: -Math.PI / 2 };
 /** 點與按住的四個角：左下、左上、右上、右下；滑的四邊 */
 const CORNER: Seat[] = [{ x: -0.74, y: 0.72 }, { x: -0.74, y: -0.72 }, { x: 0.74, y: -0.72 }, { x: 0.74, y: 0.72 }], EDGE: Record<string, Seat> = { R: { x: 1, y: 0, dir: 'R' }, L: { x: -1, y: 0, dir: 'L' }, U: { x: 0, y: -1, dir: 'U' }, D: { x: 0, y: 1, dir: 'D' } }, SEATS = [...CORNER, ...Object.values(EDGE)];
 const TAU = Math.PI * 2;
 /** 滑多遠才算：手指、按著滑鼠、沒按就劃過去 */
 const FLICK = { touch: 22, drag: 16, sweep: 36 };
 const left = (lane: number) => lane < 2;
-const turnBy = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+export const turnBy = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 const LAG = 'arrow-cube-lag';
 const KEYS: Record<string, number> = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3 };
 const ARROWS: Record<string, string> = { ArrowLeft: 'L', ArrowRight: 'R', ArrowUp: 'U', ArrowDown: 'D' };
@@ -53,7 +53,7 @@ export class Duel {
   start(c: Chart, look: Look, o: Opt) {
     this.resized = true; this.c = c; this.look = look; this.ink = this.inks(look.arrows); this.o = o; this.on = true; this.block = o.from; this.ring = 0; this.grace = -1; this.synced = false; this.fx = []; this.fingers.clear(); this.beatAt = -99; this.taps = []; this.undo = 0; this.shut = this.skipped = false; this.cutV = 0; this.cx = -1; this.mouse = null; this.birth = performance.now();
     if (!o.from) { this.perfect = this.hits = this.total = this.streak = 0; }
-    this.from = c.blocks[o.from].from * c.steps; this.teach = o.teach ? 0 : -1; this.lesson = -1; this.live = [];
+    this.from = c.blocks[o.from].from * c.steps; this.teach = o.teach ? 0 : -1; this.lesson = -1; this.live = []; if (o.from) this.grace = (this.from + 2 * c.steps) * c.six; // 重來的頭兩小節不罰，讓手先跟上
     if (this.teach < 0) { this.build(); this.io.go(); }
   }
   stop() { if (!this.on) return; this.on = false; if (this.shut) { this.shut = false; this.io.scene(false, 0, false); } this.fingers.clear(); this.clear(); try { localStorage.setItem(LAG, this.lag.toFixed(3)); } catch { /* 同上 */ } }
@@ -155,7 +155,7 @@ export class Duel {
   /** 漏一個，核心外的圈長一格；滿了 Boss 就還手。開頭四小節不罰，順便對時 */
   private hurt() {
     if (this.o.zen || this.now < this.grace || this.now < 4 * this.c.steps * this.c.six) return; this.undo++;
-    if (++this.ring < this.c.level.ring) return; this.ring = 0; this.undo = 0; this.grace = this.now + this.c.steps * this.c.six; this.io.lash();
+    if (++this.ring < this.c.level.ring) return; if (this.c.level.safe) { this.ring = this.c.level.ring - 1; return; } this.ring = 0; this.undo = 0; this.grace = this.now + this.c.steps * this.c.six; this.io.lash();
   }
   /** 按住的箭：依序看每個彎與尾巴。彎只看手指有沒有往那邊帶，或本來就在那一軌 */
   private nodes(l: Live, t: number) {

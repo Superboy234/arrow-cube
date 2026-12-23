@@ -1,30 +1,36 @@
-// 四軌音遊的譜面：前六級借核心戰的 chart 排好的節奏，後兩級再照同一份乾跑結果加密。純函式，結果固定。
+// 小遊戲的譜面，四軌與箭頭兩種玩法共用。純函式，同一首歌、同一級、同一種玩法，結果永遠相同。
 //
-// 流程：chart 排譜 → 滑與彎都換成點，按住留成一條長條 → 過場那兩小節補音 → 高級數加密、分軌、疊鍵 → tidy 擋掉手按不出來的。
+// 流程：chart 乾跑並給出重點與長條 → 定這一級總共幾個音 → 分到每小節 → 挑格子 → 依旋律排配置、疊鍵 →（箭頭玩法）分手勢。
+// 總數由最低級到最高級等比往上，所以相鄰兩級的差距一樣大；每小節有上限，不會有一秒突然爆密，後半段也不會比前半段多太多。
 // 軌道由左到右是 0 1 2 3，左邊兩軌歸左手。所有音都落在聽得到的格子上（旋律、鼓點或伴奏）。
+// build 是產生器：中途會讓出，畫面那邊一次跑幾毫秒，選歌時才不會頓一下。
 
-import { chart, type Cell, type Chart, type Play, type Tune } from './chart.ts';
+import { chart, type Cell, type Chart, type Dir, type Play, type Tune } from './chart.ts';
 import { rng } from './rng.ts';
 
-/** 一個音；有 end 的是長條，單位都是格（十六分音符） */
-export interface Fall { s: number; lane: number; end?: number; pitch: number; heavy?: boolean }
-export interface Lanes { id: string; level: number; /** 一格幾秒 */ six: number; steps: number; lead: Play[]; body: Play[]; notes: Fall[]; cells: Cell[]; /** 總格數，最後一個音就在這一格 */ len: number }
+/** lane 四軌：看哪一軌就按哪一軌；arrow 箭頭：點、滑、跟著路線按住 */
+export type Style = 'lane' | 'arrow';
+/** 一個音；有 end 的是長條，單位都是格（十六分音符）。dir 是要往哪邊滑；path 是長條中途要帶去的軌 */
+export interface Fall { s: number; lane: number; end?: number; pitch: number; heavy?: boolean; dir?: Dir; path?: { s: number; lane: number; dir: 1 | -1 }[] }
+export interface Lanes { id: string; level: number; style: Style; /** 一格幾秒 */ six: number; steps: number; lead: Play[]; body: Play[]; notes: Fall[]; cells: Cell[]; /** 總格數，最後一個音就在這一格 */ len: number }
 
 export interface Rank {
   /** 音符從最上面落到判定線要幾秒（流速 1 倍時） */ fall: number; /** 完美、不錯：前後幾秒 */ fine: number; ok: number;
-  /** 同一軌連打、同一隻手兩下、任兩下，各至少隔幾秒 */ jack: number; hand: number; gap: number; /** 一秒內最多幾個音 */ most: number;
+  /** 同一軌連打、同一隻手兩下、任兩下，各至少隔幾秒 */ jack: number; hand: number; gap: number; /** 一秒內最多幾個音 */ most: number; /** 疊鍵佔幾成 */ pair: number;
 }
-/** 0 到 5 跟核心戰同一套密度，6、7 是這裡才有的 */
+const rank = (fall: number, fine: number, ok: number, jack: number, hand: number, gap: number, most: number, pair: number): Rank => ({ fall, fine, ok, jack, hand, gap, most, pair });
 export const RANKS: Rank[] = [
-  { fall: 1.60, fine: 0.080, ok: 0.150, jack: 0.27, hand: 0.27, gap: 0.27, most: 4 },
-  { fall: 1.35, fine: 0.070, ok: 0.140, jack: 0.21, hand: 0.21, gap: 0.14, most: 6 },
-  { fall: 1.15, fine: 0.060, ok: 0.125, jack: 0.17, hand: 0.17, gap: 0.14, most: 8 },
-  { fall: 0.98, fine: 0.052, ok: 0.115, jack: 0.16, hand: 0.15, gap: 0.07, most: 9 },
-  { fall: 0.86, fine: 0.048, ok: 0.105, jack: 0.14, hand: 0.13, gap: 0.07, most: 10 },
-  { fall: 0.76, fine: 0.045, ok: 0.100, jack: 0.14, hand: 0.13, gap: 0.07, most: 11 },
-  { fall: 0.66, fine: 0.042, ok: 0.095, jack: 0.14, hand: 0.08, gap: 0.07, most: 13 },
-  { fall: 0.58, fine: 0.040, ok: 0.090, jack: 0.125, hand: 0.07, gap: 0.065, most: 17 },
+  rank(1.60, 0.080, 0.150, 0.27, 0.27, 0.24, 4, 0), rank(1.42, 0.072, 0.142, 0.23, 0.23, 0.19, 5, 0), rank(1.26, 0.066, 0.134, 0.20, 0.20, 0.14, 6, 0.04), rank(1.12, 0.060, 0.126, 0.18, 0.17, 0.12, 7, 0.07),
+  rank(0.99, 0.055, 0.118, 0.17, 0.14, 0.07, 8, 0.10), rank(0.87, 0.050, 0.110, 0.16, 0.12, 0.07, 10, 0.13), rank(0.76, 0.046, 0.102, 0.15, 0.09, 0.07, 11, 0.17), rank(0.66, 0.042, 0.095, 0.14, 0.07, 0.065, 13, 0.20),
 ];
+/** 箭頭玩法多半用兩根拇指：同一隻手放寬，疊鍵減半 */
+const THUMB = [0.32, 0.29, 0.26, 0.23, 0.20, 0.18, 0.165, 0.15];
+export const rankOf = (level: number, style: Style): Rank => { const r = RANKS[level]; return style === 'lane' ? r : { ...r, jack: Math.max(r.jack, THUMB[level]), hand: THUMB[level], most: Math.min(r.most, 9), pair: r.pair * 0.6 }; };
+/** 秒數對到格子：差不到半格的一小截就算剛好，不然某些速度的歌會整級變疏 */
+export const snap = (r: Rank, six: number): Rank => { const f = (sec: number) => Math.min(sec, Math.max(1, Math.ceil(sec / six - 0.06)) * six); return { ...r, jack: f(r.jack), hand: f(r.hand), gap: f(r.gap) }; };
+/** 最低與最高一級平均每秒幾個音；中間等比 */
+const RATE: Record<Style, [number, number]> = { lane: [2.0, 7.6], arrow: [1.6, 5.0] };
+
 const hand = (lane: number) => lane >> 1;
 /** 六種經典配置，數字是軌道：交互、階梯上、階梯下、折返、交叉、縱連 */
 const FORMS = { trill: [[0, 2], [1, 3], [1, 2], [0, 3]], up: [[0, 1, 2, 3]], down: [[3, 2, 1, 0]], turn: [[0, 1, 2, 3, 2, 1], [3, 2, 1, 0, 1, 2]], cross: [[0, 2, 1, 3], [3, 1, 2, 0]], jack: [[0, 0, 2, 2, 1, 1, 3, 3], [3, 3, 1, 1, 2, 2, 0, 0]] } as const;
@@ -33,7 +39,7 @@ export type Form = keyof typeof FORMS;
 const BOOKS: Form[][] = [['trill', 'cross', 'turn', 'jack'], ['cross', 'turn', 'trill', 'up'], ['turn', 'jack', 'down', 'cross'], ['jack', 'trill', 'up', 'turn'], ['cross', 'down', 'jack', 'trill']];
 
 /** 按不按得出來：同一軌、同一隻手、正按著長條的那隻手，還有一秒內的總數。done 不必照順序 */
-export function fits(done: Fall[], n: Fall, six: number, r: Rank): boolean {
+export function fits(done: Iterable<Fall>, n: Fall, six: number, r: Rank): boolean {
   const e = 1e-6, a = n.s, b = n.end ?? n.s; let before = 1, after = 1;
   for (const o of done) {
     const z = o.end ?? o.s; if (o.s > b + 16 || z < a - 32) continue; const far = Math.abs(a - o.s) * six, apart = Math.max(a - z, o.s - b) * six;
@@ -49,66 +55,90 @@ export function fits(done: Fall[], n: Fall, six: number, r: Rank): boolean {
   }
   return before <= r.most && after <= r.most;
 }
-/** 照時間重放一遍：原來那軌不行就換最近的，全都不行就拿掉 */
-function tidy(list: Fall[], six: number, r: Rank): Fall[] {
-  const out: Fall[] = [];
-  // 長條先佔位，同一格的點再找空的軌
-  for (const n of [...list].sort((a, b) => a.s - b.s || (b.end ?? 0) - (a.end ?? 0) || a.lane - b.lane)) {
-    const near = [0, 1, 2, 3].sort((a, b) => Math.abs(a - n.lane) - Math.abs(b - n.lane) || (hand(a) === hand(n.lane) ? -1 : 1)), lane = near.find(l => fits(out, { ...n, lane: l }, six, r)); if (lane !== undefined) out.push({ ...n, lane });
-  }
-  return out;
+/** 依格子放好的音，只翻附近的來比；整張譜掃一遍太慢 */
+class Board {
+  private at: Fall[][] = []; private holds: Fall[] = [];
+  add(n: Fall) { if (n.end !== undefined) this.holds.push(n); else (this.at[n.s] ??= []).push(n); }
+  *near(a: number, b: number): Generator<Fall> { yield* this.holds; for (let s = Math.max(0, a - 32); s <= b + 16; s++) if (this.at[s]) yield* this.at[s]; }
+  held(s: number) { return this.holds.some(h => s >= h.s && s <= h.end!); }
+  all() { return [...this.holds, ...this.at.flat()].sort((x, y) => x.s - y.s || x.lane - y.lane); }
 }
 
-export function lanes(id: string, tune: Tune, proto: object, level: number): Lanes {
-  const r = RANKS[level], c: Chart = chart(id, tune, proto, Math.min(5, level), 3), { six, steps: S, cells, len } = c, st = (sec: number) => Math.max(1, Math.ceil(sec / six - 0.06));
-  const loud = (s: number) => cells[s]?.lead > 0 || cells[s]?.hit > 0, raw: Fall[] = [], pat = c.blocks.map(b => b.pat).join('');
-  for (const n of c.notes) {
-    const at = { s: n.s, lane: n.lane, pitch: n.pitch, ...(n.heavy && { heavy: true }) };
-    if (!n.path) { raw.push(at); if (n.twin !== undefined) raw.push({ ...at, lane: n.twin }); continue; }
-    // 長條留在起手那一軌；原本要轉彎的地方改成另一隻手點一下
-    const path = n.path, end = path[path.length - 1].s, away = (k: number) => (hand(n.lane) ? k % 2 : 3 - k % 2); raw.push({ ...at, end });
-    if (level) path.slice(1, -1).forEach((p, k) => raw.push({ s: p.s, lane: away(k), pitch: cells[p.s].lead }));
-  }
-  const rank = (s: number, from: number, n: number) => { const ps = [...new Set(cells.slice(from, from + n).map(x => x.lead).filter(Boolean))].sort((a, b) => a - b), i = ps.indexOf(cells[s].lead); return ps.length < 2 || i < 0 ? 1 + s % 2 : Math.round(i / (ps.length - 1) * 3); };
-  // 核心戰在這兩小節演過場；這裡沒有過場，不能讓軌道空著
-  for (let i = 0; i < pat.length; i++) if (pat[i] === 'V') {
-    const g = Math.max(st(r.gap), level > 5 ? 2 : level > 2 ? 3 : 4); let last = -99;
-    for (let s = i * S; s < (i + 1) * S; s++) if (loud(s) && s - last >= g && (cells[s].lead || s % 4 === 0)) { raw.push({ s, lane: rank(s, i * S, S), pitch: cells[s].lead }); last = s; }
-  }
-  const done = (notes: Fall[]): Lanes => ({ id, level, six, steps: S, lead: c.lead, body: c.blocks.flatMap(b => b.bars), notes: tidy(notes, six, r), cells, len });
-  if (level < 4) return done(raw);
+export function* build(id: string, tune: Tune, proto: object, level: number, style: Style = 'lane'): Generator<void, Lanes> {
+  const c: Chart = chart(id, tune, proto, Math.min(5, level), 3), { six, steps: S, cells, len } = c, r = snap(rankOf(level, style), six), arrow = style === 'arrow', st = (sec: number) => Math.max(1, Math.ceil(sec / six - 0.06)), pat = c.blocks.map(b => b.pat).join(''); yield;
+  const rnd = rng(tune.seed * 31 + level), rush = (i: number) => 'WRXFGS'.includes(pat[i]), calm = (i: number) => 'VDC'.includes(pat[i]), GAP = st(r.gap), rest = Math.max(st(r.hand), st(0.2)); // 收尾那一下之前留點空檔
 
-  // ── 加密（第四級起）：每小節先決定多密，再依旋律走向選配置，最後疊鍵 ──
-  const more = level - 4, rnd = rng(tune.seed * 31 + level), was = new Set(raw.map(n => n.s)), book = BOOKS[tune.seed % BOOKS.length], pick = new Set<number>(), out: Fall[] = raw.filter(n => n.end !== undefined); let turn = tune.seed % 4, last: Form | '' = '';
-  const held = (s: number) => out.some(h => h.end !== undefined && s >= h.s && s <= h.end);
-  for (let i = 0; i < pat.length; i++) {
-    const p = pat[i], a = i * S, rush = 'WRXFGS'.includes(p), calm = 'VDC'.includes(p);
-    for (let s = a; s < a + S; s++) {
-      if (!loud(s)) continue; const k = s - a, x = cells[s], clear = x.lead > 0 || x.hit >= 0.6;
-      // 弱拍（奇數格）平常要聽得到旋律或鼓點；最高兩級的加壓小節才整排補滿
-      if (was.has(s) || (calm ? k % 4 === 0 || (x.lead > 0 && more > 1) : k % 2 === 0 ? more > 0 || rush || clear : clear ? more > 1 || (rush && more > 0) : (rush && more > 1) || more > 2)) pick.add(s);
-    }
+  // ── 長條：起手那一軌一路按著，尾巴要離下一條遠一點 ──
+  const board = new Board(), was = new Set<number>(), swipes = new Set<number>(), bends = new Map<number, number[]>();
+  for (const n of c.notes) {
+    if (!n.path) { was.add(n.s); if (n.kind === 'swipe') swipes.add(n.s); continue; }
+    const at = n.path.map(p => p.s), end = at[at.length - 1], h: Fall = { s: n.s, lane: n.lane, end, pitch: n.pitch, ...(n.heavy && { heavy: true }) }, lane = [n.lane, 3 - n.lane, n.lane ^ 1, 3 - (n.lane ^ 1)].find(l => fits(board.near(n.s, end), { ...h, lane: l }, six, r)); if (lane === undefined) { was.add(n.s); continue; }
+    board.add({ ...h, lane }); if (arrow) bends.set(n.s, at.slice(1, -1)); else if (level) at.slice(1, -1).forEach(s => was.add(s)); // 四軌：原本的彎變成另一隻手的點
   }
-  pick.delete(len);
+
+  // ── 每一格值不值得放：旋律、鼓點、正拍、核心戰挑過的，依序加分；0 是聽不到或太碎 ──
+  const worth = (s: number, l = level) => { const i = Math.floor(s / S), k = s % S, x = cells[s], clear = x.lead > 0 || x.hit >= 0.6; if (!clear && !x.hit) return 0; if (k % 2 && !clear && !(l > 5 && rush(i))) return 0; return (x.lead ? 2 : x.hit >= 0.6 ? 1.3 : 0.5) + (k % 4 ? (k % 2 ? 0 : 0.4) : 1) + (k ? 0 : 0.5) + (was.has(s) ? 1.5 : 0); };
+  /** 一小節在最短間隔下最多放得進幾個 */
+  const room = (i: number, g: number, l: number) => { let n = 0, last = -99; for (let s = i * S; s < (i + 1) * S; s++) if (s - last >= g && worth(s, l) > 0) { n++; last = s; } return n * (board.held(i * S + S / 2) ? 0.6 : calm(i) ? 0.55 : rush(i) ? 1 : 0.85); };
+  const sec = len * six, [lo, hi] = RATE[style], bars = [...pat].map((_, i) => i), full = bars.reduce((v, i) => v + room(i, st(rankOf(7, style).gap), 7), 0) * 1.12;
+  const most = Math.min(hi * sec, full), least = Math.min(lo * sec, most / 1.9), total = least * (most / least) ** (level / 7); yield;
+  // 分配：容量大的小節多一點，但壓過差距，而且不超過平均的 1.25 倍
+  const cap = bars.map(i => room(i, GAP, level) * (1 + r.pair)), lid = total / bars.length * 1.25, share = (k: number) => cap.map(v => Math.min(v, lid, k * v ** 0.45)); let k0 = 0, k1 = 60; for (let t = 0; t < 30; t++) { const k = (k0 + k1) / 2; if (share(k).reduce((a, b) => a + b, 0) < total) k0 = k; else k1 = k; }
+  const quota = share(k1), mid = bars.length / 2, part = (f: (i: number) => boolean) => quota.reduce((v, q, i) => v + (f(i) ? q : 0), 0), late = part(i => i >= mid) / part(i => i < mid); if (late > 1.12) quota.forEach((q, i) => { if (i >= mid) quota[i] = q * 1.12 / late; }); // 後半段只比前半段多一點
+  const pick: number[] = [], extra = new Set<number>(), chosen = new Set(c.notes.filter(n => n.path).map(n => n.s)); let debt = 0;
+  for (const i of bars) {
+    const a = i * S, want = quota[i] + debt, duo = want * r.pair, n = Math.max(1, Math.round(want - duo)), q = Array.from({ length: S }, (_, k) => a + k).filter(s => worth(s) > 0 && !chosen.has(s)).sort((x, y) => worth(y) - worth(x) || x - y); let got = 0;
+    for (const s of q) { if (got >= n) break; let ok = true; for (let d = 1; d < GAP && ok; d++) ok = !chosen.has(s - d) && !chosen.has(s + d); if (!ok || s > len - rest) continue; chosen.add(s); pick.push(s); got++; }
+    debt = Math.max(-1, Math.min(1, want - duo - got)); // 四捨五入的零頭留給下一小節
+  }
+  pick.sort((a, b) => a - b); yield;
+  // 疊鍵：銅鈸與小節頭優先，彼此隔開
+  { const need = total * r.pair, far = st(level > 5 ? 0.3 : level > 3 ? 0.42 : 0.6), bold = (s: number) => (cells[s].hit === 1 ? 3 : 0) + (cells[s].hit >= 0.6 ? 1.5 : 0) + (s % S === 0 ? 1.2 : s % 8 === 0 ? 0.8 : s % 4 === 0 ? 0.4 : 0) + (cells[s].lead ? 0.3 : 0); for (const s of pick.filter(s => cells[s].hit >= 0.6 && s % 2 === 0).sort((x, y) => bold(y) - bold(x) || x - y)) { if (extra.size >= need) break; let ok = true; for (const o of extra) if (Math.abs(o - s) < far) { ok = false; break; } if (ok) extra.add(s); } }
+
+  // ── 排軌：半小節一種配置。旋律往上排上行階梯，往下排下行，來回排交互，同音排縱連，其餘照這首歌的本子輪 ──
+  const book = BOOKS[tune.seed % BOOKS.length], recent: Fall[] = []; let turn = tune.seed % 4, last: Form | '' = '', p = 0; const load = (l: number) => recent.reduce((v, o) => v + (o.lane === l ? 1 : 0), 0), put = (n: Fall) => { board.add(n); recent.push(n); if (recent.length > 9) recent.shift(); };
   for (let a = 0; a < len; a += S / 2) {
-    // 半小節一種配置：旋律往上排上行階梯，往下排下行，來回排交互，同音排縱連，其餘照這首歌的本子輪
-    const q = [...pick].filter(s => s >= a && s < a + S / 2 && !out.some(h => h.s === s)).sort((x, y) => x - y); if (!q.length) continue;
+    const q: number[] = []; while (p < pick.length && pick[p] < a + S / 2) q.push(pick[p++]); if (!q.length) continue;
     const h = q.map(s => cells[s].lead).filter(Boolean), up = h.slice(1).filter((x, j) => x > h[j]).length, down = h.slice(1).filter((x, j) => x < h[j]).length, same = h.slice(1).filter((x, j) => x === h[j]).length, back = h.slice(2).filter((x, j) => x === h[j] && x !== h[j + 1]).length;
     let f: Form = back > 0 && back >= h.length - 3 ? 'trill' : up > down + 1 ? 'up' : down > up + 1 ? 'down' : same > 1 ? 'jack' : book[turn++ % book.length]; if (f === last) f = book[turn++ % book.length]; last = f;
     const seqs = FORMS[f], seq = seqs[Math.floor(rnd() * seqs.length)], from = f === 'turn' ? 0 : f === 'up' || f === 'down' ? (q.length < 4 ? Math.floor(rnd() * (5 - q.length)) : 0) : Math.floor(rnd() * seq.length / 2) * 2, flip = f === 'trill' && rnd() < 0.5;
     q.forEach((s, j) => {
-      const x = cells[s], n: Fall = { s, lane: 0, pitch: x.lead, ...(x.hit === 1 && { heavy: true }) }, k = s % S, w = seq[(from + j) % seq.length], want = flip ? 3 - w : w, near = out.filter(o => o.s < s && o.s > s - 8), load = (l: number) => near.filter(o => o.lane === l).length;
-      const slow = held(s) ? { ...r, hand: Math.max(r.hand, more > 2 ? 0.11 : 0.14) } : r, free = (l: number, end?: number) => fits(out, { ...n, lane: l, ...(end && { end }) }, six, slow);
-      const lane = [0, 1, 2, 3].filter(l => free(l)).sort((u, v) => (u === want ? -9 : load(u)) - (v === want ? -9 : load(v)) || Math.abs(u - want) - Math.abs(v - want))[0]; if (lane === undefined) return;
+      const x = cells[s], n: Fall = { s, lane: 0, pitch: x.lead, ...(x.hit === 1 && { heavy: true }) }, w = seq[(from + j) % seq.length], want = flip ? 3 - w : w, held = board.held(s);
+      const slow = held ? { ...r, hand: Math.max(r.hand, level > 6 ? 0.11 : 0.14) } : r, free = (l: number, end?: number) => fits(board.near(s, end ?? s), { ...n, lane: l, ...(end && { end }) }, six, slow);
+      const lane = [0, 1, 2, 3].sort((u, v) => (u === want ? -9 : load(u)) - (v === want ? -9 : load(v)) || Math.abs(u - want) - Math.abs(v - want)).find(l => free(l)); if (lane === undefined) return;
       // 拖長的旋律音改成長條，另一隻手繼續打
-      const long = Math.min(x.dur - 1, 8), end = s + long; if (x.lead && long * six > 0.42 && long > 3 && !held(s) && end < len - 2 && k % 4 === 0 && rnd() < 0.6 && free(lane, end)) { out.push({ ...n, lane, end }); return; }
-      out.push({ ...n, lane }); if (held(s)) return;
-      // 疊鍵：正拍的鼓點與銅鈸壓兩軌；最高兩級反拍也會壓，最後一級的銅鈸壓三軌
-      const big = x.hit >= 0.6 && (k % 8 === 0 || (more > 0 && k % 4 === 0) || (more > 1 && k % 2 === 0 && x.lead > 0)), many = big ? (more > 2 && (x.hit === 1 || (x.lead > 0 && k === 0)) ? 2 : 1) : 0;
-      for (const l of [3 - lane, (lane + 2) % 4, lane ^ 1].sort((u, v) => load(u) - load(v)).filter(l => free(l)).slice(0, many)) out.push({ ...n, lane: l });
+      const long = Math.min(x.dur - 1, 8), end = s + long; if (level > 1 && x.lead && long * six > 0.42 && long > 3 && !held && end < len - 2 && s % 4 === 0 && !extra.has(s) && rnd() < 0.2 + level * 0.06 && free(lane, end)) { put({ ...n, lane, end }); return; }
+      put({ ...n, lane }); if (held || !extra.has(s)) return; // 最高一級的銅鈸壓三軌
+      const also = [3 - lane, (lane + 2) % 4, lane ^ 1].filter(l => !arrow || hand(l) !== hand(lane)).sort((u, v) => load(u) - load(v)); let m = level > 6 && !arrow && x.hit === 1 && s % S === 0 ? 2 : 1; for (const l of also) if (m && free(l)) { put({ ...n, lane: l }); m--; }
     });
+    if (a % (4 * S) === 0) yield;
   }
-  return done([...out, ...raw.filter(n => n.s === len)]);
+  // 收尾：下一小節第一拍
+  const fin: Fall = { s: len, lane: 1, pitch: 0, heavy: true }, done = [1, 0, 2, 3].filter(l => fits(board.near(len, len), { ...fin, lane: l }, six, { ...r, most: 99, gap: 0 })), one = done[0] ?? 1; board.add({ ...fin, lane: one }); if (r.pair && done.includes(3 - one)) board.add({ ...fin, lane: 3 - one });
+  const notes = board.all(); if (arrow) gestures(notes, bends, swipes, cells, six, level); return { id, level, style, six, steps: S, lead: c.lead, body: c.blocks.flatMap(b => b.bars), notes, cells, len };
 }
-/** 一首歌要判定幾次：長條頭尾各一次 */
-export const count = (n: Fall[]) => n.reduce((v, x) => v + (x.end === undefined ? 1 : 2), 0);
+/** 滑完手指要回得來：同一隻手、任一手的下一個音各要隔幾秒；連續點幾下就換成滑 */
+const FLICK = [0.42, 0.38, 0.34, 0.31, 0.28, 0.26, 0.24, 0.22], ROW = [3, 3, 4, 4, 5, 5, 6, 6];
+/** 箭頭玩法：挑哪些點改成滑、往哪邊，長條的路線在哪裡轉 */
+function gestures(notes: Fall[], bends: Map<number, number[]>, swipes: Set<number>, cells: Cell[], six: number, level: number) {
+  const len = notes[notes.length - 1].s; let row = 0, prev: Fall | null = null;
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i], twin = notes[i + 1]?.s === n.s ? notes[i + 1] : null;
+    if (n.end !== undefined) {
+      const alone = !notes.some(o => o !== n && o.s > n.s - 4 && o.s <= n.end! + 2 || o !== n && o.end !== undefined && o.end > n.s - 4 && o.s < n.s), at = (bends.get(n.s) ?? []).filter(s => s < n.end! - 1); let cur = n.lane, was = n.pitch; // 沒有別的音時整排都走得到；另一隻手有事就只在自己那兩軌之間
+      if (at.length) n.path = at.map(s => { const up = (cells[s].lead || was) >= was; let to = alone ? cur + (up ? 1 : -1) : cur ^ 1; if (to < 0 || to > 3) to = cur + (up ? -1 : 1); was = cells[s].lead || was; const dir = to > cur ? 1 : -1; cur = to; return { s, lane: to, dir }; });
+      row = 0; continue;
+    }
+    const pair = twin && twin.end === undefined, next = notes.slice(i + (pair ? 2 : 1), i + 8), own = next.find(o => pair || hand(o.lane) === hand(n.lane)), any = next[0], flat = (o?: Fall) => (o ? (o.s - n.s) * six : 9), wide = !(twin && !pair) && flat(own) >= FLICK[level] && flat(any) >= Math.min(FLICK[level], 0.26 - level * 0.02);
+    if (n.s === len || (wide && (swipes.has(n.s) || ++row >= ROW[level]))) {
+      row = 0; const z = any, d = z ? z.lane - n.lane : 0; n.dir = pair || n.s === len ? 'U' : d > 0 ? 'R' : d < 0 ? 'L' : (z?.pitch ?? 99) >= n.pitch || level < 2 ? 'U' : 'D';
+      if (!pair && prev?.dir === n.dir && n.s - prev.s <= 8) n.dir = n.dir === 'U' ? 'D' : n.dir === 'D' ? 'U' : 'U'; // 連著滑同一邊手會卡住
+      if (pair) twin.dir = n.dir;
+    }
+    prev = n; if (pair) i++;
+  }
+}
+/** 一次做完 */
+export function lanes(id: string, tune: Tune, proto: object, level: number, style: Style = 'lane'): Lanes { const it = build(id, tune, proto, level, style); for (;;) { const x = it.next(); if (x.done) return x.value; } }
+/** 一首歌要判定幾次：長條頭尾各一次，每個彎一次 */
+export const count = (n: Fall[]) => n.reduce((v, x) => v + (x.end === undefined ? 1 : 2) + (x.path?.length ?? 0), 0);

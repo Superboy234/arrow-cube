@@ -9,12 +9,12 @@ export interface Prefs {
   autoNext: boolean; autoTurn: boolean; askRestart: boolean; pace: 'slow' | 'mid' | 'fast';
 }
 /** 四軌音遊的設定：四個鍵（實體鍵位）、流速倍率、聲音延遲與判定偏移（毫秒）、上次選的歌與級數 */
-export interface LanePrefs { keys: string[]; speed: number; lag: number; judge: number; song: string; level: number }
+export interface LanePrefs { keys: string[]; /** 箭頭玩法的左、下、上、右滑 */ dirs: string[]; /** 四軌或箭頭 */ style: 'lane' | 'arrow'; speed: number; lag: number; judge: number; song: string; level: number }
 /** 四軌音遊的最佳成績：準度（萬分之幾）、最大連擊、1 全連 2 全完美 */
 export interface LaneBest { acc: number; combo: number; full: number }
-export const LANES: LanePrefs = { keys: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'], speed: 1, lag: 0, judge: 0, song: 'soda', level: 1 };
+export const LANES: LanePrefs = { keys: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'], dirs: ['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'], style: 'lane', speed: 1, lag: 0, judge: 0, song: 'soda', level: 1 };
 export interface Settings extends Prefs { lanes: LanePrefs; /** 上次看到的系統「減少動態」 */ sys: boolean; music: number; sfx: number; haptic: boolean; theme: string; lang: 'zh' | 'en'; calm: boolean; zen: boolean; bg: 'geo' | 'scene' | 'dots' | 'halo' | 'off'; skin: string; /** 舊版的固定單曲；新版只用 auto，歌單在 songs */ song: string; pack: 'orig' | 'remix' | 'mix'; /** 進輪播的歌 */ songs: string[]; /** 歌單對應的曲目版本，換過曲目才知道要不要補新歌 */ set?: number; keys: Record<string, string> }
-export interface Save { key: string; gone: number[]; failed: number[]; hearts: number; ms: number; hints: number; revived: boolean; gen?: number; energy?: number; tone?: number; combo?: number; gold?: number; /** 核心戰打到第幾段、被震回來幾次 */ block?: number; knocks?: number; /** 極限 Boss 復活後的那一輪、掉過幾顆心 */ round?: number; hurt?: number; /** 最後一次玩是什麼時候；舊存檔沒有 */ at?: number; /** 最長連擊、擋下幾招、被鎖定幾次 */ top?: number; won?: number; met?: number }
+export interface Save { key: string; gone: number[]; failed: number[]; hearts: number; ms: number; hints: number; revived: boolean; gen?: number; energy?: number; tone?: number; combo?: number; gold?: number; /** 核心戰打到第幾段、被震回來幾次 */ block?: number; knocks?: number; eased?: number; /** 極限 Boss 復活後的那一輪、掉過幾顆心 */ round?: number; hurt?: number; /** 最後一次玩是什麼時候；舊存檔沒有 */ at?: number; /** 最長連擊、擋下幾招、被鎖定幾次 */ top?: number; won?: number; met?: number }
 export interface Stats { /** 生涯：通關數、遊玩毫秒、最快打贏 Boss 的毫秒（0 為還沒有） */ clears: number; ms: number; bossMs: number; /** 最長連擊、打贏的 Boss、其中三層的 */ hits: number; boss: number; boss3: number; /** 核心戰最高的完美比例 0..100 */ perfect: number; /** 最長連續完美、反擊次數、沒被核心震開、沒掉心、三層沒掉心的場數 */ fine: number; counters: number; steady: number; pure: number; pure3: number; flawless: number; chain: number; faces: number; volley: number; reverses: number; keys: number; pairs: number; bends: number; rush: number; cubes: number; gold: number; /** 見過的稀客，每位一個位元 */ guests: number; logo: number; dizzy: number; /** 隱藏成就：解完標題方塊、解到最裡面、拉下選單、深夜與雪天過關、碰到火球、剩一顆心打贏、看它自己解完、剛好 3:14 */ home: number; doll: number; peek: number; owl: number; white: number; burn: number; last: number; lazy: number; pi: number }
 export type SaveMode = 'journey' | 'daily' | 'free';
 export interface Data {
@@ -30,7 +30,7 @@ const fresh = (): Data => ({
   v: 1, next: 1, stars: {}, daily: {}, saves: {}, seen: {}, total: 0, medals: {}, lanes: {},
   stats: { flawless: 0, chain: 0, faces: 0, volley: 0, reverses: 0, keys: 0, pairs: 0, bends: 0, rush: 0, cubes: 0, gold: 0, guests: 0, logo: 0, dizzy: 0, home: 0, doll: 0, peek: 0, owl: 0, white: 0, burn: 0, last: 0, lazy: 0, pi: 0, hits: 0, boss: 0, boss3: 0, perfect: 0, fine: 0, counters: 0, steady: 0, pure: 0, pure3: 0, clears: 0, ms: 0, bossMs: 0 },
   settings: {
-    ...PREFS, lanes: { ...LANES, keys: [...LANES.keys] }, sys: false, music: 0.7, sfx: 0.8, haptic: true, theme: 'auto', zen: false, bg: 'scene', skin: 'round', song: 'auto', pack: 'orig', songs: [...SONG_IDS], keys: {},
+    ...PREFS, lanes: { ...LANES, keys: [...LANES.keys], dirs: [...LANES.dirs] }, sys: false, music: 0.7, sfx: 0.8, haptic: true, theme: 'auto', zen: false, bg: 'scene', skin: 'round', song: 'auto', pack: 'orig', songs: [...SONG_IDS], keys: {},
     lang: /^zh/i.test(navigator.language) ? 'zh' : 'en',
     calm: matchMedia('(prefers-reduced-motion: reduce)').matches,
   },
@@ -42,6 +42,7 @@ const same = (a: unknown, b: unknown) => (typeof b === 'number' ? num(a) : typeo
 const fill = <T extends object>(d: unknown, f: T): T => { const o = { ...(obj(d) ? d : {}) } as Obj; for (const [k, v] of Object.entries(f)) if (!same(o[k], v)) o[k] = v; return o as T; };
 const keep = <T>(d: unknown, ok: (x: unknown) => boolean) => Object.fromEntries(Object.entries(obj(d) ? d : {}).filter(([, v]) => ok(v))) as Record<string, T>;
 const isSave = (x: unknown) => obj(x) && typeof x.key === 'string' && nums(x.gone) && nums(x.failed) && num(x.hearts) && num(x.ms);
+const four = (x: string[]) => x.length === 4 && new Set(x).size === 4 && x.every(k => typeof k === 'string' && k);
 const isBest = (x: unknown) => obj(x) && num(x.acc) && num(x.combo) && num(x.full);
 /** 兩份成績各項取好的 */
 export const better = (a: LaneBest | undefined, b: LaneBest): LaneBest => (a ? { acc: Math.max(a.acc, b.acc), combo: Math.max(a.combo, b.combo), full: Math.max(a.full, b.full) } : b);
@@ -52,7 +53,9 @@ export function clean(d: unknown): Data | null {
   if (typeof set.bg === 'boolean') set.bg = set.bg ? 'scene' : 'off'; // 舊版只有開關
   o.settings = fill(set, f.settings); o.settings.songs = o.settings.songs.filter(x => typeof x === 'string');
   const ln = o.settings.lanes = fill(o.settings.lanes, f.settings.lanes), lim = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
-  if (ln.keys.length !== 4 || new Set(ln.keys).size !== 4 || !ln.keys.every(k => typeof k === 'string' && k)) ln.keys = [...LANES.keys];
+  if (!four(ln.keys)) ln.keys = [...LANES.keys];
+  if (!four(ln.dirs) || ln.dirs.some(k => ln.keys.includes(k))) ln.dirs = LANES.dirs.map((k, i) => (ln.keys.includes(k) ? ['Numpad4', 'Numpad2', 'Numpad8', 'Numpad6'][i] : k)); // 有人把方向鍵設成軌道，那幾個方向改用數字鍵盤
+  if (ln.style !== 'arrow') ln.style = 'lane';
   ln.speed = lim(ln.speed, 0.5, 2); ln.lag = lim(ln.lag, -100, 400); ln.judge = lim(ln.judge, -150, 150); ln.level = lim(Math.round(ln.level), 0, 7);
   o.lanes = keep<LaneBest>(d.lanes, isBest);
   o.stars = keep(d.stars, num); o.daily = keep(d.daily, x => obj(x) && num(x.stars) && num(x.ms)); o.seen = keep(d.seen, Boolean); o.medals = keep(d.medals, Boolean);
