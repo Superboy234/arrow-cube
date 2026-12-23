@@ -87,9 +87,9 @@ await p.locator('[data-a="music:pack:orig"]').tap(); await p.waitForTimeout(200)
 await p.locator('[data-a="music:all"]').tap(); await p.waitForTimeout(200); m = await M(); ok('只留一首', m.songs === 'rain' && m.checked === 1);
 await p.locator('[data-a="music:use:rain"]').tap(); await p.waitForTimeout(200); m = await M(); ok('最後一首取消不掉', m.songs === 'rain' && m.checked === 1);
 await p.locator('[data-a="music:use:plane"]').tap(); await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('.sheet [data-a=close]').tap(); await p.waitForTimeout(300);
-ok('關閉後回到歌單', await p.evaluate(() => game.sound.track === 'plane'));
+ok('關閉後回到歌單', await p.evaluate(() => game.sound.track === 'plane_r'));
 const names = await p.evaluate(async () => { const out = []; for (const pack of ['remix', 'orig', 'mix']) { game.data.settings.pack = pack; for (const n of [1, 4, 7, 10]) { game.start(game.journeyRef(n), true); out.push(document.querySelector('.np span').textContent); } } return out.join(); });
-ok('輪播只播勾選的歌，曲名標出 remix ' + names, names === '紙飛機,雨窗 Remix,紙飛機,雨窗 Remix,紙飛機,雨窗,紙飛機,雨窗,紙飛機,雨窗 Remix,紙飛機,雨窗');
+ok('輪播只播勾選的歌，曲名標出 remix ' + names, names === '紙飛機 Remix,雨窗 Remix,紙飛機 Remix,雨窗 Remix,紙飛機,雨窗,紙飛機,雨窗,紙飛機,雨窗 Remix,紙飛機 Remix,雨窗');
 // 1.6.0 的存檔固定播某一首，而且沒有歌單欄位
 await p.evaluate(() => { const d = JSON.parse(localStorage['arrow-cube']); delete d.settings.songs; delete d.settings.pack; delete d.settings.set; d.settings.song = 'rain'; d.save = null; Storage.prototype.setItem = () => {}; localStorage['arrow-cube'] = JSON.stringify(d); });
 await p.reload(); await p.waitForTimeout(1200); ok('舊存檔的固定單曲', await p.evaluate(() => { const s = game.data.settings; return s.songs.join() === 'rain' && s.pack === 'orig' && game.sound.track === 'rain'; }));
@@ -99,7 +99,7 @@ for (const [was, want] of [[['canon'], 11], [['joy', 'gymno'], 4], [['noon', 'ed
   ok('舊歌單 ' + was.join(), await p.evaluate(([w, n]) => { const s = game.data.settings.songs; return s.length === n && !s.some(x => ['joy', 'canon', 'gymno', 'minuet'].includes(x)) && w.every(x => !['noon', 'edge'].includes(x) || s.includes(x)); }, [was, want]));
 }
 await p.tap('[data-a=music]'); await p.waitForTimeout(400); await p.locator('[data-a="music:try:overload"]').tap(); await p.waitForTimeout(200);
-ok('Boss 曲可以試聽，沒有 remix 的歌只有一顆鈕', await p.evaluate(() => game.sound.track === 'overload' && document.querySelector('.now span').textContent === '過載' && !document.querySelector('[data-a="music:try:plane_r"],[data-a="music:use:overload"]') && document.querySelectorAll('[data-a^="music:try:"]').length === 21));
+ok('Boss 曲可以試聽，不進輪播也沒有 remix', await p.evaluate(() => game.sound.track === 'overload' && document.querySelector('.now span').textContent === '過載' && !document.querySelector('[data-a="music:try:overload_r"],[data-a="music:use:overload"]') && document.querySelectorAll('[data-a^="music:try:"]').length === 25));
 await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('[data-a="music:all"]').tap(); await p.waitForTimeout(200);
 ok('試聽 Boss 曲時換包、只留一首都不會出錯', await p.evaluate(() => { const s = game.data.settings; return game.sound.track === 'overload' && s.songs.length === 1 && s.songs[0] === 'noon'; })); await p.evaluate(() => game.act('close'));
 ok('Boss 曲三首都會出現，同一局固定', await p.evaluate(() => { const seen = new Set(); for (const n of [5, 6, 7]) { const t = () => { game.start(game.freeRef('cube', 0, 32, n), true); return game.sound.track; }; const a = t(); if (a !== t()) return false; seen.add(a); } return seen.size === 3; }));
