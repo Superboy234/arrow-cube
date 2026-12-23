@@ -102,7 +102,7 @@ Boss 戰固定用立方，其他玩法都能換盤面。
 <table>
   <tr>
     <td width="50%"><img src="docs/loop-counter.webp" width="100%" alt="Boss 用紅圈鎖定一支箭，搶先放走它就能反擊"></td>
-    <td width="50%"><img src="docs/loop-core.webp" width="100%" alt="核心戰：光圈從四周收向核心，跟著曲子打回去"></td>
+    <td width="50%"><img src="docs/loop-core.webp" width="100%" alt="核心戰：音符從核心射出來，飛進四周的位子時跟著曲子打回去"></td>
   </tr>
   <tr>
     <td align="center">反擊</td>
