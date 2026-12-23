@@ -1,13 +1,11 @@
 // 配樂選單：音樂包（原版／remix／混合）、輪播歌單與試聽。哪一局播哪首也由這裡決定。
-import { BOSS_IDS, PLAIN_IDS, SONG_IDS, type BossId, type RemixId, type SongId, type Sound, type TrackId } from './audio.ts';
+import { BOSS_IDS, SONG_IDS, type BossId, type SongId, type Sound, type TrackId } from './audio.ts';
 import { data, persist } from './store.ts';
 import { t, type Key } from './i18n.ts';
 
 const S = data.settings, PACKS = ['orig', 'remix', 'mix'] as const;
 const isSong = (x: string): x is SongId => (SONG_IDS as readonly string[]).includes(x);
-const hasRemix = (id: SongId): id is RemixId => !(PLAIN_IDS as readonly string[]).includes(id);
-/** 沒有 remix 的歌就播原版 */
-const remix = (id: SongId): TrackId => hasRemix(id) ? `${id}_r` : id;
+const remix = (id: SongId): TrackId => `${id}_r`;
 /** 這個版本是哪首歌；Boss 曲不在歌單裡，回傳 null */
 const songOf = (id: TrackId) => { const s = id.replace('_r', ''); return isSong(s) ? s : null; };
 /** 曲目版本，以及每一版新加的歌 */
@@ -73,7 +71,7 @@ export class Music {
     <div class="scroll" data-k="music"><div class="mtop"><label class="row"><span>${t('music')}</span><input type="range" min="0" max="100" value="${vol}" style="--v:${vol}%" data-r="music"></label>
     <div><h3>${t('pack')}</h3><div class="chips">${PACKS.map(p => `<button class="chip" aria-pressed="${S.pack === p}" data-a="music:pack:${p}">${t(`p_${p}`)}</button>`).join('')}</div></div></div>
     <div class="trh"><h3>${t('tracks')}<small>${S.songs.length}/${SONG_IDS.length}</small></h3><button class="chip" data-a="music:all">${t(all ? 'pickOne' : 'pickAll')}</button></div>
-    <div class="trs">${SONG_IDS.map(id => { const on = S.songs.includes(id); return `<div class="tr${cur === id ? ' on' : ''}"><button class="ck" role="checkbox" aria-checked="${on}" data-a="music:use:${id}"><i>${on ? ic('M5.5 12.5l4.5 4.5 8.5-10') : ''}</i><span>${t(id)}</span></button>${hasRemix(id) ? listen(id, t('p_orig')) + listen(remix(id), t('p_remix')) : listen(id, t('tryIt'))}</div>`; }).join('')}</div>
+    <div class="trs">${SONG_IDS.map(id => { const on = S.songs.includes(id); return `<div class="tr${cur === id ? ' on' : ''}"><button class="ck" role="checkbox" aria-checked="${on}" data-a="music:use:${id}"><i>${on ? ic('M5.5 12.5l4.5 4.5 8.5-10') : ''}</i><span>${t(id)}</span></button>${listen(id, t('p_orig'))}${listen(remix(id), t('p_remix'))}</div>`; }).join('')}</div>
     <h3 class="bossh">${t('bossSongs')}</h3><div class="trs">${BOSS_IDS.map(id => `<div class="tr"><span class="ck">${t(id)}</span>${listen(id, t('tryIt'))}</div>`).join('')}</div></div>`);
   }
 }

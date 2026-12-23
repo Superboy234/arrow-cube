@@ -31,7 +31,7 @@
 | `src/render/scene.ts` | 方塊、箭、起飛與撞擊特效 |
 | `src/render/backdrop.ts` | 場景背景的著色器 |
 | `src/render/geo.ts` | 線框幾何與極簡背景，純 SVG 與 CSS |
-| `src/audio.ts`、`src/samples/` | 配樂引擎、音效、取樣。`SONG_IDS` 進輪播，除了 `PLAIN_IDS` 都有 remix（代號加 `_r`），`BOSS_IDS` 只在 Boss 戰播 |
+| `src/audio.ts`、`src/samples/` | 配樂引擎、音效、取樣。`SONG_IDS` 進輪播，每首都有 remix（代號加 `_r`），`BOSS_IDS` 只在 Boss 戰播 |
 | `src/music.ts` | 配樂選單、音樂包、輪播歌單，決定每一局播哪首。增減歌曲時把 `SET` 加一並補 `ADDED`，舊歌單才會補上新歌 |
 | `src/eggs.ts` | 彩蛋 |
 | `src/changelog.ts` | 版本號與更新紀錄 |

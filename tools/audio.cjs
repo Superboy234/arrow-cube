@@ -61,14 +61,14 @@ async function theory() {
 
 (async () => {
   const only = process.env.ONLY, set = process.env.SET, wav = process.env.WAV;
-  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), olds = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit'], fresh = ['soda', 'plane', 'wheat', 'shore'], edm = ['prism', 'skyline'], bosses = ['boss', 'whitenight', 'overload'], ids = [...olds, ...[...olds, ...fresh].map(x => x + '_r'), ...fresh, ...edm, ...bosses];
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), olds = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit'], fresh = ['soda', 'plane', 'wheat', 'shore'], edm = ['prism', 'skyline'], bosses = ['boss', 'whitenight', 'overload'], ids = [...olds, ...[...olds, ...fresh, ...edm].map(x => x + '_r'), ...fresh, ...edm, ...bosses];
   const T = +(process.env.T ?? 24), jobs = [{ id: 'home', lv: 0, T }];
   for (const id of ids) if (process.env.LV) jobs.push(...process.env.LV.split(',').map(v => ({ id, lv: +v, T }))); else jobs.push({ id, lv: 0.1, T }, { id, lv: 1, T }, { id, lv: 0.1, T, spam: 1 }, { id, lv: 1, T, spam: 1 });
   ids.forEach((id, i) => jobs.push({ id, lv: 1, T: 8, swap: [ids[(i + 1) % ids.length], 4] }));
   const sfx = [['fly', 1, 8], ['fly', 7, 8], ['pair', 3], ['face'], ['fuse', 5], ['fuse', 1], ['burn'], ['pierceReady'], ['pierce'], ['rushTick', 9], ['rushTick', 1], ['rushNext'], ['medal'], ['win'], ['hit'], ['locked']];
   for (const solo of sfx) jobs.push({ id: 'noon', lv: 0, T: 4, solo });
   // 整個曲式跑完一輪，涵蓋每種旋律處理與過門
-  const FULL = { noon: 134, edge: 123, pixel: 114, drive: 116, rain: 120, bazaar: 125, orbit: 180, noon_r: 134, edge_r: 123, pixel_r: 98, drive_r: 116, rain_r: 120, bazaar_r: 107, orbit_r: 150, soda: 103, plane: 86, wheat: 87, shore: 95, soda_r: 103, plane_r: 86, wheat_r: 87, shore_r: 95, prism: 80, skyline: 92, boss: 67, whitenight: 63, overload: 68 };
+  const FULL = { noon: 134, edge: 123, pixel: 114, drive: 116, rain: 120, bazaar: 125, orbit: 180, noon_r: 134, edge_r: 123, pixel_r: 98, drive_r: 116, rain_r: 120, bazaar_r: 107, orbit_r: 150, soda: 103, plane: 86, wheat: 87, shore: 95, soda_r: 103, plane_r: 86, wheat_r: 87, shore_r: 95, prism_r: 80, skyline_r: 92, prism: 80, skyline: 92, boss: 67, whitenight: 63, overload: 68 };
   if (process.env.FULL === 'only') jobs.length = 0;
   if (process.env.FULL) for (const id of ids) jobs.push({ id, lv: 1, T: FULL[id] });
   if (set) { const keep = jobs.filter(j => (j.solo ? 'sfx' : j.id.endsWith('_r') ? 'remix' : [...fresh, ...edm].includes(j.id) ? 'new' : bosses.includes(j.id) ? 'boss' : 'orig') === set); jobs.length = 0; jobs.push(...keep); }

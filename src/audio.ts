@@ -11,10 +11,7 @@ export type SongId = (typeof SONG_IDS)[number];
 /** 只在 Boss 戰播，不進輪播 */
 export const BOSS_IDS = ['boss', 'whitenight', 'overload'] as const;
 export type BossId = (typeof BOSS_IDS)[number];
-/** 還沒有 remix 的歌 */
-export const PLAIN_IDS = ['prism', 'skyline'] as const;
-export type RemixId = Exclude<SongId, (typeof PLAIN_IDS)[number]>;
-export type TrackId = SongId | `${RemixId}_r` | BossId; // remix 的代號是原曲加 _r
+export type TrackId = SongId | `${SongId}_r` | BossId; // remix 的代號是原曲加 _r
 /** 每小節：和弦、低音、旋律 [十六分音符位置, MIDI 音高] */
 interface Bar { c: number[]; b: number; m: [number, number][]; /** 後半小節換的和弦與低音 */ half?: { c: number[]; b: number } }
 /** 旋律處理：0 原樣、1 加和聲、2 休息（分散和弦接手）、3 低八度 */
@@ -367,6 +364,8 @@ export const SONGS: Record<TrackId | 'home', Song> = {
   plane_r: { bpm: 134, steps: 16, swing: 0, seed: 1303, parts: [PLANE_A, PLANE_B], form: [[0, 1], [1, 1], [0, 2], [0, 1], [1, 1, 2], [1, 1, 2]], vol: [1.27, 1.61], echo: 0.2 },
   wheat_r: { bpm: 100, steps: 12, swing: 0, seed: 1307, parts: [WHEAT_A, WHEAT_B], form: [[0, 1], [1, 1], [0, 1], [0, 2], [1, 1, 2], [1, 1, 2]], vol: [2.04, 1.93], echo: 0.12 },
   shore_r: { bpm: 122, steps: 16, swing: 0.08, seed: 1311, parts: [SHORE_A, SHORE_B], form: [[0, 1], [1, 1], [0, 2], [0, 1], [1, 1, 2], [0, 1, 2]], vol: [1.12, 1.52], echo: 0.75 },
+  prism_r: { bpm: 150, steps: 16, swing: 0, seed: 1313, parts: [PRISM_A, PRISM_B], form: [[0, 1], [1, 1], [0, 1], [0, 2], [1, 1, 2], [1, 1, 2]], vol: [0.87, 1.09], echo: 0.4 },
+  skyline_r: { bpm: 128, steps: 16, swing: 0, seed: 1317, parts: [SKY_A, SKY_B], form: [[0, 1], [1, 1], [0, 1], [0, 2], [1, 1, 2], [1, 1, 2]], vol: [1.19, 1.45], echo: 0.35 },
   boss: { bpm: 174, steps: 16, swing: 0, seed: 211, parts: [BOSS_A, BOSS_B], form: [[0, 0], [1, 0], [0, 2], [1, 1], [0, 1, 2], [1, 1, 2]], vol: [2.06, 1.49], echo: 0.25 },
   whitenight: { bpm: 184, steps: 16, swing: 0, seed: 223, parts: [NIGHT_A, NIGHT_B], form: [[0, 0], [1, 0], [0, 2], [1, 1], [0, 1, 1], [1, 1, 1]], vol: [1.44, 1.81], echo: 0.3 },
   overload: { bpm: 200, steps: 16, swing: 0, seed: 227, parts: [OVER_A, OVER_B], form: [[0, 0], [0, 1], [1, 0], [0, 2], [1, 1], [0, 1, 2], [1, 1, 2]], vol: [1.44, 2.09], echo: 0.25 },
@@ -1091,6 +1090,48 @@ export class Sound {
     if (x > 0.6 && (k === 7 || k === 13)) this.rim(t, 0.045);
     if (bar === 7 && k >= 8) this.snare(t, 0.03 + (k - 8) * 0.012);
     if (s && bar === 0 && k === 0) this.crash(t, part ? 0.06 : 0.028);
+  }
+
+  /** 重擊：drop 第一拍底下的一記往下墜的低音 */
+  private impact({ k, bar, t, s, part }: Q, v: number) {
+    if (!part || k || bar % 8 || !s) return;
+    this.osc('sine', 110, t, t + 1.1, this.env(v, t, 0.004, 1, this.deck.dry)).frequency.exponentialRampToValueAtTime(34, t + 0.7);
+    this.nz(t, 0.9, v * 0.35, 'lowpass', 1800, 0.5, this.deck.wet, 0.004);
+  }
+
+  /** 稜鏡：主奏多一層高八度的切片，和弦底下墊粗低音，句尾用三連切片甩出去 */
+  private prism_r(q: Q) {
+    this.prism(q); const { k, bar, t, six, x, b, c, mode, note, dur, part } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b;
+    if (half) { if (bar < 7 && k % 2) this.chop(c[[1, 3, 2, 3, 0, 2, 3, 1][k >> 1]] + 12, t, six * 0.8, 0.035 + bar * 0.007, k % 4 === 1 ? 0.55 : -0.55); if (bar < 7 && k === 0) this.line(q, 0.09); return; }
+    this.impact(q, 0.3);
+    if (note) { if (note < 87) this.chop(note, t + six * 0.04, Math.min(dur * 0.6, six * 2.2), 0.05 + x * 0.02, 0.45); if (!part) this.chop(note - 12, t + six * 3, Math.min(dur * 0.5, six * 1.6), 0.045, -0.6); }
+    // 粗低音跟著和弦一起切
+    if (part && (k === 0 || k === 6 || k === 11)) this.reese(low < 36 ? low + 12 : low, t, six * 3, 0.05 + x * 0.03, 500 + x * 700);
+    else if (!part && k === 0) this.line(q, 0.07 + x * 0.04);
+    if (!part && k % 2 === 0) this.stab(c[[0, 2, 3, 1, 2, 3, 1, 2][k >> 1]] + 12, t, six * 1.2, 0.036 + x * 0.014, 1500 + x * 1500, k % 4 ? 0.5 : -0.5);
+    if (bar % 4 === 3 && k >= 12) for (const e of [0, 0.5]) this.chop(c[(k - 12 + (e ? 1 : 0)) % 4] + 12, t + e * six, six * 0.36, 0.075, (k - 13.5) * 0.35);
+    if (k === 8) { this.nz(t, 0.16, 0.06, 'highpass', 2600, 0.5, d.wet); }
+    if (k === 14 || (part && k === 3)) this.kick(t, 0.17, 135, 48, 0.14);
+    if (k % 4 === 2) this.openHat(t, 0.02 + x * 0.01);
+    this.turn(q, 0.04);
+  }
+
+  /** 天際線：主歌換上大鋼琴和弦，drop 的低音加密、主奏疊八度，後面有人在對唱 */
+  private skyline_r(q: Q) {
+    this.skyline(q); const { k, bar, t, six, x, b, c, mode, note, part } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b;
+    if (half) { if (bar < 7 && k % 2) this.stab(c[(k >> 1) % 4] + 24, t, six * 0.6, 0.03 + bar * 0.008, 1800 + bar * 400, k % 4 === 1 ? 0.6 : -0.6); if (bar < 7 && k === 0) this.line(q, 0.1); return; }
+    this.impact(q, 0.3);
+    if (!part && [0, 3, 6, 10].includes(k)) for (const n of k % 4 ? [c[3]] : [c[1], c[3]]) this.piano(n + (n < 59 ? 12 : 0), t, (k ? 0.11 : 0.14) + x * 0.02, 0.12, -0.2);
+    if (!part && k === 0) this.line(q, 0.08 + x * 0.04);
+    if (part && note) { if (note < 86) this.stab(note + 12, t, six * 1.6, 0.045 + x * 0.015, 4200, 0.35); if (k % 8 === 0) this.stab(under(note, c), t, six * 2.4, 0.06, 3400, -0.3); }
+    // 主奏空著的格子，遠處接一句
+    if (part && !note && bar % 2 && [5, 7, 10, 13].includes(k)) this.chip(this.square, c[k % 4] + 12, t, six * 0.8, 0.05, -0.5, d.lead);
+    if (part && k % 4 === 1) this.oldSynthBass(low + 12, t, six * 0.7, 0.06, 500 + x * 900);
+    if (k === 4 || k === 12) this.nz(t, 0.08, 0.06, 'highpass', 2400, 0.5, d.wet);
+    if (part && k % 4 === 0) this.nz(t, 0.14, 0.028, 'bandpass', 6600, 0.9, d.dry, 0.002);
+    if (bar === 3 && k >= 12) this.tom(t, 230 - (k - 12) * 32, 0.16, 0.16);
+    if (bar === 7 && k >= 12) this.nz(t, 0.04, 0.05 + (k - 12) * 0.015, 'bandpass', 1500, 0.7, d.dry);
+    this.turn(q, 0.04);
   }
 
   // ── Boss ──
