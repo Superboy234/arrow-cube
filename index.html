@@ -54,7 +54,8 @@ var m=/^#(?:free-(\w+)-([0-3])-\w+-?(\d*)|daily-\d|journey-([1-9]\d*))/.exec(loc
 <div id="calls" aria-hidden="true"><div class="notes"></div></div>
 <svg id="halt" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
 <div id="boot" aria-hidden="true"><div><p><i></i><i></i><i></i><i></i><i></i></p><p><i></i><i></i><i></i><i></i><i></i></p><p><i></i><i></i><i></i><i></i><i></i></p></div></div>
-<div id="ui"><main class="home"><header><div><h1 class="logo">箭頭方塊<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4"/></svg></h1><p></p></div></header></main></div>
+<!-- 看不見的版本號與選單只用來佔位，標題一開始就在最後的位置；結構跟 goHome 一樣，改了要一起改 -->
+<div id="ui"><main class="home"><header><div><h1 class="logo">箭頭方塊<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4"/></svg></h1><p></p><button class="ver">&nbsp;</button></div></header><nav inert aria-hidden="true"><button class="go"><span>&nbsp;<small>&nbsp;</small></span></button><div class="tri"><button>&nbsp;<small>&nbsp;</small></button><button>&nbsp;<small>&nbsp;</small></button><button>&nbsp;<small>&nbsp;</small></button><button>&nbsp;<small>&nbsp;</small></button><button>&nbsp;<small>&nbsp;</small></button><button>&nbsp;<small>&nbsp;</small></button></div></nav></main></div>
 <script>document.querySelector('.home p').textContent=k&&k.t||(/^zh/i.test(navigator.language)?'讓每一支箭都飛出去':'Let every arrow fly')</script>
 <div id="fps" aria-hidden="true" hidden></div>
 <div id="live" role="status" aria-live="polite"></div>
