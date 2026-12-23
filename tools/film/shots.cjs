@@ -1,13 +1,18 @@
 // 分鏡。這個檔同時給 Node（算時間）與遊戲頁面（實際演出）使用。
 // 時間以小節與拍為單位，所以剪接點一定落在拍子上；換曲子只要改 SONGS。
 (function (root) {
-  const SONGS = { a: { id: 'skyline', bpm: 128, bars: 12 }, b: { id: 'boss', bpm: 174, bars: 12 }, c: { id: 'home', bpm: 74, bars: 0 } };
-  const beatA = 60 / SONGS.a.bpm, beatB = 60 / SONGS.b.bpm, TB = beatA * 4 * SONGS.a.bars, TC = TB + beatB * 4 * SONGS.b.bars, END = TC + 5.6;
-  const A = (bar, beat = 0) => (bar * 4 + beat) * beatA, B = (bar, beat = 0) => TB + (bar * 4 + beat) * beatB;
-  /** 配樂的換歌點與編曲層次 [時間, 0..1]：由疏到滿 */
+  const SONGS = { o: { id: 'orbit', bpm: 64, bars: 3 }, k: { id: 'skyline', bpm: 128, bars: 6 }, b: { id: 'boss', bpm: 174, bars: 12 }, c: { id: 'home', bpm: 74, bars: 0 } };
+  const beatOf = k => 60 / SONGS[k].bpm, span = k => beatOf(k) * 4 * SONGS[k].bars, HUSH = 0.6; // HUSH：Boss 登場前全黑無聲的秒數
+  const TK = span('o'), TX = TK + span('k'), TB = TX + HUSH, TC = TB + span('b'), END = TC + 5.2, beatB = beatOf('b');
+  const at = (t0, k) => (bar, beat = 0) => t0 + (bar * 4 + beat) * beatOf(k), O = at(0, 'o'), K = at(TK, 'k'), B = at(TB, 'b');
+  /** 每段配樂從哪裡開始：[開始秒數, 曲子]，畫面上的拍子也照這張表 */
+  const PARTS = [[0, 'o'], [TK, 'k'], [TB, 'b'], [TC, 'c']];
+  const beatAt = t => { let p = PARTS[0]; for (const x of PARTS) if (t >= x[0] - 1e-6) p = x; return { beat: (t - p[0]) / beatOf(p[1]), bpm: SONGS[p[1]].bpm }; };
+  /** 換歌點、編曲層次（0..1）、音量：登場前與最後一擊之前把音樂抽掉，重拳才有重量 */
   const MUSIC = {
-    cuts: [[0, 'a', 0.02], [TB, 'b', 0.55], [TC, 'c', 0]],
-    level: [[0, 0.02], [A(2), 0.22], [A(4), 0.45], [A(6), 0.62], [A(8), 0.8], [A(10), 1], [TB, 0.55], [B(2), 0.8], [B(5), 0.9], [B(7), 1], [TC, 0]],
+    cuts: [[0, 'o', 0.1], [TK, 'k', 0.55], [TB, 'b', 0.6], [TC, 'c', 0]],
+    level: [[0, 0.1], [O(2), 0.3], [TK, 0.6], [K(2), 0.8], [K(4), 1], [TB, 0.6], [B(2), 0.85], [B(5), 1], [TC, 0]],
+    volume: [[O(2, 3.4), 0], [TK - 0.1, 0.8], [TX - 0.05, 0], [TB - 0.1, 0.8], [B(10, 1.5), 0], [TC, 0.7]],
   };
   // ── 以下在頁面裡執行 ──
   const mix = (a, b, u) => a + (b - a) * u, cl = u => Math.max(0, Math.min(1, u)), ease = u => { u = cl(u); return u * u * (3 - 2 * u); }, out = u => 1 - (1 - cl(u)) ** 3;
@@ -21,6 +26,8 @@
       for (const i of H.left()) if (game.isFree(i) && H.sees(i) && !H.keep?.includes(i)) { const a = game.g.level.arrows[i].cells, p = game.stage.project(a[a.length - 1]), d = Math.hypot(p.x - c.x, p.y - c.y) - a.length * 12; if (d < bd) { bd = d; best = i; } }
       return best < 0 ? game.bestFree() : best;
     },
+    /** 特寫用：能走、而且箭頭最靠近畫面正中央的那支 */
+    center() { const d = i => { const a = game.g.level.arrows[i].cells, p = game.stage.project(a[a.length - 1]); return p.front ? Math.hypot(p.x - innerWidth / 2, p.y - innerHeight / 2) : 1e9; }; return H.left().filter(i => game.isFree(i)).sort((a, b) => d(a) - d(b))[0]; },
     go(i = H.nice()) { if (i >= 0) game.tap(i); return i; },
     /** 一路放到剩 n 支，不播動畫也不出聲（開拍前的準備） */
     async trim(n) { film.mute = true; for (let k = 0; k < 400 && H.left().length > n; k++) { const i = game.bestFree(); if (i < 0) break; game.g.stun = 99; game.fire(i); } await film.warm(3.5); film.mute = false; game.g.hits = 0; },
@@ -40,50 +47,51 @@
     onFace: (f, lay = 0) => H.left().filter(i => game.g.level.arrows[i].cells.some(c => (game.g.level.topo.lay?.[c] ?? 0) === lay && game.g.level.topo.nor[c] === f)),
   };
   const boss = 'free-cube-2-2o-32';
-  /*  id、起訖、主題、關卡；still 是正方形／直式構圖時方塊佔位；
-      set()：開拍前準備；cue：[秒（從鏡頭開始算）, 動作]；cam(t,u)：鏡頭；rate(t)：播放速度；cap：字卡 */
+  /*  id、起訖、主題、關卡。lens：特寫倍率，畫面仍是原生解析度；blur：上下景深
+      set()：開拍前準備；cue：[秒（從鏡頭開始算）, 動作]；cam(t,u)：鏡頭；rate(t)：播放速度
+      fade：[淡入秒數, 淡出秒數]；black：從第幾秒開始全黑 */
+  const macro = (id, a, b, theme, ref, y0, y1, p0, p1, more = {}) => ({ id, at: a, to: b, theme, ref, hud: '', lens: 1.6, blur: 1, cam: (t, u) => ({ yaw: Y + mix(y0, y1, u), pitch: mix(p0, p1, u), zoom: 1.6 }), ...more });
+  const quick = (id, k, theme, ref, dy) => ({ id, at: K(2, k * 2), to: K(2, k * 2 + 2), theme, ref, hud: '', cue: () => [[0.02, () => H.go(H.special(id))], [beatOf('k'), () => H.go()]],
+    cam: (t, u) => id === 'pic' ? { zoom: 1.05 + 0.1 * u } : { yaw: Y + dy * (1 - u * 0.9), pitch: P - 0.1, zoom: 1.18 + 0.1 * u } });
+  const q7 = 'free-cube-2-q7-0', lairSet = async () => { film.mute = true; while (H.left().length > 2) game.fire(game.bestFree()); await film.warm(3); H.order(H.left()).forEach(i => game.fire(i)); while (!game.g.core) await film.warm(1 / 60); film.mute = false; };
   const SHOTS = [
-    { id: 'open', at: 0, to: A(1, 2), theme: 'harbor', ref: 'free-cube-2-q7-0', hud: '', cap: [['六個面，', 0.3], ['都是箭。', A(0, 2)]], close: 1,
-      cam: (t, u) => ({ yaw: Y - 0.42 + 0.34 * u, pitch: 0.3 + 0.12 * u, zoom: 1.6 - 0.1 * u }) },
-    { id: 'tap', at: A(1, 2), to: A(3), theme: 'harbor', ref: 'free-cube-2-q7-0', hud: '', cap: [['點一下，', 0.05], ['它就飛走。', A(0, 2)]],
-      cue: () => { H.keep = H.stuck(); const i = H.nice(); return [[0.05, () => game.stage.setHold({ i, blocked: -1 })], [A(0, 2), () => { game.stage.setHold(null); H.go(i); }], [A(0, 4), () => H.go()], [A(0, 5), () => H.go()]]; },
-      cam: (t, u) => ({ yaw: Y - 0.08 + 0.12 * ease(u), pitch: P - 0.14 + 0.14 * out(u * 1.4), zoom: mix(1.32, 1.04, out(u * 1.3)) }) },
-    { id: 'block', at: A(3), to: A(4, 2), theme: 'harbor', ref: 'free-cube-2-q7-0', hud: '', cap: [['被擋住了，', 0.05], ['先放前面的。', A(0, 2)]],
-      set: async () => { film.mute = true; H.keep = H.stuck(); for (let k = 0; k < 3; k++) H.go(); await film.warm(2); film.mute = false; }, // 接續上一個鏡頭放走的三支
-      cue: () => { const [i, j] = H.keep; return [[0.02, () => H.go(i)], [A(0, 2), () => H.go(j)], [A(0, 4), () => H.go(i)]]; },
-      cam: (t, u) => ({ yaw: Y + 0.04 + 0.08 * u, pitch: P, zoom: 1.04 + 0.08 * ease(u) }) },
-    { id: 'fold', at: A(4, 2), to: A(6), theme: 'market', ref: 'free-fold-1-mi-0', hud: '', cap: [['碰到邊，', 0.05], ['就翻過去。', A(0, 2)]],
-      cue: () => H.folds([0, 2, 3, 4, 5].map(b => Math.max(0.02, A(0, b)))),
-      cam: (t, u) => ({ yaw: Y + 0.1 - 0.22 * u, pitch: P + 0.02, zoom: 1.12 - 0.06 * u }) },
-    ...[['pair', 'persimmon', 'free-cube-1-c5-2', '連動'], ['turn', 'morning', 'free-cube-1-d2-4', '彎道'], ['lock', 'ink', 'free-cube-1-e1-1', '鑰匙'], ['pic', 'morning', 'free-pic-3-a8-0', '圖形']].map(([id, theme, ref, name], k) => ({
-      id, at: A(6, k * 2), to: A(6, k * 2 + 2), theme, ref, hud: '', cap: [[name, 0]], tag: 1,
-      cue: () => [[0.02, () => H.go(H.special(id))], [A(0, 1), H.go]], cam: (t, u) => id === 'pic' ? { zoom: 1 + 0.05 * u } : { yaw: Y + (k % 2 ? 0.18 : -0.18) * (1 - u * 0.8), pitch: P, zoom: 1.02 + 0.05 * u } })),
-    { id: 'combo', mid: 1, nostamp: 1, at: A(8), to: A(12), theme: 'market', ref: 'free-cube-2-n4-0', hud: 'cb np', cap: [['接得越快，', 0.05], ['方塊越亮。', A(1)]], capTo: A(2) - 0.1,
-      cue: () => { const n = H.left().length, T = []; // 每拍一支，再每半拍，最後一口氣清空
-        for (let b = 0; b < 4; b++) T.push(A(0, b)); for (let b = 4; b < 8; b += 0.5) T.push(A(0, b)); const rest = Math.max(0, n - T.length); for (let k = 0; k < rest; k++) T.push(mix(A(2), A(3, 3.2), (k / (rest - 1)) ** 0.8)); return T.map(t => [Math.max(0.02, t), () => H.go()]); },
-      cam: (t, u) => t > A(3, 3.3) ? null : ({ yaw: Y - 0.3 + 1.5 * u * u, pitch: P - 0.06 + 0.1 * Math.sin(u * 3), zoom: 1 + 0.12 * ease(u) }) },
-    { id: 'enter', mid: 1, at: B(0), to: B(2), theme: 'harbor', ref: boss, hud: 'hp', live: 1, cap: [['方塊裡，', B(0, 2) - TB], ['還有方塊。', B(1) - TB]],
-      cam: (t, u) => ({ yaw: Y - 0.5 + 0.42 * out(u), pitch: 0.2 + 0.2 * u, zoom: mix(1.45, 1.04, out(u * 1.2)) }) },
-    { id: 'smash', mid: 1, at: B(2), to: B(5), theme: 'harbor', ref: boss, hud: 'hp cb', calmBoss: 1,
-      set: async () => { H.plan = [4, 2].map(f => f); },
-      cue: () => { const T = [], one = H.order(H.onFace(4)); let t0 = 0.02; const hit = B(1) - TB, put = (ids, a, b) => ids.forEach((i, k) => T.push([a + (b - a) * (ids.length > 1 ? k / (ids.length - 1) : 1), () => H.go(i)]));
-        put(one, t0, hit - 0.42); const two = H.order([...one, ...H.onFace(2)]).filter(i => !one.includes(i)); put(two, hit + 0.12, B(2) - TB - 0.42); return T; },
-      cam: (t, u) => ({ yaw: Y + 0.22 - 0.3 * u, pitch: P - 0.12 + 0.12 * u, zoom: 1.02 + 0.06 * u }) },
-    { id: 'mark', mid: 1, at: B(5), to: B(7), theme: 'harbor', ref: boss, hud: 'hp cb', cap: [['它出手前，', 0.02], ['先拆招。', B(0, 2) - TB]],
+    // 一、安靜：貼著箭身慢慢滑過去，三個世界
+    macro('m1', 0, O(1), 'harbor', q7, -0.5, -0.2, 0.1, 0.24, { fade: [1.6, 0.35] }),
+    macro('m2', O(1), O(1, 2), 'ink', 'free-cube-1-e1-0', 0.62, 0.3, 0.5, 0.4, { fade: [0.35, 0.3] }),
+    macro('m3', O(1, 2), O(2), 'persimmon', 'free-cube-1-c5-0', -0.45, -0.12, 0.16, 0.3, { fade: [0.35, 0.3] }),
+    // 第一支箭：慢動作離開，畫面收黑
+    macro('first', O(2), O(3), 'harbor', q7, 0.1, 0.24, 1.02, 0.86, { fade: [0.3, 0], black: O(2, 3.4) - O(2), lens: 1.25,
+      cue: () => { const i = H.center(); return [[0.7, () => game.stage.setHold({ i, blocked: -1 })], [1.5, () => { game.stage.setHold(null); H.go(i); }], [O(2, 3.4) - O(2), () => game.sound.thud(1)]]; }, rate: t => t < 1.5 ? 1 : 0.3 }),
+    // 二、動起來：撞上、讓路、翻稜，切得越來越快
+    { id: 'block', at: K(0), to: K(1), theme: 'harbor', ref: q7, hud: '',
+      set: async () => { film.mute = true; H.keep = H.stuck(); for (let k = 0; k < 3; k++) H.go(); await film.warm(2); film.mute = false; },
+      cue: () => { const [i, j] = H.keep; return [[0.02, () => H.go(i)], [K(0, 2) - TK, () => H.go(j)], [K(0, 3) - TK, () => H.go(i)]]; }, cam: (t, u) => ({ yaw: Y + 0.14 - 0.2 * u, pitch: P - 0.02, zoom: 1.32 - 0.14 * out(u) }) },
+    { id: 'fold', at: K(1), to: K(2), theme: 'market', ref: 'free-fold-1-mi-0', hud: '', cue: () => H.folds([0, 1, 2, 2.5, 3].map(b => Math.max(0.02, b * beatOf('k')))), cam: (t, u) => ({ yaw: Y + 0.2 - 0.3 * u, pitch: P - 0.06, zoom: 1.12 + 0.08 * u }) },
+    quick('pair', 0, 'persimmon', 'free-cube-1-c5-2', 0.3), quick('turn', 1, 'morning', 'free-cube-1-d2-4', -0.3), quick('lock', 2, 'ink', 'free-cube-1-e1-1', 0.3), quick('pic', 3, 'morning', 'free-pic-3-a8-0', 0),
+    { id: 'combo', at: K(4), to: TB, theme: 'market', ref: 'free-cube-2-n4-0', hud: 'cb', nostamp: 1, black: TX - K(4),
+      cue: () => { const n = H.left().length, T = [], q = beatOf('k'); for (let b = 0; b < 4; b++) T.push(b * q); const r = n - 4; for (let k = 0; k < r; k++) T.push(mix(4 * q, 7.2 * q, (k / (r - 1)) ** 0.75)); return T.map(t => [Math.max(0.02, t), () => H.go()]); },
+      cam: (t, u) => t > beatOf('k') * 7.3 ? null : ({ yaw: Y - 0.35 + 1.5 * u * u, pitch: P - 0.1 + 0.1 * Math.sin(u * 3), zoom: 1 + 0.16 * ease(u) }) },
+    // 三、Boss
+    { id: 'enter', at: B(0), to: B(2), theme: 'harbor', ref: boss, hud: '', fade: [0.9, 0], cue: () => [[0, () => game.sound.thud(1)]],
+      cam: (t, u) => ({ yaw: Y - 0.55 + 0.45 * u, pitch: 0.06 + 0.3 * ease(u), zoom: mix(1.6, 1.06, ease(u)) }) },
+    { id: 'smash', at: B(2), to: B(5), theme: 'harbor', ref: boss, hud: 'hp cb', nostamp: 1, calmBoss: 1,
+      cue: () => { const T = [], one = H.order(H.onFace(4)), hit = B(1) - TB, put = (ids, a, b) => ids.forEach((i, k) => T.push([a + (b - a) * (ids.length > 1 ? k / (ids.length - 1) : 1), () => H.go(i)]));
+        const two = H.order([...one, ...H.onFace(2)]).filter(i => !one.includes(i)); put(one, 0.02, hit - 0.42); put(two, hit + 0.12, B(2) - TB - 0.42); return T; },
+      cam: (t, u) => ({ yaw: Y + 0.26 - 0.36 * u, pitch: P - 0.16 + 0.16 * u, zoom: 1.02 + 0.1 * u }) },
+    { id: 'mark', room: 1, at: B(5), to: B(7), theme: 'harbor', ref: boss, hud: 'hp cb',
       set: async () => { film.mute = true; for (const i of H.order([...H.onFace(4), ...H.onFace(2)])) { game.g.stun = 99; game.fire(i); } await film.warm(3.5); film.mute = false; Object.assign(game.g, { stun: 0, turn: 0, hits: 0, charge: 0.9999 }); await film.warm(0.05); },
       cue: () => { const hit = B(1) - TB, a = game.g.atk; if (a) a.t = Math.max(0, a.dur - hit - 0.12); return [[hit, () => { const i = game.g.atk?.ids[0]; if (i !== undefined) H.go(i); }]]; },
-      cam: (t, u) => ({ yaw: Y - 0.1 + 0.16 * u, pitch: P - 0.06, zoom: 1.04 + (t < B(1) - TB ? 0.1 * ease(t / (B(1) - TB)) : 0.1 - 0.08 * out((t - B(1) + TB) * 3)) }) },
-    { id: 'crack', mid: 1, at: B(7), to: B(8), theme: 'harbor', ref: boss, hud: 'hp cb', calmBoss: 1, set: () => H.trim(11),
-      cue: () => { const ids = H.order(H.left()).slice(0, 9); return ids.map((i, k) => [0.02 + k * beatB / 2, () => H.go(i)]); },
-      cam: (t, u) => ({ yaw: Y + 0.3 - 0.4 * u, pitch: P, zoom: 1 + 0.1 * u }) },
-    { id: 'core', mid: 1, at: B(8), to: B(12), theme: 'harbor', ref: boss, hud: 'hp cb', calmBoss: 1, cap: [['跟著拍子打。', 0.35]], capTo: B(2) - TB,
-      set: async () => { film.mute = true; while (H.left().length > 2) game.fire(game.bestFree()); await film.warm(3); const l = H.order(H.left()); l.forEach(i => game.fire(i)); while (!game.g.core) await film.warm(1 / 60); film.mute = false; game.g.pos = 0; game.g.hits = 27; game.g.lastFly = performance.now(); document.querySelector('#cb').innerHTML = ''; },
-      cue: () => [[0, () => { game.g.pos = 0; }], ...[1, 2, 3].map(b => [B(b) - TB, () => film.strike()])],
-      rate: t => t < B(3) - TB + 0.02 ? 1 : mix(0.42, 0.8, ease((t - B(3) + TB) / 1.3)),
+      cam: (t, u) => ({ yaw: Y - 0.1 + 0.16 * u, pitch: P - 0.06, zoom: 1 + (t < B(1) - TB ? 0.12 * ease(t / (B(1) - TB)) : 0.12 - 0.1 * out((t - B(1) + TB) * 3)) }) },
+    { id: 'crack', at: B(7), to: B(8), theme: 'harbor', ref: boss, hud: 'hp cb', calmBoss: 1, set: () => H.trim(11),
+      cue: () => H.order(H.left()).slice(0, 9).map((i, k) => [0.02 + k * beatB / 2, () => H.go(i)]), cam: (t, u) => ({ yaw: Y + 0.3 - 0.4 * u, pitch: P, zoom: 1.1 + 0.2 * u }) },
+    { id: 'core', at: B(8), to: B(12), theme: 'harbor', ref: boss, hud: 'hp', calmBoss: 1,
+      set: async () => { await lairSet(); game.g.hits = 27; game.g.lastFly = performance.now(); document.querySelector('#cb').innerHTML = ''; },
+      cue: () => [[0, () => { game.g.pos = 0; }], ...[1, 2, 3].map(b => [B(b) - TB, () => film.strike()])], fade: [0, 0.5],
+      rate: t => t < B(3) - TB + 0.02 ? 1 : mix(0.3, 0.7, ease((t - B(3) + TB) / 1.3)),
       cam: (t, u) => t > B(1) - TB ? null : ({ yaw: Y + 0.1 * u, pitch: P - 0.1, zoom: 1.12 }) },
-    { id: 'title', at: TC, to: END, theme: 'harbor', ref: 'free-cube-2-q7-0', hud: '', title: 1,
-      cue: () => [0.7, 1.6, 2.6, 3.7].map(t => [t, () => H.go(H.away())]),
-      cam: (t, u) => ({ yaw: Y - 0.3 + 0.36 * out(u * 1.1), pitch: P - 0.08, zoom: mix(0.94, 1, out(u * 1.5)) }) },
+    // 片名落在日蝕正中央
+    { id: 'title', at: TC, to: END, theme: 'harbor', ref: boss, hud: '', title: 1, fade: [0.8, 0], calmBoss: 1,
+      set: async () => { await lairSet(); film.mute = true; for (let k = 0; k < 3; k++) { game.g.pos = 4; film.strike(); await film.warm(0.1); } await film.warm(4); film.mute = false; }, cam: () => null },
   ];
   /** 特殊玩法要示範的那支：連動挑有鎖鏈的、彎道挑會轉彎的、鑰匙挑帶鑰匙的 */
   H.special = id => {
@@ -99,12 +107,6 @@
       const s = 10 - Math.abs(b.k - 1) * 2 + Math.min(6, len(i)); if (s > bs) { bs = s; best = [i, b.by]; } }
     return best;
   };
-  /** 往畫面右邊或上面飛走的箭，不會穿過左邊的字 */
-  H.away = () => {
-    const L = game.g.level, q = c => game.stage.project(c); let best = -1, bs = -1e9;
-    for (const i of H.left()) { if (!game.isFree(i)) continue; const r = [...L.arrows[i].cells, ...L.rays[i]], a = q(r[r.length - 2]), z = q(r[r.length - 1]), dx = z.x - a.x, dy = z.y - a.y; if (dx < 2) continue; const s = dx - Math.max(0, dy) + (H.sees(i) ? 30 : 0); if (s > bs) { bs = s; best = i; } }
-    return best;
-  };
-  const api = { SONGS, SHOTS, MUSIC, H, END, TB, TC, A, B, beatA, beatB, ease, mix, out, Y, P };
+  const api = { SONGS, SHOTS, MUSIC, H, END, TB, TC, B, beatAt, beatB, ease, mix, out, Y, P };
   if (typeof module !== 'undefined') module.exports = api; else root.FILM = api;
 })(typeof window === 'undefined' ? globalThis : window);

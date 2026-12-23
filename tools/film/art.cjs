@@ -1,38 +1,25 @@
 // 主視覺、社群分享圖、影片封面。方塊與箭由 hero.py 光線追蹤；沒裝 bpy 時沿用上次算好的圖層（docs/art/）。
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { spawn } = require('node:child_process'), { model } = require('./model.cjs'), { open } = require('./shoot.cjs');
 const ROOT = path.join(__dirname, '../..'), ART = path.join(ROOT, 'docs/art');
-const FLY = [['0,1,0', 3.4], ['0,0,1', 4.8], ['-1,0,0', 5.2], ['1,0,0', 5], ['0,-1,0', 3.2], ['0,1,0', 1.6], ['0,0,1', 1.4]]; // [方向, 飛了幾格]
+// [飛行方向, 飛了幾格]
+const FLY = [['0,1,0', 4.5], ['0,0,1', 8.5], ['-1,0,0', 5.4], ['1,0,0', 17], ['0,-1,0', 4.2], ['0,1,0', 1.6], ['0,0,1', 2.2], ['1,0,0', 4.5], ['-1,0,0', 2.6]];
 const PY = process.env.HERO_PYTHON || 'python3', SPP = process.env.SPP || '160';
-const JOBS = [
-  { name: 'banner-dark', style: 'harbor', w: 2400, h: 1000, out: 'docs/banner-dark.jpg', q: 86 },
-  { name: 'banner-light', style: 'morning', w: 2400, h: 1000, out: 'docs/banner-light.jpg', q: 86 },
-  { name: 'og', style: 'harbor', w: 1200, h: 630, out: 'public/og.png' },
-];
+const JOBS = [{ name: 'banner', w: 2400, h: 1004, out: 'docs/banner.jpg' }, { name: 'og', w: 1200, h: 630, out: 'public/og.png' }];
 const run = (cmd, a) => new Promise(ok => { const c = spawn(cmd, a, { stdio: ['ignore', 'ignore', 'pipe'] }); let e = ''; c.stderr.on('data', d => (e += d)); c.on('error', () => ok('沒有 ' + cmd)); c.on('close', k => ok(k ? e.slice(-400) || String(k) : '')); });
-/** 遊戲裡的場景，不含方塊與介面 */
-async function plate(b, url, theme, w, h) {
-  const s = w > 1500 ? 2 : 1, p = await open(b, url, theme, { w: w / s, h: h / s, s });
-  await p.evaluate(async () => { const g = document.createElement('style'); g.textContent = 'body>*:not(#b):not(#bg){visibility:hidden!important}#b{visibility:visible!important}'; document.head.append(g); film.crisp(2); await film.warm(1.2); await __film.step(40); await __film.step(40); });
-  const d = await p.screenshot({ type: 'png' }); await p.context().close(); return d.toString('base64');
-}
-async function compose(b, url, j, layer, bg, file) {
-  const c = await b.newContext({ viewport: { width: j.w, height: j.h } }), p = await c.newPage(), u = j.h / 1000, og = j.name === 'og', dark = j.style === 'harbor', k = og ? 1.5 : 1;
+/** 疊上光暈、暗角與片名 */
+async function compose(b, url, j, layer, file) {
+  const c = await b.newContext({ viewport: { width: j.w, height: j.h } }), p = await c.newPage(), og = j.name === 'og', u = j.h / 1000, big = (og ? 150 : 168) * u;
   await p.goto(url + 'tools/film/blank.html');
   await p.setContent(`<link rel="stylesheet" href="${url}node_modules/@fontsource/huninn/index.css"><style>
-    *{margin:0;box-sizing:border-box}body{width:${j.w}px;height:${j.h}px;overflow:hidden;position:relative;background:${dark ? '#0b252e' : '#e6f1f2'};font-family:Huninn}
-    body>*{position:absolute;inset:0}.bg{background:url(data:image/png;base64,${bg}) center/cover;filter:${dark ? 'brightness(1.12) saturate(1.1)' : 'saturate(1.1)'} blur(${2 * u}px);transform:scale(1.02)}
-    .glow{background:radial-gradient(${900 * u}px ${640 * u}px at 72% 46%,${dark ? 'rgba(120,225,235,.42),rgba(60,160,175,.14) 45%' : 'rgba(255,255,255,.95),rgba(255,255,255,.4) 45%'},transparent 72%)}
-    .sh{background:radial-gradient(${520 * u}px ${70 * u}px at 72% 97%,${dark ? 'rgba(2,14,19,.6)' : 'rgba(60,95,105,.34)'},transparent 70%)}
-    .cube{background:url(${layer}) center/100% 100%;filter:drop-shadow(0 ${26 * u}px ${44 * u}px ${dark ? 'rgba(2,16,22,.45)' : 'rgba(70,110,120,.22)'})}
-    .vig{background:${dark ? 'linear-gradient(90deg,rgba(5,24,31,.55),transparent 52%),radial-gradient(120% 130% at 60% 45%,transparent 55%,rgba(3,16,21,.6))' : 'linear-gradient(90deg,rgba(255,255,255,.35),transparent 45%)'}}
-    .t{color:${dark ? '#f4fbf9' : '#17313f'};left:${og ? 6.4 : 6.2}%;top:0;display:flex;flex-direction:column;justify-content:center;padding-bottom:${20 * u}px}
-    h1{font-weight:400;font-size:${(og ? 172 : 214) * u}px;line-height:1.08;letter-spacing:.015em;white-space:nowrap;${dark ? `text-shadow:0 ${6 * u}px ${40 * u}px rgba(2,20,27,.55)` : ''}}
-    p{font-size:${(og ? 50 : 50) * u}px;margin-top:${34 * u}px;letter-spacing:.04em;color:${dark ? '#bfe0e3' : '#4c6a74'}}
-  </style><div class="bg"></div><div class="glow"></div><div class="sh"></div><div class="cube"></div><div class="vig"></div><div class="t" style="right:auto"><h1>${og ? '箭頭<br>方塊' : '箭頭方塊'}</h1><p>把六個面上的箭，全部放走。</p></div>`);
-  await p.evaluate(async () => { await document.fonts.load('40px Huninn', '箭頭方塊把六個面上的，全部放走。'); await document.fonts.ready; }); await p.waitForTimeout(300);
+    *{margin:0}body{width:${j.w}px;height:${j.h}px;overflow:hidden;position:relative;background:#0a0406}body>*{position:absolute;inset:0}
+    .im,.bl{background:url(${layer}) center/100% 100%}.bl{filter:brightness(.72) contrast(1.9) blur(${34 * u}px);mix-blend-mode:screen;opacity:.34}
+    .vig{background:radial-gradient(ellipse 80% 95% at 64% 48%,transparent 45%,rgba(4,1,2,.72)),linear-gradient(90deg,rgba(8,2,3,.5),transparent 48%)}
+    h1{inset:auto;left:${og ? 6 : 5.6}%;top:50%;transform:translateY(-50%);font:400 ${big}px/1.42 Huninn;letter-spacing:.2em;color:#fff4ea;white-space:nowrap;text-shadow:0 0 ${70 * u}px rgba(255,120,50,.45)}
+  </style><div class="im"></div><div class="bl"></div><div class="vig"></div><h1>${og ? '箭頭<br>方塊' : '箭頭方塊'}</h1>`);
+  await p.evaluate(async () => { await document.fonts.load('40px Huninn', '箭頭方塊'); await document.fonts.ready; }); await p.waitForTimeout(500);
   if (file.endsWith('.png')) { // 分享圖：降到 256 色加抖色，檔案才小
     const raw = file + '.full.png'; await p.screenshot({ path: raw }); const e = await run(process.env.FFMPEG || 'ffmpeg', ['-v', 'error', '-y', '-i', raw, '-vf', 'split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4', '-compression_level', '9', file]); fs.unlinkSync(raw); if (e) throw new Error(e);
-  } else await p.screenshot({ path: file, type: 'jpeg', quality: j.q });
+  } else await p.screenshot({ path: file, type: 'jpeg', quality: 88 });
   await c.close();
 }
 async function art(b, url, { on, out, say }) {
@@ -41,12 +28,12 @@ async function art(b, url, { on, out, say }) {
     for (const j of JOBS) {
       if (only && !only.split(',').includes(j.name)) continue;
       const json = path.join(tmp, j.name + '.json'), png = path.join(tmp, j.name + '.png'), keep = path.join(ART, j.name + '.webp'), k = +(process.env.SCALE || 1);
-      await model(b, url, { ref: 'free-cube-2-q7-0', theme: j.style, fly: FLY }, json);
-      const err = await run(PY, [path.join(__dirname, 'hero.py'), json, j.style, png, String(j.w * k), String(j.h * k), SPP]);
+      await model(b, url, { ref: 'free-cube-2-q7-0', theme: 'harbor', fly: FLY }, json);
+      const err = await run(PY, [path.join(__dirname, 'hero.py'), json, png, String(Math.round(j.w * k)), String(Math.round(j.h * k)), SPP]);
       if (err && !fs.existsSync(png)) say(`${j.name} 沒重算光線追蹤（${err.trim().split('\n').pop()}），沿用上次的圖層`);
-      else await run(process.env.FFMPEG || 'ffmpeg', ['-v', 'error', '-y', '-i', png, '-c:v', 'libwebp', '-quality', '90', '-pix_fmt', 'yuva420p', keep]);
+      else await run(process.env.FFMPEG || 'ffmpeg', ['-v', 'error', '-y', '-i', png, '-c:v', 'libwebp', '-quality', '90', keep]);
       const file = out ? path.join(out, path.basename(j.out)) : path.join(ROOT, j.out);
-      await compose(b, url, j, 'data:image/webp;base64,' + fs.readFileSync(keep).toString('base64'), await plate(b, url, j.style, j.w, j.h), file); say(`${j.out}　${(fs.statSync(file).size / 1024).toFixed(0)} KB`);
+      await compose(b, url, j, 'data:image/webp;base64,' + fs.readFileSync(keep).toString('base64'), file); say(`${j.out}　${(fs.statSync(file).size / 1024).toFixed(0)} KB`);
     }
   }
 }

@@ -14,9 +14,8 @@ const mb = f => (fs.statSync(f).size / 1048576).toFixed(2) + ' MB';
 async function main() {
   fs.mkdirSync(TMP, { recursive: true });
   const { serve } = await import('./film/server.mjs'), site = await serve(), url = site.url, kids = await Promise.all(Array.from({ length: JOBS }, () => chromium.launch({ args: ARGS })));
-  const main = FILM.SHOTS.filter(s => !s.loop), every = DRAFT ? 4 : 1; let spec, queue = [];
+  const main = FILM.SHOTS.filter(s => !s.loop), every = DRAFT ? 4 : 1; let queue = [];
   try {
-    if (on('wide') || on('tall')) { say('配樂頻譜'); spec = await render(kids[0], url, FILM, { spec: true }); }
     const logs = { wide: [], tall: [] };
     for (const fmt of ['wide', 'tall']) if (on(fmt)) for (const s of main) queue.push({ s, fmt, out: path.join(TMP, `${fmt}-${s.id}.mp4`) });
     if (on('loops')) for (const s of FILM.LOOPS) queue.push({ s, fmt: 'loop', out: path.join(TMP, `loop-${s.file}.mp4`) });
@@ -24,7 +23,7 @@ async function main() {
     const total = queue.length; let n = 0;
     await Promise.all(kids.map(async b => { for (let q; (q = queue.shift());) { const only = process.env.SHOTS?.split(','), keep = only && !only.includes(q.s.id) && fs.existsSync(q.out), side = q.out + '.json';
       let log; if (keep && fs.existsSync(side)) log = JSON.parse(fs.readFileSync(side, 'utf8'));
-      else { log = (await shoot(b, url, q.s, q.fmt, q.out, { spec, every, only: keep ? [Math.round((q.s.to - q.s.at) * 60) - 2] : undefined })).log; fs.writeFileSync(side, JSON.stringify(log)); }
+      else { log = (await shoot(b, url, q.s, q.fmt, q.out, { every, only: keep ? [Math.round((q.s.to - q.s.at) * 60) - 2] : undefined })).log; fs.writeFileSync(side, JSON.stringify(log)); }
       logs[q.fmt]?.push(...log); say(`${++n}/${total} ${q.fmt} ${q.s.id}`); } }));
     for (const fmt of ['wide', 'tall']) if (on(fmt)) await film(kids[0], url, fmt, main, logs[fmt]);
     if (on('loops')) for (const l of FILM.LOOPS) loop(l);

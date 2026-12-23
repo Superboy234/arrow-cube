@@ -19,8 +19,8 @@ function pipe(args) {
   return { put: b => new Promise(r => (f.stdin.write(b) ? r() : f.stdin.once('drain', r))), end: () => (f.stdin.end(), done) };
 }
 /** 錄一個鏡頭；only 給格號陣列就只截那幾格（預覽用） */
-async function shoot(b, url, shot, fmt, out, { spec, only, every = 1 } = {}) {
-  const p = await open(b, url, shot.theme, fmt), { n } = await p.evaluate(([id, f, s]) => film.open(id, f, s), [shot.id, fmt, spec]);
+async function shoot(b, url, shot, fmt, out, { only, every = 1 } = {}) {
+  const f = FMT[fmt], z = fmt === 'wide' ? shot.lens ?? 1 : 1, /* 直式本來就窄，特寫不必再縮視窗 */ p = await open(b, url, shot.theme, { w: Math.round(f.w / z / 2) * 2, h: Math.round(f.h / z / 2) * 2, s: f.s * z }), { n } = await p.evaluate(id => film.open(id), shot.id);
   const enc = only ? null : pipe(['-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(60 / every), '-i', '-', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-pix_fmt', 'yuv420p', out]), stills = [];
   for (let i = 0; i < n; i++) {
     await p.evaluate(([k, b]) => { __film.blind = b; return film.step(k); }, [i, only ? !only.some(o => o >= i && o - i < 3) : i % every !== 0]);

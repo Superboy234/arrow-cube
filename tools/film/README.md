@@ -12,20 +12,20 @@ DRAFT=1 node tools/film.cjs wide   # 低格率試片，放在 node_modules/.cach
 
 **需要**：Playwright 與 Chromium、ffmpeg（沒裝就 `pip install imageio-ffmpeg`，再用 `FFMPEG=` 指到它的執行檔）。
 
-**主視覺的光線追蹤**要用 Blender 的 Python 套件：`pip install bpy`（Python 版本要對得上），再用 `HERO_PYTHON=` 指到那個 Python。沒裝也能跑，會沿用 `docs/art/` 裡上次算好的方塊，只換背景與標題。
+**主視覺的光線追蹤**要用 Blender 的 Python 套件：`pip install bpy`（Python 版本要對得上），再用 `HERO_PYTHON=` 指到那個 Python。沒裝也能跑，會沿用 `docs/art/` 裡上次算好的圖，只重疊光暈與片名。
 
 | 環境變數 | 用途 |
 |---|---|
 | `JOBS` | 同時開幾個瀏覽器，預設等於 CPU 核心數，最多 6 |
 | `SPP` | 光線追蹤的取樣數，預設 160；試構圖用 24 |
 | `SCALE` | 光線追蹤的縮放，`0.5` 只算一半大小 |
-| `ART` | 只做其中幾張：`banner-dark`、`banner-light`、`og` |
+| `ART` | 只做其中一張：`banner` 或 `og` |
 
 ## 檔案
 
 | 檔案 | 內容 |
 |---|---|
-| `shots.cjs` | 分鏡：每個鏡頭的關卡、動作、鏡頭、字卡，時間用小節與拍計算 |
+| `shots.cjs` | 分鏡：每個鏡頭的關卡、動作、運鏡，時間用小節與拍計算 |
 | `loops.cjs` | README 的五段動圖 |
 | `clock.cjs` | 接管頁面的時間、計時器、CSS 動畫與亂數，每次重拍結果都一樣 |
 | `page.cjs` | 在頁面裡演出：載入關卡、構圖、執行動作 |
@@ -35,10 +35,11 @@ DRAFT=1 node tools/film.cjs wide   # 低格率試片，放在 node_modules/.cach
 
 ## 改分鏡時留意
 
-- 換曲子改 `shots.cjs` 的 `SONGS`，剪接點會跟著新的速度重算。
+- 換曲子改 `shots.cjs` 的 `SONGS`，剪接點會跟著新的速度重算。音樂抽空的地方在 `MUSIC.volume`。
 - 重拳要落在小節第一拍：打破一面在出手後 0.42 秒才發生，所以最後一支箭提早 0.42 秒放。
-- 影片只拍遊戲裡真的有的畫面，字卡之外不另外加特效。
-- Boss 的外圈固定在畫面正中央，那幾個鏡頭方塊也要置中（`mid: 1`）。
+- 不放說明字卡，全片只有片名與網址。玩家退過對仗式的標語。
+- 影片只拍遊戲裡真的有的畫面，另外疊的只有黑邊、暗角、特寫的景深與收黑。
+- 特寫用 `lens`，它縮小視窗、提高像素倍率，所以放大後仍是原生解析度。
 
 ## GitHub 的限制（2026/12 實測）
 
