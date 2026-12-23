@@ -47,6 +47,7 @@ const T = {
  
   c7: ['雙指可以放大', 'Pinch to zoom'],
   hintStar: ['用過提示，這關最多兩顆星', 'With a hint, two stars at most'],
+  bootBad: ['存檔壞掉了，遊戲開不起來。先把下面這串複製起來留底，再清除進度重新開始', 'The save is damaged and the game can’t start. Copy the text below to keep it, then erase progress and start over'], bootWipe: ['清除進度並重開', 'Erase progress and restart'],
   noGl: ['這個瀏覽器顯示不了 3D 畫面。請更新瀏覽器，或改用 Chrome、Safari 開啟（需要 WebGL）', 'This browser can’t show 3D graphics. Update it, or try Chrome or Safari (WebGL required)'],
   rush: ['限時衝刺', 'Rush'], rushD: ['最高 {n}', 'Best {n}'], rush0: ['60 秒能清幾顆', '60 seconds'], rushTip: ['放箭和清空會加時間，撞到扣 4 秒', 'Arrows add time. Bumps cost 4 seconds'], look: ['外觀', 'Style'], medals: ['成就', 'Medals'],
   skin: ['箭的樣式', 'Arrow style'], round: ['圓潤', 'Smooth'], candy: ['糖果', 'Candy'], paper: ['摺紙', 'Paper'], neon: ['霓虹', 'Neon'], metal: ['金屬', 'Metal'], glass: ['琉璃', 'Glass'],
