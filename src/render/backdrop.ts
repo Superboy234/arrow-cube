@@ -349,7 +349,7 @@ export class Backdrop {
   /** 弧度；正 yaw／pitch 的方向同 three 的 rotation.y／x，背景往反向退 */
   setView(yaw: number, pitch: number) { this.yaw = Math.sin(yaw); this.pitch = Math.sin(pitch); }
   setProgress(p: number) { p = Math.min(1, Math.max(0, p || 0)); if (p !== this.goal) { this.goal = p; this.touch(); } }
-  pulse(kind: 'launch' | 'hit' | 'face' | 'win', strength: number, x = innerWidth / 2, y = innerHeight / 2) {
+  pulse(kind: 'launch' | 'hit' | 'face' | 'win', strength: number, x = this.w / 2, y = this.h / 2) {
     if (!this.gl || this.calm || this.paused) return;
     if (kind === 'launch') { this.rings.push({ x: (x - this.w / 2) / this.h, y: 1 - y / this.h, s: strength, t: 0 }); if (this.rings.length > 3) this.rings.shift(); }
     else if (kind === 'hit') this.hit = Math.max(this.hit, Math.min(1, strength));
@@ -425,12 +425,13 @@ export class Backdrop {
     const q = this.ready(this.cur.id); if (!q) return;
     const dt = Math.min(.1, (now - this.last) / 1000); this.last = now; this.step(dt); this.dirty = false; if (idle || this.still) this.draw(q); else this.half(q);
   };
-  private best = 99; private was = 0; private free = 0; private hold = 0; private vain = 0; private up = 0; private wait = 2e4; private eco = false; private stuck = false;
+  private best = 99; private was = 0; private free = 0; private hold = 0; private vain = 0; /** 升檔之後撐過幾輪；-1 是還沒升過，或已經退回去 */ private held = -1; private up = 0; private wait = 2e4; private eco = false; private stuck = false;
   /** 剛換關的三秒在準備盤面，掉格不算背景的 */
   fresh() { this.free = performance.now() + 3000; this.slow = this.count = this.was = 0; }
   /** 每 50 格看一次平均：跑得順就升一檔，變慢就退一檔、過一陣子再試；降了沒有變快代表不是背景的錯，還回去。降到底還是慢就停成靜止畫面，半分鐘後再試 */
   private measure(d: number, now: number) {
     if (d > 500 || now < this.free) return; this.slow += Math.min(d, 90); if (++this.count < 50) return; // 夾住單次的大卡頓，免得一格就拖垮平均
+    if (this.held >= 0 && ++this.held > 36) { this.wait = 2e4; this.held = -1; } // 升上去撐過半分鐘，下次再慢就當成新的狀況
     const avg = this.slow / this.count, was = this.was, base = this.at <= 2; this.slow = this.count = this.was = 0; this.best = Math.min(this.best, avg);
     if (was && avg > was * .85) { this.hold = this.up = now + 6e4 * 4 ** Math.min(2, this.vain++); this.go(this.at + 1); return; }
     if (base ? avg >= 25 : avg > Math.min(18.5, this.best * 1.35 + 2) && avg > this.best * 1.1 + .4) { // 底線是 60 fps；跟這台裝置最順的時候比，才不會怪到只有 30 Hz 的螢幕
@@ -439,11 +440,11 @@ export class Backdrop {
       this.up = now + (base ? 1e4 : this.wait = Math.min(6e5, this.wait * 3)); if (base) this.was = avg; this.go(this.at - 1);
     } else if (now > this.up && this.at < (this.eco ? 2 : 4) && avg < Math.min(19, this.best * 1.15 + 1)) this.go(this.at + 1);
   }
-  private go(at: number) { this.at = at; this.resize(); }
+  private go(at: number) { this.held = at > this.at ? 0 : -1; this.at = at; this.resize(); }
   /** 省電畫質：固定不超過一半 */
   setEco(on: boolean) { this.eco = on; if (on && this.at > 2) this.go(2); }
   /** 方塊那邊開始掉格時，先從背景讓起；有退到才回 true */
-  ease() { if (this.at <= 2) return false; this.up = performance.now() + 6e4; this.go(2); return true; }
+  ease() { if (this.at <= 2) return false; this.up = performance.now() + (this.wait = Math.min(9.6e5, Math.max(6e4, this.wait * 3))); this.go(2); return true; }
   private step(dt: number) {
     if (this.still) { this.fade = 1; this.old = null; this.prog = this.goal; if (this.calm) this.vx = this.vy = 0; return; }
     this.time += dt; const e = (r: number) => 1 - Math.exp(-dt * r);

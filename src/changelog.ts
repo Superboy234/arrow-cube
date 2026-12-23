@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.25.2', date: '2026-12-24',
+    zh: ['卡頓過後畫質會更快恢復，背景不再來回換畫質', 'Boss 戰與限時衝刺開著選單時比較省電，扣血和第一次出現的特效更順', '修正小螢幕英文版的音遊難度按鈕凸出畫面、配樂選單曲名被蓋住'],
+    en: ['Image quality recovers sooner after a slowdown, and the background no longer keeps switching quality', 'Boss fights and Rush use less battery while a menu is open. Boss damage and first-time effects run smoother', 'Fixed rhythm game difficulty buttons running off small screens in English, and a song title hidden in the Music menu'] },
   { v: '1.25.1', date: '2026-12-24',
     zh: ['修正每一格畫面都算兩次的問題，手機和電腦都會明顯變順、比較省電', 'FPS 顯示之前會多算一倍，現在是正確的數字'],
     en: ['Fixed every frame being processed twice. The game is noticeably smoother and uses less battery on phones and computers', 'The FPS display used to show double the real number. It is now correct'] },

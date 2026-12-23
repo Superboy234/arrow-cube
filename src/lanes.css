@@ -43,3 +43,4 @@ body.lanes :is(#field, #ui, #badges, #fx, #calls, #mark, #ring) { visibility: hi
   #lanes [data-s=end] .nums.huge { font-size: 40px; margin: 0; } #lanes [data-s=end] .nums { margin: 4px 0 8px; } #lanes .res .note { margin-bottom: 4px; }
 }
 @media (orientation: landscape) { .lnhint { left: calc(var(--sl) + 14px); bottom: calc(var(--sb) + 14px); translate: none; max-width: 20vw; text-align: start; } }
+@media (max-width: 350px) { #lanes .lnlv .chip { min-width: 0; padding-inline: 2px; font-size: 13px; letter-spacing: -.02em; } #lanes .trs .ck { font-size: 14px; } }

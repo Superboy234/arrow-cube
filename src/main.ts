@@ -173,7 +173,7 @@ function stamp(n: number, boss: boolean) {
   const m = boss ? null : stage.faceMatrix(n);
   // 字寬約佔這一面的七成
   if (m) { (e.firstElementChild as HTMLElement).style.fontSize = Math.min(110, (g.level.topo.shape as { a: number }).a * 70 / (S.lang === 'zh' ? 4.4 : 7.6)) + 'px'; e.style.transform = m; stamps.push({ el: e, n }); }
-  else { fx.querySelectorAll('.stamp.out').forEach(x => x.remove()); e.classList.add('out'); e.style.top = Math.max(innerHeight < 480 ? 96 : 150, stage.topY() - 20) + 'px'; }
+  else { fx.querySelectorAll('.stamp.out').forEach(x => x.remove()); e.classList.add('out'); e.style.top = Math.max(H < 480 ? 96 : 150, stage.topY() - 20) + 'px'; }
   fx.append(e); setTimeout(() => { e.remove(); stamps = stamps.filter(s => s.el !== e); }, 1300);
 }
 let sheetOpen = false, coach: string | null = null, coachCell = -1, coachTimer = 0, busySwap = 0;
@@ -433,12 +433,14 @@ function paintLeft() {
   const s = (rush ? `${t('score')} ${rush.score}` : g.core || (g.level.layer && g.gone.size === g.level.arrows.length) ? t('core') : t('left', { n: g.level.arrows.length - g.gone.size })) + (S.clock && !rush ? `${dot()}${clock(g.ms)}` : '');
   if (s !== leftShown || !el.textContent) el.textContent = leftShown = s;
 }
+/** 目前畫的是哪幾顆心；每放一支箭都會來，沒變就不重建 */
+let heartsNow = '';
 function paintHud(pop = false) {
   const n = g.level.arrows.length, left = n - g.gone.size;
   paintLeft();
   const h = $('#hearts');
   if (!rush) h.setAttribute('aria-label', S.zen ? '∞' : t('hearts', { n: g.hearts }));
-  if (rush) { h.innerHTML = '<span id="clock"></span>'; paintClock(); } else h.innerHTML = S.zen ? `<span style="color:var(--soft);font-size:24px;padding-right:8px">∞</span>` : [0, 1, 2].map(i => `<svg viewBox="0 0 24 24" class="${i < g.hearts ? '' : 'off'} ${pop && i === g.hearts ? 'pop' : ''}"><path d="${I.heart}"/></svg>`).join('');
+  if (rush) { h.innerHTML = '<span id="clock"></span>'; paintClock(); } else { const html = S.zen ? `<span style="color:var(--soft);font-size:24px;padding-right:8px">∞</span>` : [0, 1, 2].map(i => `<svg viewBox="0 0 24 24" class="${i < g.hearts ? '' : 'off'} ${pop && i === g.hearts ? 'pop' : ''}"><path d="${I.heart}"/></svg>`).join(''); if (pop || !h.firstChild || html !== heartsNow) h.innerHTML = heartsNow = html; }
   const hp = $('#hp', ui);
   if (hp) {
     // 每層一段血條，由外層開始扣
@@ -451,12 +453,15 @@ function paintHud(pop = false) {
 }
 /** 血條一段：變短就震一下，歸零那一刻整段炸開 */
 const hpWas = new WeakMap<Element, number>();
+/** 血條一抖。用 animate 重播，不必像換 class 那樣逼瀏覽器當場排版：連放時每支箭都會扣一次。從首頁進場的那一局不抖（以前被進場動畫的樣式蓋住），維持原樣 */
+const SHAKE = ['none', '-5px 2px', '5px -2px', '-3px 1px', 'none'].map((translate, i) => ({ translate, offset: [0, 0.2, 0.45, 0.7, 1][i] })); let shaken: Animation | null = null;
 function segment(e: HTMLElement, v: number, l: number, at: number, core: boolean) {
   const was = hpWas.get(e); hpWas.set(e, v); e.classList.toggle('broke', !v); e.classList.toggle('now', core ? g.core > 0 : l === at); e.classList.toggle('low', !!v && v < 0.3 && !core);
-  if (was === undefined || was === v) return; if (!v && !core) { sound.shatter(1); stage.quakeBy(0.7); haptics.smash(); } if (S.calm) return; const hp = e.parentElement!, kick = (c: string) => { hp.classList.remove('hit', 'crash'); void hp.offsetWidth; hp.classList.add(c); };
+  if (was === undefined || was === v) return; if (!v && !core) { sound.shatter(1); stage.quakeBy(0.7); haptics.smash(); } if (S.calm) return;
+  const hp = e.parentElement!, kick = (ms: number, n: number) => { shaken?.cancel(); shaken = hp.closest('.in') ? null : hp.animate(SHAKE, { duration: ms, iterations: n }); };
   if (v > was) { e.classList.remove('grow'); void e.offsetWidth; e.classList.add('grow'); return; }
-  if (v) { kick('hit'); return; }
-  kick('crash'); burst(e.getBoundingClientRect(), core ? theme.accent : theme.bad, fx, core ? 34 : 24);
+  if (v) { kick(260, 1); return; }
+  kick(130, 4); burst(e.getBoundingClientRect(), core ? theme.accent : theme.bad, fx, core ? 34 : 24);
 }
 function paintClock() { const c = $('#clock', ui); if (c && rush) { const n = Math.ceil(rush.left / 1000), l = t('secs', { n: n > 30 ? 60 : n > 10 ? 30 : n > 5 ? 10 : 5 }), h = $('#hearts'); if (h.getAttribute('aria-label') !== l) h.setAttribute('aria-label', l); c.textContent = (Math.max(0, rush.left) / 1000).toFixed(rush.left < 10000 ? 1 : 0); c.classList.toggle('hurry', rush.left < 10000); } }
 function paintEnergy(pop = false) {
@@ -988,7 +993,7 @@ async function win(extra = 0, flown?: Map<number, number>) {
 }
 /** 續玩：配樂浮上來，三顆心由左到右補滿；箭當下就能點，不用等 */
 function refill() {
-  sound.sink(false); const me = g, h = [...ui.querySelectorAll('#hearts svg')];
+  sound.sink(false); const me = g, h = [...ui.querySelectorAll('#hearts svg')]; heartsNow = '';
   if (S.calm) { sound.star(2); return; }
   h.forEach((e, i) => { e.classList.add('off'); setTimeout(() => { if (!here(me)) return; e.classList.remove('off'); e.classList.add('pop'); sound.star(i); haptics.star(); }, 40 + i * 120); });
 }
@@ -1419,7 +1424,7 @@ function unveil() {
   setTimeout(() => void Promise.race([sound.preload(), wait(9000)]).then(install), 500);
   if (S.music || S.sfx) setTimeout(() => sound.prepare(), 1500);
 }
-/** 有東西在動就每格跑；靜止時一秒三十次，跟背景同一拍 */
+/** 有東西在動就每格跑；靜止時、或 Boss 與衝刺因為開著面板而暫停時，一秒三十次，跟背景同一拍 */
 function wakeUp() { clearTimeout(nap); if (!raf && !lanes.on) raf = requestAnimationFrame(loop); }
 /** 每半秒算一次；打開時迴圈不降速，看到的就是這台裝置真正的幀率 */
 let fpsN = 0, fpsAt = 0;
@@ -1431,7 +1436,7 @@ for (const n of ['pointerdown', 'keydown', 'wheel']) addEventListener(n, wakeUp,
 function loop(now: number) {
   raf = 0; idle = false;
   paintFps(now);
-  try { idle = !(run(now) || S.fps || splash || g?.level.layer || rush); back.tick(now, idle); }
+  try { idle = !(run(now) || S.fps || splash || !sheetOpen && (g?.level.layer || rush)); back.tick(now, idle); }
   finally { if (idle) nap = window.setTimeout(wakeUp, 20); else wakeUp(); } // 丟例外也要排下一格
 }
 /** 做完這一格，回傳 3D 有沒有在動 */

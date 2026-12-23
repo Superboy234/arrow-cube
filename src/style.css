@@ -296,7 +296,7 @@ body.calm .stamp span { animation: stcalm 1.25s both; letter-spacing: .1em; } bo
 .hp b i { border-radius: 0; background: linear-gradient(#ff7a74, var(--bad) 42%, color-mix(in srgb, var(--bad) 62%, #000)); }
 .hp b::after { content: ''; position: absolute; inset: 0; z-index: 2; background: repeating-linear-gradient(90deg, transparent 0 calc(100% / 6 - 2px), rgb(0 0 0 / .4) calc(100% / 6 - 2px) calc(100% / 6)), linear-gradient(rgb(255 255 255 / .34), transparent 44%); }
 .hp b.broke { border-color: color-mix(in srgb, var(--ink) 26%, transparent); opacity: .55; } .hp b.now { box-shadow: 0 0 0 1px var(--bg1), 0 0 12px var(--bad); } .hp b.low:not(.broke) i { animation: hplow .5s ease-in-out infinite alternate; } @keyframes hplow { to { filter: brightness(1.7); } }
-.hp.hit { animation: hphit .26s linear; } .hp.crash { animation: hphit .13s linear 4; } @keyframes hphit { 20% { translate: -5px 2px; } 45% { translate: 5px -2px; } 70% { translate: -3px 1px; } } body.calm .hp { animation: none !important; } body.calm .hp b i { animation: none !important; }
+body.calm .hp { animation: none !important; } body.calm .hp b i { animation: none !important; }
 .hp .grow { animation: hpgrow .6s; } @keyframes hpgrow { 30% { filter: brightness(2) hue-rotate(110deg); } }
 .hud:has(.hp) .cb { top: calc(var(--st) + 88px); } .hud:has(.hp) .np { top: calc(var(--st) + 92px); } @media (max-height: 480px) and (orientation: landscape) { .hud:has(.hp) .np { top: auto; } }
 .hpm { display: flex; gap: 5px; height: 14px; margin: 12px 0 8px; } .hpm b { flex: 1; transform: skewX(-16deg); overflow: hidden; border-radius: 3px; background: rgb(0 0 0 / .45); } .hpm b.now { outline: 2px solid var(--ink); outline-offset: 1px; } .hpm i { display: block; height: 100%; background: var(--bad); } .hpm .core { flex: 0 0 20%; } .hpm .core i { background: var(--accent); }
@@ -451,6 +451,7 @@ body.duel .tools, body.duel .np { opacity: 0; pointer-events: none; } body.duel 
 /* 三個版本並排：曲名留得住，正在播的才顯示圖示 */
 [data-k=music] .tr .chip { padding: 0 9px; font-size: 14px; min-height: 42px; } [data-k=music] .tr .ck { gap: 8px; font-size: 16px; } .np.now small { font-size: 13px; color: var(--soft); }
 @media (max-width: 430px) { [data-k=music] .tr { gap: 4px; } [data-k=music] .tr .chip[aria-pressed=false] .ic { display: none; } }
+@media (max-width: 350px) { [data-k=music] .tr .chip { padding: 0 7px; font-size: 13px; } [data-k=music] .tr .chip .ic { width: 12px; height: 12px; } [data-k=music] .tr .ck { gap: 6px; font-size: 14px; } [data-k=music] .tr .ck i { width: 22px; height: 22px; } }
 /* 更新紀錄最下面的授權 */
 .cred { margin-top: 18px; border-top: 1px solid color-mix(in srgb, var(--dot) 45%, transparent); font-size: 14px; color: var(--soft); } .cred summary { min-height: 48px; display: flex; align-items: center; color: var(--ink); font-size: 16px; cursor: pointer; pointer-events: auto; list-style: none; } .cred summary::after { content: '＋'; margin-left: auto; } .cred[open] summary::after { content: '－'; }
 .cred p { margin-bottom: 10px; line-height: 1.5; } .cred b { display: block; font-weight: 400; color: var(--ink); } .cred a { color: var(--accent); pointer-events: auto; }
