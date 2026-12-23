@@ -235,6 +235,9 @@ body.calm .guest { left: 60%; animation: none; } body.calm .guest svg, body.calm
 .hud:has(.run) .cb { top: calc(var(--st) + 108px); }
 @media (max-height: 480px) and (orientation: landscape) { .cb { top: calc(var(--st) + 66px); left: calc(var(--sl) + 18px); right: auto; } .hud:has(.run) .cb { top: calc(var(--st) + 112px); } .hud.hot .np { transform: none !important; } }
 body.calm .cb b { animation: none; }
+/* 倒數與淡出是資訊，減少動態時照留 */
+body.calm .cb span:not(.cut) { animation-duration: 3.2s !important; }
+body.calm .cb i { animation-duration: 3s !important; }
 .stamp { position: absolute; left: 0; top: 0; transform-origin: 0 0; white-space: nowrap; color: var(--ink); }
 .stamp span { position: absolute; font-size: 62px; line-height: 1; translate: -50% -50%; animation: stamp 1.25s var(--out) both; }
 .stamp span::after { content: ''; position: absolute; left: 0; right: .1em; bottom: -.32em; height: .07em; border-radius: 1em; background: var(--accent); animation: stline 1.25s var(--out) both; }
@@ -273,3 +276,12 @@ body.calm .stamp span { animation: stcalm 1.25s both; letter-spacing: .1em; } bo
 .code { width: 100%; height: 132px; margin: 4px 0 12px; padding: 12px; border: 0; border-radius: 16px; resize: none; font: 13px/1.5 ui-monospace, monospace; color: var(--ink); background: color-mix(in srgb, var(--dot) 26%, transparent); -webkit-user-select: text; user-select: text; touch-action: pan-y; pointer-events: auto; word-break: break-all; }
 .no-np .hud .np, .no-cb .cb { display: none; } .no-cb .hud.hot .np { transform: none !important; }
 .cta.soon { position: relative; overflow: hidden; } .cta.soon::after { content: ''; position: absolute; left: 0; bottom: 0; height: 5px; width: 100%; background: currentColor; opacity: .55; transform-origin: 0 50%; animation: soon 2.6s linear both; } @keyframes soon { from { transform: scaleX(0); } }
+/* 系統的高對比模式會抹掉底色，靠邊框與系統色分辨 */
+@media (forced-colors: active) {
+  .chip, .kind, .kb, .lv button, .tog, .ck i, .bar, .mb, .round, .sheet { border: 1px solid ButtonText; }
+  .chip[aria-pressed=true], .kind[aria-pressed=true], .lv .now, [aria-checked=true] .tog, .ck[aria-checked=true] i, .skills .on .round { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .tog { padding: 3px; } .tog i { forced-color-adjust: none; background: ButtonText; } [aria-checked=true] .tog i { background: HighlightText; }
+  .bar i, .mb i, .en .yes, .np i { forced-color-adjust: none; background: Highlight; }
+  input[type=range] { forced-color-adjust: none; --accent: Highlight; --dot: GrayText; --ink: ButtonText; }
+  .top .mid, .hearts, .np span, .tools button, .home header p, .logo { background: Canvas; }
+}

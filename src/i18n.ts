@@ -47,6 +47,10 @@ const T = {
  
   c7: ['雙指可以放大', 'Pinch to zoom'],
   hintStar: ['用過提示，這關最多兩顆星', 'With a hint, two stars at most'],
+  noSave: ['這個瀏覽器不讓遊戲存檔，關掉後進度會消失', 'This browser won’t let the game save. Progress is lost when you close it'],
+  glLost: ['畫面中斷了', 'The picture was lost'], glLostD: ['進度已經存好，重新載入就能接著玩', 'Your progress is saved. Reload to carry on'], reload: ['重新載入', 'Reload'], secs: ['剩不到 {n} 秒', 'Under {n} seconds left'],
+  selAt: ['第 {n} 支，共 {m} 支，往{d}，{s}', 'Arrow {n} of {m}, pointing {d}, {s}'], selFree: ['前面暢通', 'path is clear'], selStop: ['被擋住', 'blocked'], selLock: ['上鎖', 'locked'],
+  dir0: ['右', 'right'], dir1: ['右下', 'down-right'], dir2: ['下', 'down'], dir3: ['左下', 'down-left'], dir4: ['左', 'left'], dir5: ['左上', 'up-left'], dir6: ['上', 'up'], dir7: ['右上', 'up-right'],
   bootBad: ['存檔壞掉了，遊戲開不起來。先把下面這串複製起來留底，再清除進度重新開始', 'The save is damaged and the game can’t start. Copy the text below to keep it, then erase progress and start over'], bootWipe: ['清除進度並重開', 'Erase progress and restart'],
   noGl: ['這個瀏覽器顯示不了 3D 畫面。請更新瀏覽器，或改用 Chrome、Safari 開啟（需要 WebGL）', 'This browser can’t show 3D graphics. Update it, or try Chrome or Safari (WebGL required)'],
   rush: ['限時衝刺', 'Rush'], rushD: ['最高 {n}', 'Best {n}'], rush0: ['60 秒能清幾顆', '60 seconds'], rushTip: ['放箭和清空會加時間，撞到扣 4 秒', 'Arrows add time. Bumps cost 4 seconds'], look: ['外觀', 'Style'], medals: ['成就', 'Medals'],

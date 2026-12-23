@@ -7,7 +7,7 @@ export interface Prefs {
   /** 背面的箭有多明顯 */ glass: 'dim' | 'mid' | 'clear'; quality: 'auto' | 'save' | 'max'; awake: boolean;
   autoNext: boolean; autoTurn: boolean; askRestart: boolean; pace: 'slow' | 'mid' | 'fast';
 }
-export interface Settings extends Prefs { music: number; sfx: number; haptic: boolean; theme: string; lang: 'zh' | 'en'; calm: boolean; zen: boolean; bg: 'geo' | 'scene' | 'dots' | 'halo' | 'off'; skin: string; /** 舊版的固定單曲；新版只用 auto，歌單在 songs */ song: string; pack: 'orig' | 'remix' | 'mix'; /** 進輪播的歌 */ songs: string[]; /** 歌單對應的曲目版本，換過曲目才知道要不要補新歌 */ set?: number; keys: Record<string, string> }
+export interface Settings extends Prefs { /** 上次看到的系統「減少動態」 */ sys: boolean; music: number; sfx: number; haptic: boolean; theme: string; lang: 'zh' | 'en'; calm: boolean; zen: boolean; bg: 'geo' | 'scene' | 'dots' | 'halo' | 'off'; skin: string; /** 舊版的固定單曲；新版只用 auto，歌單在 songs */ song: string; pack: 'orig' | 'remix' | 'mix'; /** 進輪播的歌 */ songs: string[]; /** 歌單對應的曲目版本，換過曲目才知道要不要補新歌 */ set?: number; keys: Record<string, string> }
 export interface Save { key: string; gone: number[]; failed: number[]; hearts: number; ms: number; hints: number; revived: boolean; gen?: number; energy?: number; tone?: number; combo?: number; gold?: number }
 export interface Stats { /** 生涯：通關數、遊玩毫秒、最快打贏 Boss 的毫秒（0 為還沒有） */ clears: number; ms: number; bossMs: number; /** 最長連擊、打贏的 Boss、其中三層的 */ hits: number; boss: number; boss3: number; flawless: number; chain: number; faces: number; volley: number; reverses: number; keys: number; pairs: number; bends: number; rush: number; cubes: number; gold: number; /** 見過的稀客，每位一個位元 */ guests: number; logo: number; dizzy: number }
 export type SaveMode = 'journey' | 'daily' | 'free';
@@ -24,7 +24,7 @@ const fresh = (): Data => ({
   v: 1, next: 1, stars: {}, daily: {}, saves: {}, seen: {}, total: 0, medals: {},
   stats: { flawless: 0, chain: 0, faces: 0, volley: 0, reverses: 0, keys: 0, pairs: 0, bends: 0, rush: 0, cubes: 0, gold: 0, guests: 0, logo: 0, dizzy: 0, hits: 0, boss: 0, boss3: 0, clears: 0, ms: 0, bossMs: 0 },
   settings: {
-    ...PREFS, music: 0.7, sfx: 0.8, haptic: true, theme: 'auto', zen: false, bg: 'scene', skin: 'round', song: 'auto', pack: 'orig', songs: [...SONG_IDS], keys: {},
+    ...PREFS, sys: false, music: 0.7, sfx: 0.8, haptic: true, theme: 'auto', zen: false, bg: 'scene', skin: 'round', song: 'auto', pack: 'orig', songs: [...SONG_IDS], keys: {},
     lang: /^zh/i.test(navigator.language) ? 'zh' : 'en',
     calm: matchMedia('(prefers-reduced-motion: reduce)').matches,
   },
@@ -73,8 +73,11 @@ export function sync(): boolean {
   for (const [k, v] of Object.entries(d.daily)) { const a = data.daily[k]; if (!a || v.stars > a.stars || (v.stars === a.stars && v.ms < a.ms)) data.daily[k] = v; }
   Object.assign(data.medals, d.medals); Object.assign(data.seen, d.seen); return true;
 }
+/** 瀏覽器不讓存檔（無痕模式、空間滿了） */
+let stuck = false; export const noDisk = () => stuck;
+try { localStorage.setItem(KEY + '-rev', rev); } catch { stuck = true; }
 function write(era = rev.split(':')[0]) {
-  try { const n = `${era}:${(+rev.split(':')[1] || 0) + 1}`; localStorage.setItem(KEY, JSON.stringify(data)); localStorage.setItem(KEY + '-rev', n); rev = n; } catch { /* 寫不進去就只留在記憶體 */ }
+  try { const n = `${era}:${(+rev.split(':')[1] || 0) + 1}`; localStorage.setItem(KEY, JSON.stringify(data)); localStorage.setItem(KEY + '-rev', n); rev = n; stuck = false; } catch { stuck = true; /* 只留在記憶體，首頁會說 */ }
 }
 export function persist() { sync(); write(); }
 const era = () => Math.random().toString(36).slice(2, 8);

@@ -58,6 +58,7 @@
 - **連擊** 在 `main.ts` 的 `hitCombo`，3 秒內接著放走才算，到 5、10、20、35 升級。數字固定在進度條正下方（橫向手機在左上），曲名往下讓，不要做成浮動字。
 - **清空一面** 的字在 `main.ts` 的 `stamp`，用 `stage.faceMatrix` 印在面上並跟著轉；Boss 與看不到的面改放方塊上方。
 - **存檔** 在 `store.ts`：`saves` 每種模式各留一局。讀檔、還原都先過 `clean`，壞的欄位換回預設、舊格式搬成新的，加欄位只要補 `fresh`。`persist` 會先用 `sync` 併入別的分頁寫的進度，清除與還原會換世代，舊分頁才不會把舊資料蓋回來。
+- **瀏覽紀錄** 首頁開面板會多一筆 `sheet`，按返回就只關面板；用叉叉關掉時由 `popping` 收回那一筆。開局時換成 `game`。
 - **延後執行的事** 先問 `here(me)`：換局或按了首頁就不做，不然面板會冒在別的畫面上。
 - **設定選項** 的型別與預設值在 `store.ts` 的 `Prefs`、`PREFS`；多選一的列在 `main.ts` 的 `OPTS`，開關列在 `Tog`，加一項只要補這些、i18n 與 `settingsSheet` 的一行。換歌規則在 `songFor`。備份碼由 `backup`、`restore` 處理，還原會擋掉型別不對或夾帶標籤字元的內容。
 - **路標磚** 在 `scene.ts` 的 `tileMesh`：彎道畫的就是 `Track` 的圓角（`TURN`），翻稜的磚由 `foldsOf` 從每支箭的路線算出，沒有箭要用就淡掉，背面的壓到一成。顏色用主題的 `glow`（跟所有箭色都分得開）：深色主題畫圖案，淺色主題當底。玩家嫌過細線不顯眼，圖案要保持實心、粗、有描邊。
@@ -105,6 +106,7 @@ npm run build && npx vite preview --port 5200 --strictPort --host 127.0.0.1
 URL='http://127.0.0.1:5200/?debug' node tools/e2e.cjs      # 互動流程，也能指到線上版
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-boss.cjs # 連擊與 Boss 戰，可以跟上一個同時跑
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-settings.cjs # 設定頁
+URL='http://127.0.0.1:5200/?debug' node tools/e2e-safe.cjs     # 存檔、返回鍵、鍵盤與朗讀、畫面中斷
 URL='http://127.0.0.1:5200/?debug' node tools/play.cjs     # 用觸控把幾關玩到底
 URL='http://127.0.0.1:5200/?debug' node tools/promo.cjs    # 重拍 README 與分享圖
 npx vite --port 5311 --strictPort --host 127.0.0.1         # 音訊檢查要連開發伺服器

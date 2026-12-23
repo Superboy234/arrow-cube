@@ -238,6 +238,7 @@ export URL='http://127.0.0.1:5200/?debug'
 node tools/e2e.cjs       # 互動流程、續玩、離線
 node tools/e2e-boss.cjs  # 連擊與 Boss 戰
 node tools/e2e-settings.cjs  # 設定頁的每個選項
+node tools/e2e-safe.cjs      # 存檔、返回鍵、鍵盤與朗讀
 node tools/play.cjs      # 用觸控事件玩幾關，檢查瞄準與結算
 ```
 
