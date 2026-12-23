@@ -8,7 +8,7 @@ import { rng } from './core/rng.ts';
 export const SONG_IDS = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit', 'joy', 'canon', 'gymno', 'minuet'] as const;
 export type SongId = (typeof SONG_IDS)[number];
 /** 一首歌有原版與 remix 兩個版本，remix 的代號是原曲加 _r */
-export type TrackId = SongId | `${SongId}_r`;
+export type TrackId = SongId | `${SongId}_r` | 'boss'; // boss 只在 Boss 戰播，不進歌單
 /** 每小節：和弦、低音、旋律 [十六分音符位置, MIDI 音高] */
 interface Bar { c: number[]; b: number; m: [number, number][]; /** 後半小節換的和弦與低音 */ half?: { c: number[]; b: number } }
 /** 旋律處理：0 原樣、1 加和聲、2 休息（分散和弦接手）、3 低八度 */
@@ -29,6 +29,27 @@ type Ch = [number[], number];
 /** 用和弦名組小節，h 是後半小節的和弦；旋律寫成 [拍, 音高] */
 const P = (a: Ch, h: Ch | null, ...m: [number, number][]): Bar => ({ c: a[0], b: a[1], m: m.map(([p, n]) => [p * 4, n]), ...(h && { half: { c: h[0], b: h[1] } }) });
 
+// Boss：D 小調，A 段原地逼近，第七小節借降二級更不安；B 段整個拉高
+const BOSS_A = [
+  B([50, 57, 62, 65], 38, [0, 74], [6, 77], [8, 76], [12, 74]),
+  B([50, 57, 62, 65], 38, [0, 69], [6, 74], [8, 72], [12, 69]),
+  B([50, 58, 62, 65], 34, [0, 70], [6, 74], [8, 77], [12, 74]),
+  B([49, 57, 61, 64], 33, [0, 73], [6, 76], [8, 73], [12, 69]),
+  B([50, 57, 62, 65], 38, [0, 74], [3, 74], [6, 77], [10, 81], [14, 79]),
+  B([50, 55, 58, 62], 43, [0, 79], [6, 77], [8, 74], [12, 70]),
+  B([51, 55, 58, 63], 39, [0, 75], [6, 79], [8, 75], [12, 70]),
+  B([49, 57, 61, 64], 33, [0, 73], [4, 76], [8, 81], [12, 79]),
+];
+const BOSS_B = [
+  B([50, 55, 58, 62], 43, [0, 82], [6, 81], [8, 79], [12, 74]),
+  B([50, 57, 62, 65], 38, [0, 81], [6, 79], [8, 77], [12, 74]),
+  B([50, 58, 62, 65], 34, [0, 77], [3, 79], [6, 81], [8, 82], [12, 77]),
+  B([53, 57, 60, 65], 41, [0, 81], [6, 77], [8, 72], [12, 77]),
+  B([50, 55, 58, 62], 43, [0, 79], [4, 82], [8, 86], [12, 82]),
+  B([50, 57, 62, 65], 38, [0, 81], [6, 86], [8, 81], [12, 77]),
+  B([51, 55, 58, 63], 39, [0, 79], [4, 75], [8, 82], [12, 79]),
+  B([49, 57, 61, 64], 33, [0, 81], [4, 79], [8, 76], [12, 73]),
+];
 // 午後：F–G–Em–Am / Dm–G7–C–E7，明亮但帶一點懸念，尾巴的 E7 把人推回開頭
 const NOON_A = [
   B([53, 60, 64, 69], 41, [0, 76], [3, 72], [6, 74], [8, 76], [12, 79]),
@@ -314,6 +335,7 @@ export const SONGS: Record<TrackId | 'home', Song> = {
   minuet: { bpm: 108, steps: 12, swing: 0, seed: 53, parts: [MINUET_A, MINUET_B, MINUET_C, MINUET_D], form: [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1], [1, 1], [2, 1], [3, 0]], vol: [2.27, 2.92], echo: 0.15 },
 
   noon_r: { bpm: 80, steps: 16, swing: 0, seed: 147, parts: [NOON_A, NOON_B], form: [[0, 0], [1, 0], [0, 1], [0, 2], [1, 1], [0, 3]], vol: [2.50, 2.69], echo: 0.2 },
+  boss: { bpm: 156, steps: 16, swing: 0, seed: 211, parts: [BOSS_A, BOSS_B], form: [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 0]], vol: [1.9, 1.35], echo: 0.25 },
   edge_r: { bpm: 172, steps: 16, swing: 0, seed: 163, parts: stretch([EDGE_A, EDGE_B]), form: twice([[0, 0], [1, 0], [0, 2], [0, 1], [1, 1]]), vol: [1.94, 1.82], echo: 0.5 },
   pixel_r: { bpm: 94, steps: 16, swing: 0.14, seed: 121, parts: [PIXEL_A, PIXEL_B], form: [[0, 0], [1, 0], [0, 1], [0, 2], [1, 1], [0, 3]], vol: [2.44, 2.59], echo: 0.12 },
   drive_r: { bpm: 76, steps: 16, swing: 0.3, seed: 184, parts: [DRIVE_A, DRIVE_B], form: [[0, 0], [1, 0], [0, 1], [0, 2], [1, 1], [0, 0]], vol: [2.60, 2.37], echo: 0.3 },
@@ -501,7 +523,7 @@ export class Sound {
       s.buffer = this.noise; s.loop = true; s.playbackRate.value = 0.8; hp.type = 'highpass'; hp.frequency.value = 900; lp.type = 'lowpass'; lp.frequency.value = 4200;
       s.connect(hp); hp.connect(lp); lp.connect(deck.bedGain = this.gain(0.014, out)); s.start(t); deck.bed = s;
     }
-    if (this.id === 'canon_r') {
+    if (this.id === 'canon_r' || this.id === 'boss') {
       const cv = new Float32Array(1025); for (let i = 0; i < 1025; i++) cv[i] = Math.tanh((i / 512 - 1) * 3.2) * 0.5;
       const amp = (gain: number, cut: number, ...to: AudioNode[]) => { const ws = c.createWaveShaper(), hp = c.createBiquadFilter(), box = c.createBiquadFilter(); ws.curve = cv; ws.oversample = '2x'; hp.type = 'highpass'; hp.frequency.value = 90; box.type = 'lowpass'; box.frequency.value = cut; box.Q.value = 0.8; ws.connect(hp); hp.connect(box); for (const n of to) box.connect(n); return this.gain(gain, ws); };
       deck.amp = [amp(3, 2300, this.gain(0.2, deck.dry)), amp(4, 3200, this.gain(0.3, deck.lead))];
@@ -947,6 +969,32 @@ export class Sound {
     if (x > 0.6 && (k === 4 || k === 12)) this.snare(t, 0.06);
     if (x > 0.3 && bar === 7 && [8, 10, 12, 14].includes(k)) { this.snare(t, 0.06 + (k - 8) * 0.008); this.tom(t, 220 - (k - 8) * 14, 0.07); }
     if (x > 0.5 && bar === 0 && k === 0) this.crash(t, 0.028);
+  }
+
+  /** Boss：弦樂與低音不停往前趕，定音鼓壓拍；打得越深，破音吉他與鼓越兇 */
+  private boss({ k, bar, t, six, x, b, c, r, mode, note, dur }: Q) {
+    const d = this.deck, [rhy, solo] = d.amp!, root = b.b > 42 ? b.b - 12 : b.b, loud = x > 0.5, half = mode === 2;
+    // 短促的弦樂頑固音型：3+3+2 的重音
+    const acc = k % 8 === 0 || k % 8 === 3 || k % 8 === 6;
+    if (k % 2 === 0 || acc) this.voice('strings', c[acc ? 0 : 1 + ((k >> 1) % 3)] + (acc ? 0 : 12), t, acc ? 0.17 : 0.085, k % 4 ? 0.35 : -0.35, d.dry, six * 0.9, acc ? 2600 : 2000, 0.012);
+    if (k % 2 === 0) this.bass(root < 33 ? root + 12 : root, t, six * 1.6, k % 8 ? 0.15 : 0.2);
+    if (k === 0) { d.pad.frequency.setTargetAtTime(600 + x * 900, t, 1); this.reese(root < 33 ? root + 12 : root, t, six * 14, 0.03 + x * 0.025, 260 + x * 300); if (x > 0.6) c.forEach(n => this.pad(n + 12, t, six * 16, 0.035, true)); }
+    if (note) {
+      this.voice('strings', note, t, 0.17, -0.12, d.lead, Math.max(0.2, dur), 0, 0.03);
+      this.voice('strings', note - 12, t, 0.13, 0.15, d.lead, Math.max(0.2, dur), 0, 0.03);
+      if (loud) this.voice('guitar', note, t, 0.2, 0, solo, Math.max(0.12, dur * 0.95), 0);
+      if (mode === 1 && k % 8 === 0) this.piano(note + 12, t, 0.09, 0.8, 0.3, d.lead);
+    }
+    if (loud && (acc || x > 0.75) && !half) for (const n of acc ? [0, 7, 12] : [0]) this.voice('guitar', root + 12 + n, t + r() * 0.004, acc ? 0.17 : 0.11, 0, rhy, acc ? six * 1.6 : 0.05, acc ? 0 : 1000);
+    // 定音鼓：一開始只有它
+    if (k === 0 || k === 3 || (k === 6 && bar % 2) || (bar % 4 === 3 && k >= 10)) this.tom(t, k ? 72 : 60, k ? 0.17 : 0.3, 0.42);
+    if (x > 0.3 && !half) {
+      if (k % 4 === 0 || (k === 14 && bar % 2)) { this.kick(t, 0.32, 140, 48, 0.15); }
+      if (k === 4 || k === 12) { this.snare(t, 0.13 + x * 0.05); this.nz(t, 0.1, 0.045, 'highpass', 2600, 0.5, d.wet); }
+      if (k % 2 === 0) this.hat(t, k % 4 ? 0.032 : 0.016);
+    } else if (k % 4 === 2) this.hat(t, 0.02);
+    if (bar === 7 && k >= 8) this.snare(t, 0.04 + (k - 8) * 0.013);
+    if (k === 0 && bar % 4 === 0 && x > 0.3) this.crash(t, 0.045);
   }
 
   /** 卡農・搖滾：開頭是乾淨吉他，層次上來才踩破音 */

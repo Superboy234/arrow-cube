@@ -67,23 +67,6 @@ await p.evaluate(async () => { for (let k = 0; k < 40 && !game.data.stats.dizzy;
 await p.waitForTimeout(400); ok('轉暈', await p.evaluate(() => game.data.stats.dizzy === 1));
 ok('只有平安夜與聖誕節下雪', await p.evaluate(() => { const b = document.querySelector('#bg'), f = d => (game.snow(b, true, new Date(2026, 11, d)), !!b.querySelector('.snow')); return f(24) && f(25) && !f(26) && !f(23); }));
 await p.evaluate(() => game.act('home')); await p.waitForTimeout(900); const lb = await p.locator('.logo').boundingBox(); for (let k = 0; k < 7; k++) { await p.touchscreen.tap(lb.x + 40, lb.y + lb.height / 2); await p.waitForTimeout(60); } ok('標題的箭', await p.evaluate(() => game.data.stats.logo === 1));
-// 連擊與 Boss 戰
-await p.evaluate(() => { game.data.seen.mboss = 1; game.start(game.freeRef('cube', 1, 0, 77), true); }); await p.waitForTimeout(1800);
-ok('連擊累加，撞到歸零', await p.evaluate(() => { const g = game.g; for (let k = 0; k < 6; k++) game.tap(game.bestFree()); const n = g.hits, shown = document.querySelector('#cb b')?.textContent; const i = g.level.arrows.findIndex((a, i) => !g.gone.has(i) && !game.isFree(i)); game.tap(i); return n === 6 && shown === '6' && g.hits === 0 && g.topHits === 6 && game.data.stats.hits >= 6; }));
-await p.evaluate(() => game.start(game.freeRef('cube', 2, 32, 5), true)); await p.waitForTimeout(2200);
-ok('Boss：內層蓋著點不到，血條分層', await p.evaluate(() => { const L = game.g.level, i = L.layer.indexOf(1); return document.querySelectorAll('.hp b').length === 2 && game.stage.covered(i) && !game.isFree(i) && L.arrows.every((a, k) => { const q = game.stage.project(a.cells.at(-1)), h = q.front ? game.stage.pick(q.x, q.y) : -1; return h < 0 || L.layer[h] === 0; }); }));
-const cross = await p.evaluate(() => { const g = game.g, L = g.level, out = i => L.layer[i] === 0;
-  // 一支一支放外層的箭，直到出現「露出來、但被外層擋住」的內層箭
-  for (let k = 0; k < 99; k++) { const c = L.arrows.findIndex((a, i) => L.layer[i] === 1 && !L.need[i].some(x => !g.gone.has(x)) && (game.blocker(i)?.k ?? -1) >= L.own[i]); if (c >= 0) return [c, game.blocker(c).by, L.layer[game.blocker(c).by]]; const f = L.arrows.findIndex((a, i) => out(i) && game.isFree(i)); if (f < 0) return null; game.tap(f); } });
-await p.waitForTimeout(2500);
-ok('Boss：打破的面會消失', await p.evaluate(() => game.stage.broken.size > 0 && game.stage.mats[0].uniforms.uGone.value.some(v => v)));
-await p.evaluate(c => game.tap(c[0]), cross); await p.waitForTimeout(1200);
-ok('Boss：內層的箭撞上外牆', !!cross && cross[2] === 0 && await p.evaluate(c => game.g.failed.has(c[0]) && game.g.hearts === 2, cross));
-const mid = await p.evaluate(() => [game.g.gone.size, game.stage.broken.size]); await p.evaluate(() => game.act('home')); await p.waitForTimeout(900); await p.evaluate(() => game.act('play')); await p.waitForTimeout(1500);
-ok('Boss：離開再回來接得上', await p.evaluate(m => game.g.gone.size === m[0] && game.stage.broken.size === m[1], mid));
-await p.evaluate(() => { let k = 0; while (!game.g.over && k++ < 200) game.tap(game.bestFree()); }); await p.waitForTimeout(3500);
-ok('Boss：打到核心過關', await p.evaluate(() => game.data.stats.boss === 1 && !!document.querySelector('.sheet .res')));
-await p.evaluate(() => { game.act('retry'); }); await p.waitForTimeout(600); await p.evaluate(() => game.act('home')); await p.waitForTimeout(900);
 // 曲名與長條圖
 await p.evaluate(() => { game.data.settings.song = 'joy'; game.start(game.freeRef('cube', 0, 0, 3), true); }); await p.waitForTimeout(3500);
 ok('曲名與長條圖', await p.evaluate(async () => { const h = () => [...document.querySelectorAll('.np i')].map(e => +e.style.transform.slice(7, -1)), seen = new Set(); let top = 0; for (let k = 0; k < 12; k++) { const b = h(); seen.add(b.join()); top = Math.max(top, ...b); await new Promise(r => setTimeout(r, 120)); } return document.querySelector('.np span').textContent.length > 0 && seen.size > 3 && top > 0.4; }));

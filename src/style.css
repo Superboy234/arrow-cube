@@ -239,3 +239,4 @@ body.calm .cb b { animation: none; }
 .ck[aria-checked=true] i { background: var(--accent); color: var(--on); box-shadow: none; } .ck[aria-checked=false] span { opacity: .62; }
 @media (max-height: 480px) and (orientation: landscape) { .sheet:has([data-k=music]) { max-width: 780px; max-height: 94%; padding-top: 14px; } .sheet:has([data-k=music]) > header { margin-bottom: 8px; } .trs, .mtop { display: grid; grid-template-columns: 1fr 1fr; column-gap: 22px; } .acts { flex-direction: row; } }
 @media (max-width: 380px) { .tr [aria-pressed=false] .ic { display: none; } .tr .chip { padding: 0 9px; } .ck small { white-space: nowrap; } }
+.hp b.core { flex: 0 0 16px; } .hp b.core i { background: var(--accent); }

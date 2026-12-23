@@ -41,7 +41,7 @@
 ## 運作原理
 
 - **一定有解。** 從最後離開的箭倒著放，新箭的前方必須淨空。移走一支箭只會讓其他箭更自由，所以不會走到死局。加新機制時要保住這個性質，否則求解器與「不會玩死」都不成立。
-- **Boss 戰** 每層各自生成再疊起來，格子帶 `topo.lay`，面的編號是 `層*6+面`。`level.need` 是露出來之前要先離開的箭，`level.wall` 是起飛後要穿過的外牆，`level.own` 之後的路線都是牆。內層的箭不跨稜線。
+- **Boss 戰** 每層各自生成再疊起來，格子帶 `topo.lay`，面的編號是 `層*6+面`。`level.need` 是露出來之前要先離開的箭，`level.wall` 是起飛後要穿過的外牆，`level.own` 之後的路線都是牆。內層的箭不跨稜線。箭全清掉後 `g.core` 才開始算，點三下打爆核心才過關。場景 `lair` 與戰鬥曲 `boss` 只在這裡用，不進外觀與配樂選單，也不受玩家選的主題影響。
 - **連擊** 在 `main.ts` 的 `hitCombo`，3 秒內接著放走才算，到 5、10、20、35 升級。數字固定在進度條旁，不要做成浮動字。
 - **所有箭共用一個幾何。** 動到哪支才重算哪支。靜止時停止繪製，持續播放的裝飾請用 CSS，不要讓 3D 場景一直醒著。
 - **特效會自己收斂。** `heat` 記錄短時間內起飛的數量，越多，每支的光環與碎片越少。
@@ -72,6 +72,7 @@
 npm test
 npm run build && npx vite preview --port 5200 --strictPort --host 127.0.0.1
 URL='http://127.0.0.1:5200/?debug' node tools/e2e.cjs      # 互動流程，也能指到線上版
+URL='http://127.0.0.1:5200/?debug' node tools/e2e-boss.cjs # 連擊與 Boss 戰，可以跟上一個同時跑
 URL='http://127.0.0.1:5200/?debug' node tools/play.cjs     # 用觸控把幾關玩到底
 URL='http://127.0.0.1:5200/?debug' node tools/promo.cjs    # 重拍 README 與分享圖
 npx vite --port 5311 --strictPort --host 127.0.0.1         # 音訊檢查要連開發伺服器

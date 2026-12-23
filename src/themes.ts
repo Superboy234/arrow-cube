@@ -23,3 +23,6 @@ export const THEMES: Theme[] = [
   { id: 'ink', dark: false, bg: ['#f3f4f4', '#e2e5e6'], face: '#ffffff', dot: '#bcc3c6', arrows: ['#15191b', '#2a3135', '#0c0f10', '#3a4246', '#1f2528'], vivid: ['#171b1d', '#efb735', '#2a5db0', '#3d9b84', '#cf4420'], ink: '#15191b', soft: '#626c71', accent: '#15191b', onAccent: '#ffffff', bad: '#b80f4a', glow: '#2f8bff' },
   { id: 'market', dark: true, bg: ['#2b2138', '#15101f'], face: '#382c4a', dot: '#6b5886', arrows: ['#ffe45e', '#ff8fb1', '#5ff0cf', '#ffa552', '#ece6ff'], vivid: ['#f8ec45', '#2f93f5', '#f79dbb', '#e9e6f8', '#1fa579'], ink: '#f6f1ff', soft: '#b5a6cc', accent: '#ffe45e', onAccent: '#241a33', bad: '#ff2f4f', glow: '#ffffff' },
 ];
+
+/** Boss 戰專用：熔岩巢穴。不在外觀選單裡，打 Boss 時一律換上 */
+export const LAIR: Theme = { id: 'lair', dark: true, bg: ['#2a0d12', '#0d0508'], face: '#33202b', dot: '#7a4650', arrows: ['#ffb43d', '#7fdcff', '#f6ede2', '#ff8f6b', '#c6a2ff'], vivid: ['#ffb43d', '#7fdcff', '#f6ede2', '#ff8f6b', '#c6a2ff'], ink: '#fff1ea', soft: '#d9a9a0', accent: '#ff9a3d', onAccent: '#2a0d12', bad: '#ff2a4a', glow: '#ffffff' };

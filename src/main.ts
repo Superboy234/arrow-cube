@@ -3,7 +3,7 @@ import { Stage } from './render/scene.ts';
 import { generate, type Level } from './core/gen.ts';
 import { backRay, tailDir } from './core/topo.ts';
 import { CHAPTER, genOf, KINDS, MOD, MODS, dailyRef, dayKey, freeRef, journeyKind, journeyRef, parseRef, refKey, rushRef, specFor, type Kind, type Ref } from './core/levels.ts';
-import { THEMES } from './themes.ts';
+import { LAIR, THEMES } from './themes.ts';
 import { LOG, VERSION } from './changelog.ts';
 import { Sound, type TrackId } from './audio.ts';
 import { Music } from './music.ts';
@@ -45,8 +45,8 @@ const clock = (ms: number) => { const s = Math.floor(ms / 1000); return `${Math.
 
 // ── 主題 ──
 let theme = THEMES[0];
-function applyTheme(chapter: number) {
-  const base = THEMES.find(x => x.id === S.theme) ?? THEMES[chapter % THEMES.length];
+function applyTheme(chapter: number, lair = !!g && !g.demo && g.ref.mods === MOD.boss) {
+  const base = lair ? LAIR : THEMES.find(x => x.id === S.theme) ?? THEMES[chapter % THEMES.length];
   const th = theme = g && !g.demo && g.ref.mods === MOD.volley ? { ...base, arrows: base.vivid } : base;
   const r = document.documentElement.style;
   const v: Record<string, string> = { bg0: th.bg[0], bg1: th.bg[1], face: th.face, dot: th.dot, ink: th.ink, soft: th.soft, accent: th.accent, on: th.onAccent, bad: th.bad, heart: th.id === 'persimmon' ? '#fff4e0' : th.bad, star: th.dark ? th.accent : '#eba417' };
@@ -80,6 +80,8 @@ interface Game {
   quick: number; lastFly: number;
   /** 連擊：COMBO_S 秒內接著放走就累加，撞到歸零 */
   hits: number; topHits: number;
+  /** Boss 核心還要打幾下；0 表示還沒現身 */
+  core: number;
   tone: number; combo: number; best: number; over: boolean;
 }
 type Skill = 'volley' | 'reverse';
@@ -90,7 +92,7 @@ let g: Game;
 let rush: { seed: number; left: number; score: number; cubes: number; hold: number; tick: number } | null = null;
 const starSum = () => Object.values(data.stars).reduce((a, b) => a + b, 0);
 /** 配樂：旅程每三關換一首 */
-const songFor = (r: Ref): TrackId => music.pick(r.mode === 'free' ? r.seed : r.mode === 'journey' ? Math.floor((r.n - 1) / 3) : r.n);
+const songFor = (r: Ref): TrackId => r.mods === MOD.boss ? 'boss' : music.pick(r.mode === 'free' ? r.seed : r.mode === 'journey' ? Math.floor((r.n - 1) / 3) : r.n);
 function floater(text: string, x: number, y: number, cls = '') {
   const e = document.createElement('b'); e.textContent = text; e.className = cls; e.style.left = Math.max(50, Math.min(innerWidth - 50, x)) + 'px'; e.style.top = Math.max(110, y) + 'px';
   fx.append(e); setTimeout(() => e.remove(), 1000);
@@ -103,7 +105,7 @@ function setup(ref: Ref, level: Level, demo: boolean): Game {
   level.arrows.forEach((a, i) => a.cells.forEach(c => (occ[c] = i)));
   const faces: number[] = new Array(6 * (level.spec.nest?.length ?? 1)).fill(0);
   if (level.topo.shape.kind === 'box') level.arrows.forEach((_, i) => facesOf(level, i).forEach(n => faces[n]++));
-  return { ref, level, demo, occ, faces, gold: -1, energy: 0, quick: 0, lastFly: -9e9, hits: 0, topHits: 0, skill: null, pick: [], tone: -1,
+  return { ref, level, demo, occ, faces, gold: -1, energy: 0, quick: 0, lastFly: -9e9, hits: 0, topHits: 0, core: 0, skill: null, pick: [], tone: -1,
     backs: level.arrows.map(a => ({ dir: tailDir(level.topo, a.cells), ray: backRay(level.topo, a.cells, level.spec.wrap) })), gone: new Set(), failed: new Set(), hearts: 3, ms: 0, hints: 0, revived: false, combo: 0, best: 0, over: false };
 }
 /** 箭壓著哪些面；巢狀方塊以 層*6+面 編號 */
@@ -194,7 +196,7 @@ function goHome() {
     <button data-a="rush">${t('rush')}<small>${data.stats.rush ? t('rushD', { n: data.stats.rush }) : t('rush0')}</small></button><button data-a="free">${t('free')}<small>${t('freeD')}</small></button>
     <button data-a="levels">${t('levels')}<small>★ ${starSum()}</small></button><button data-a="look">${t('look')}<small>${t(S.skin as Key)}</small></button>
     <button data-a="medals">${t('medals')}<small>${MEDALS.filter(m => data.medals[m.id]).length}/${MEDALS.length}</small></button></div></nav></main>`;
-  applyTheme(Math.floor((data.next - 1) / CHAPTER));
+  applyTheme(Math.floor((data.next - 1) / CHAPTER), false); // 這時 g 還是上一局
   void swap(loadDemo);
 }
 
@@ -220,10 +222,10 @@ function start(ref: Ref, fresh = false) {
   const title = ref.mode === 'journey' ? t('level', { n: ref.n }) : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}・${t(('d' + ref.diff) as Key)}`;
   const tool = (a: string, i: string, k: Key) => `<button data-a="${a}"><span class="round">${ic(i)}</span>${t(k)}</button>`;
   ui.innerHTML = `<div class="hud"><div class="top"><button class="round" data-a="home" aria-label="${t('home')}">${ic(I.back)}</button><div class="mid">${title}<small id="left"></small></div><div class="hearts" id="hearts" role="img"></div></div>
-    ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${level.spec.nest.map(() => '<b><i></i></b>').join('')}</div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${t(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
+    ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${level.spec.nest.map(() => '<b><i></i></b>').join('')}<b class="core"><i></i></b></div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${t(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
     <div class="tools">${tool('restart', I.redo, 'restart')}${tool('hint', I.bulb, 'hint')}${ref.mods === MOD.volley || ref.mods === MOD.reverse ? `<div class="skills">${ref.mods === MOD.volley ? tool('volley', I.volley, 'volley') : tool('reverse', I.reverse, 'reverse')}<div class="en" id="en" role="img"></div></div>` : tool('view', I.view, 'view')}</div></div>`;
   applyTheme(chapterOf(ref)); dizzy.reset(); guest.leave();
-  if (!rush && Math.random() < GUEST_ODDS) guest.invite(theme.id);
+  if (!rush && !level.layer && Math.random() < GUEST_ODDS) guest.invite(theme.id);
   sound.play(songFor(ref)); paintHud(); paintRun(); paintEnergy();
   const game = g;
   void swap(() => {
@@ -232,12 +234,12 @@ function start(ref: Ref, fresh = false) {
     stage.setProgress(g.gone.size / level.arrows.length);
     if (rush) rush.hold = performance.now() + (S.calm ? 100 : 700);
     makeBadges(); 
-    setTimeout(() => { if (g === game) intro(); }, S.calm ? 50 : 800);
+    setTimeout(() => { if (g !== game) return; if (level.layer && g.gone.size === level.arrows.length) showCore(); else intro(); }, S.calm ? 50 : 800);
   });
 }
 function paintHud(pop = false) {
   const n = g.level.arrows.length, left = n - g.gone.size;
-  $('#left').textContent = rush ? `${t('score')} ${rush.score}` : t('left', { n: left });
+  $('#left').textContent = rush ? `${t('score')} ${rush.score}` : g.core ? t('coreHit') : t('left', { n: left });
   const h = $('#hearts');
   h.setAttribute('aria-label', S.zen ? '∞' : t('hearts', { n: g.hearts }));
   if (rush) { h.innerHTML = '<span id="clock"></span>'; paintClock(); } else h.innerHTML = S.zen ? `<span style="color:var(--soft);font-size:24px;padding-right:8px">∞</span>` : [0, 1, 2].map(i => `<svg viewBox="0 0 24 24" class="${i < g.hearts ? '' : 'off'} ${pop && i === g.hearts ? 'pop' : ''}"><path d="${I.heart}"/></svg>`).join('');
@@ -245,9 +247,9 @@ function paintHud(pop = false) {
   if (hp) {
     // 每層一段血條，由外層開始扣
     const L = g.level.layer!, all: number[] = [], rest: number[] = []; L.forEach((l, i) => { all[l] = (all[l] ?? 0) + 1; rest[l] = (rest[l] ?? 0) + (g.gone.has(i) ? 0 : 1); });
-    [...hp.children].forEach((e, l) => { (e.firstElementChild as HTMLElement).style.transform = `scaleX(${rest[l] / all[l]})`; }); hp.setAttribute('aria-label', t('left', { n: left }));
+    [...hp.children].forEach((e, l) => { (e.firstElementChild as HTMLElement).style.transform = `scaleX(${l < all.length ? rest[l] / all[l] : g.over ? 0 : (g.core || CORE) / CORE})`; }); hp.setAttribute('aria-label', t('left', { n: left }));
   } else $('#prog').style.transform = `scaleX(${g.gone.size / n})`;
-  sound.setIntensity(rush ? 0.75 : 0.08 + (g.gone.size / n) * 0.92);
+  sound.setIntensity(rush ? 0.75 : g.core ? 1 : g.level.layer ? 0.38 + (g.gone.size / n) * 0.6 : 0.08 + (g.gone.size / n) * 0.92);
   stage.setProgress(g.gone.size / n); back.setProgress(g.gone.size / n); geo.setProgress(g.gone.size / n);
 }
 function paintClock() { const c = $('#clock', ui); if (c && rush) { c.textContent = (Math.max(0, rush.left) / 1000).toFixed(rush.left < 10000 ? 1 : 0); c.classList.toggle('hurry', rush.left < 10000); } }
@@ -454,7 +456,7 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   data.total += n; if (g.ref.mods === MOD.volley) data.stats.chain = Math.max(data.stats.chain, g.combo);
   paintRun(true); paintEnergy();
   if (rush) { rush.score += n; rush.left += 700 * n; }
-  const done = g.gone.size === arrows.length;
+  const clear = g.gone.size === arrows.length, done = clear && !level.layer; // Boss 還有核心要打
   if (coach === 'tap' || coach === 'hold' || coach === 'spin') { if (g.ref.n === 1 && once('block')) setCoach('block', 'c2', -1, 5500); else setCoach(null); }
   if (!done) {
     // 技能放走的不再換能量，免得無限循環
@@ -463,11 +465,22 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   }
   if (stage.isBox) data.stats.faces += cleared.length;
   // Boss：整層打完，換下一層登場
-  if (g.level.layer && !done) { const L = g.level.layer, l = L[i], me = g; if (!L.some((x, k) => x === l && !g.gone.has(k))) setTimeout(() => { if (g === me) { toast(t(L.includes(l + 2) ? 'layerNext' : 'layerLast'), true); sound.pierceReady(); haptics.unlock(); back.pulse('win', 0.6); } }, 700); }
+  if (clear && !done) { const me = g; setTimeout(() => { if (g === me) showCore(); }, 760); }
+  else if (g.level.layer && !done) { const L = g.level.layer, l = L[i], me = g; if (!L.some((x, k) => x === l && !g.gone.has(k))) setTimeout(() => { if (g === me) { toast(t(L.includes(l + 2) ? 'layerNext' : 'layerLast'), true); sound.pierceReady(); haptics.unlock(); back.pulse('win', 0.6); } }, 700); }
   paintHud(); award();
   if (done) { g.over = true; badges.innerHTML = ''; badgeEls = []; chains = []; store(); if (rush) nextCube(); else void win(how === 'volley' ? n * 70 : 0); return; }
   store();
   if (stage.isBox) { const me = g; setTimeout(() => { if (g === me && !g.over && !stage.anyVisible()) { const k = bestFree(); if (k >= 0) stage.focus(k); } }, 420); }
+}
+/** Boss 的核心：殼全破之後現身，點 CORE 下打爆 */
+const CORE = 3;
+function showCore() { if (g.core || g.over) return; g.core = CORE; stage.wakeCore(); sound.pierceReady(); haptics.unlock(); back.pulse('win', 0.8); toast(t('coreUp'), true); paintHud(); }
+function strike() {
+  if (!g.core || g.over) return;
+  g.core--; const n = CORE - g.core, last = !g.core;
+  g.over = last;
+  hitCombo(1); g.lastFly = performance.now(); stage.crackCore(n, last); sound.pierce(); sound.star(n * 2); haptics.hit(); back.pulse('face', 0.6 + n * 0.2); paintHud();
+  if (last) { store(); void win(120); }
 }
 let medalQ = 0;
 function award() {
@@ -589,7 +602,7 @@ function hotkey(a: Action) {
     case 'up': stage.nudge(0, -1); break; case 'down': stage.nudge(0, 1); break;
     case 'in': stage.pinch(1.18, innerWidth / 2, innerHeight / 2); break; case 'out': stage.pinch(1 / 1.18, innerWidth / 2, innerHeight / 2); stage.endPinch(); break;
     case 'prev': choose(-1); break; case 'next': choose(1); break;
-    case 'fire': if (sel >= 0 && !g.gone.has(sel)) { const i = sel; tap(i); if (g.gone.has(i)) sel = -1; } break;
+    case 'fire': if (g.core) { strike(); break; } if (sel >= 0 && !g.gone.has(sel)) { const i = sel; tap(i); if (g.gone.has(i)) sel = -1; } break;
     case 'mute': if (S.music > 0) { musicWas = S.music; S.music = 0; } else S.music = musicWas; persist(); applySettings(); break;
     default: act(a);
   }
@@ -750,6 +763,7 @@ const up = (e: PointerEvent, cancel: boolean) => {
   // 按超過 0.38 秒視為只看路線，放開不會出手
   if (!cancel && d.i >= 0 && performance.now() - d.t < 380) { hitTap = true; tap(d.i); if (g.demo) demoAt = performance.now() + 2500; }
   else if (d.i >= 0 && coach === 'hold') setCoach(null);
+  else if (!cancel && d.i < 0 && g.core && !g.over && stage.hitCore(e.clientX, e.clientY)) { hitTap = true; strike(); }
   else if (!cancel && d.i < 0) {
     const who = guest.hit(e.clientX, e.clientY);
     if (who >= 0) { data.stats.guests |= 1 << who; [0, 2, 4].forEach((n, k) => setTimeout(() => sound.star(n), k * 120)); haptics.star(); award(); persist(); }
