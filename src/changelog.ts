@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.13.0', date: '2026-12-23',
+    zh: ['Boss 會出招了：鎖定的箭要搶先放走，張開護盾時先停手', '接住鎖定就能反擊，多震飛兩支箭', '打破外殼、反擊、打核心都加上定格、閃白與低頻重擊，撞擊也更有力', '血條扣掉的那一截會先留白再收'],
+    en: ['Bosses now attack: send the locked arrow in time, and hold your fire while the shield is up', 'Beating a lock-on counters the boss and knocks out two more arrows', 'Smashing walls, counters and core hits now land with a freeze, a flash and a low thud, and bumps feel heavier', 'The health bar shows each hit before it drains'] },
   { v: '1.12.0', date: '2026-12-23',
     zh: ['兩首原創電音進輪播：稜鏡、天際線，清得越多越接近 drop', '汽水、紙飛機、麥田、潮汐也有 remix 了'],
     en: ['Two original electronic tracks join the rotation: Prism and Skyline, building to the drop as you clear', 'Soda, Paper Plane, Wheat Field and Tides now have remixes'] },

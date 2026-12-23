@@ -82,8 +82,8 @@ interface Game {
   hits: number; topHits: number;
   /** Boss 核心還要打幾下；0 表示還沒現身 */
   core: number;
-  /** Boss 反擊：火環燒了多少（0..1）、壓制剩幾秒；-1 為還沒開打 */
-  charge: number; stun: number;
+  /** Boss 出招：集氣（0..1，-1 為還沒開打）、喘息剩幾秒、進行中的招、第幾招、這一局說明過的招 */
+  charge: number; stun: number; atk: Attack | null; turn: number; told: Record<string, boolean>;
   /** 核心階段的拍位，每四拍光圈貼上一次 */
   pos: number;
   tone: number; combo: number; best: number; over: boolean;
@@ -111,7 +111,7 @@ function setup(ref: Ref, level: Level, demo: boolean): Game {
   level.arrows.forEach((a, i) => a.cells.forEach(c => (occ[c] = i)));
   const faces: number[] = new Array(6 * (level.spec.nest?.length ?? 1)).fill(0);
   if (level.topo.shape.kind === 'box') level.arrows.forEach((_, i) => facesOf(level, i).forEach(n => faces[n]++));
-  return { ref, level, demo, occ, faces, gold: -1, energy: 0, quick: 0, lastFly: -9e9, hits: 0, topHits: 0, core: 0, charge: -1, stun: 0, pos: 0, skill: null, pick: [], tone: -1,
+  return { ref, level, demo, occ, faces, gold: -1, energy: 0, quick: 0, lastFly: -9e9, hits: 0, topHits: 0, core: 0, charge: -1, stun: 0, atk: null, turn: 0, told: {}, pos: 0, skill: null, pick: [], tone: -1,
     backs: level.arrows.map(a => ({ dir: tailDir(level.topo, a.cells), ray: backRay(level.topo, a.cells, level.spec.wrap) })), gone: new Set(), failed: new Set(), hearts: 3, ms: 0, hints: 0, revived: false, combo: 0, best: 0, over: false };
 }
 /** 箭壓著哪些面；巢狀方塊以 層*6+面 編號 */
@@ -228,7 +228,7 @@ function start(ref: Ref, fresh = false) {
   const title = ref.mode === 'journey' ? t('level', { n: ref.n }) + (ref.mods ? `・${t(modKey(ref.mods))}` : '') : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}・${t(('d' + ref.diff) as Key)}`;
   const tool = (a: string, i: string, k: Key) => `<button data-a="${a}"><span class="round">${ic(i)}</span>${t(k)}</button>`;
   ui.innerHTML = `<div class="hud"><div class="top"><button class="round" data-a="home" aria-label="${t('home')}">${ic(I.back)}</button><div class="mid">${title}<small id="left"></small></div><div class="hearts" id="hearts" role="img"></div></div>
-    ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${level.spec.nest.map(() => '<b><i></i></b>').join('')}<b class="core"><i></i></b></div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${t(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
+    ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${level.spec.nest.map(() => '<b><i></i><u></u></b>').join('')}<b class="core"><i></i><u></u></b></div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${t(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
     <div class="tools">${tool('restart', I.redo, 'restart')}${tool('hint', I.bulb, 'hint')}${ref.mods === MOD.volley || ref.mods === MOD.reverse ? `<div class="skills">${ref.mods === MOD.volley ? tool('volley', I.volley, 'volley') : tool('reverse', I.reverse, 'reverse')}<div class="en" id="en" role="img"></div></div>` : tool('view', I.view, 'view')}</div></div>`;
   applyTheme(chapterOf(ref)); dizzy.reset(); guest.leave();
   if (!rush && !level.layer && Math.random() < GUEST_ODDS) guest.invite(theme.id);
@@ -253,8 +253,9 @@ function paintHud(pop = false) {
   if (hp) {
     // 每層一段血條，由外層開始扣
     const L = g.level.layer!, all: number[] = [], rest: number[] = []; L.forEach((l, i) => { all[l] = (all[l] ?? 0) + 1; rest[l] = (rest[l] ?? 0) + (g.gone.has(i) ? 0 : 1); });
-    [...hp.children].forEach((e, l) => { (e.firstElementChild as HTMLElement).style.transform = `scaleX(${l < all.length ? rest[l] / all[l] : g.over ? 0 : (g.core || CORE) / CORE})`; }); hp.setAttribute('aria-label', t('left', { n: left }));
+    [...hp.children].forEach((e, l) => { const w = `scaleX(${l < all.length ? rest[l] / all[l] : g.over ? 0 : (g.core || CORE) / CORE})`; for (const x of e.children) (x as HTMLElement).style.transform = w; }); hp.setAttribute('aria-label', t('left', { n: left }));
   } else $('#prog').style.transform = `scaleX(${g.gone.size / n})`;
+  if (g.level.layer) (sound as unknown as { setPhase?(n: number): void }).setPhase?.(phase());
   sound.setIntensity(rush ? 0.75 : g.core ? 1 : g.level.layer ? 0.38 + (g.gone.size / n) * 0.6 : 0.08 + (g.gone.size / n) * 0.92);
   stage.setProgress(g.gone.size / n); back.setProgress(g.gone.size / n); geo.setProgress(g.gone.size / n);
 }
@@ -402,6 +403,7 @@ function bestFree(): number {
 // ── 出手 ──
 function tap(i: number) {
   if (g.over || g.gone.has(i)) return;
+  if (g.atk?.kind === 'guard' && g.atk.t > GRACE) { stage.wiggle(i); lashOut('guardHit'); return; }
   if (g.skill) {
     if (!g.pick.includes(i)) { stage.wiggle(i); sound.locked(); haptics.locked(); return; }
     const k = g.skill; g.energy--; arm(null); fire(i, k); return;
@@ -412,7 +414,7 @@ function tap(i: number) {
   }
   // 連動：任一邊被擋，就由被擋的那支去撞
   const j = !blocker(i) && mate(i) >= 0 && blocker(mate(i)) ? mate(i) : i, b = blocker(j);
-  if (b) { breakCombo(); if (g.charge >= 0) g.charge = Math.min(0.97, g.charge + 0.1); stage.bump(j, b.k, b.by); if (b.k >= (g.level.own?.[j] ?? 1e9)) toast(t('wallT'), true); if (j !== i) { stage.wiggle(i); toast(t('pairStuck'), true); } chainMark(i, 'bad'); if (!g.demo) { g.combo = 0; g.tone = -1; paintRun(); } return; }
+  if (b) { breakCombo(); stage.bump(j, b.k, b.by); if (b.k >= (g.level.own?.[j] ?? 1e9)) toast(t('wallT'), true); if (j !== i) { stage.wiggle(i); toast(t('pairStuck'), true); } chainMark(i, 'bad'); if (!g.demo) { g.combo = 0; g.tone = -1; paintRun(); } return; }
   fire(i);
 }
 /** 選技能：亮起可以選的箭；再按一次取消 */
@@ -460,7 +462,10 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   if (g.demo) return;
   hitCombo(n);
   if (level.layer) {
-    g.charge = Math.max(0, g.charge - 0.26 * n); if (cleared.length) { g.charge = 0; g.stun = 2; }
+    if (g.charge < 0) g.charge = 0;
+    const a = g.atk; if (a?.kind === 'mark') { a.ids = a.ids.filter(k => !g.gone.has(k)); if (!a.ids.length) counter(); }
+    if (cleared.length || g.gone.size === arrows.length) endAttack(2.4);
+    sound.thud(0.22);
     const k = level.spec.nest!.length - 1; if (level.layer[i] === k) { const all = level.layer.filter(x => x === k).length; stage.crackShell(level.layer.filter((x, j) => x === k && g.gone.has(j)).length / all); }
   }
   data.total += n; if (g.ref.mods === MOD.volley) data.stats.chain = Math.max(data.stats.chain, g.combo);
@@ -471,7 +476,7 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   if (!done) {
     // 技能放走的不再換能量，免得無限循環
     if (g.ref.mods === MOD.volley && how === 'tap' && Math.floor(g.combo / RUN) > Math.floor((g.combo - n) / RUN)) earn();
-    refreshBadges(); const me = g; cleared.forEach((f, k) => setTimeout(() => { if (g === me) { stage.faceClear(f); sound.face(); haptics.face(); back.pulse('face', 1); } }, 420 + k * 180));
+    refreshBadges(); const me = g; cleared.forEach((f, k) => setTimeout(() => { if (g === me) { stage.faceClear(f); sound.face(); if (level.layer) { sound.thud(0.85); haptics.smash(); } else haptics.face(); back.pulse('face', 1); } }, 420 + k * 180));
   }
   if (stage.isBox) data.stats.faces += cleared.length;
   // Boss：整層打完，換下一層登場
@@ -482,13 +487,44 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   store();
   if (stage.isBox) { const me = g; setTimeout(() => { if (g === me && !g.over && !stage.anyVisible()) { const k = bestFree(); if (k >= 0) stage.focus(k); } }, 420); }
 }
-// ── Boss 的反擊：火環燒滿一圈就扣心。放走箭壓回去一點，打破一面歸零並停兩秒 ──
-const ring = document.querySelector<SVGSVGElement>('#ring')!, [track, burn] = [...ring.children] as SVGCircleElement[];
-const chargeSec = () => ({ 4: 24, 5: 20, 6: 16 } as Record<number, number>)[g.level.spec.nest![0]] - (g.level.spec.nest!.length > 2 ? 2 : 0);
+// ── Boss 出招：外圈集滿氣就攻擊。鎖定要搶先放走，護盾要停手；接住就反擊，震飛兩支箭 ──
+interface Attack { kind: 'mark' | 'guard'; t: number; dur: number; ids: number[] }
+const ring = document.querySelector<SVGSVGElement>('#ring')!, [track, burn] = [...ring.children] as SVGCircleElement[], marks = document.querySelector<SVGSVGElement>('#mark')!;
+/** 層數越裡面、難度越高，出招越勤 */
+const phase = () => (g.core ? 2 : g.level.layer!.some((l, i) => !l && !g.gone.has(i)) ? 0 : 1);
+const pace = () => (({ 4: 11, 5: 9.5, 6: 8 }) as Record<number, number>)[g.level.spec.nest![0]] - (g.level.spec.nest!.length > 2 ? 1 : 0);
+/** 護盾剛張開的這幾秒還不算，免得手指已經按下去了 */
+const GRACE = 0.5;
+function attack() {
+  const p = phase(), k = g.turn++, slow = S.calm ? 1.5 : 1; g.charge = 0;
+  if ((p ? k % 2 : k % 3) === (p ? 1 : 2)) g.atk = { kind: 'guard', t: 0, dur: 2.2, ids: [] };
+  else {
+    const free = g.level.arrows.map((_, i) => i).filter(isFree).map(i => { const q = stage.project(headCell(i)); return { i, s: (q.front && stage.pick(q.x, q.y) === i ? 0 : 1) + Math.random() * 0.9 }; }).sort((a, b) => a.s - b.s);
+    const ids = free.slice(0, p ? 2 : 1).map(x => x.i); if (!ids.length) return;
+    g.atk = { kind: 'mark', t: 0, dur: (pace() * 0.35 + 1.8 + (ids.length - 1) * 1.4) * slow, ids }; ids.forEach(i => stage.wiggle(i));
+  }
+  const key = g.atk.kind === 'mark' ? 'atkMark' : 'atkGuard';
+  stage.guard(g.atk.kind === 'guard'); sound.pierceReady(); haptics.locked(); if (!g.told[key]) { g.told[key] = true; toast(t(key), true); } else live.textContent = t(key);
+}
+function endAttack(rest: number) { g.atk = null; g.charge = 0; g.stun = rest; stage.guard(false); }
+/** 接住了：重重打回去，再震飛兩支箭 */
+function counter() {
+  endAttack(2.4); stage.counter(); sound.thud(1); sound.pierce(); haptics.smash();
+  const me = g; [170, 300].forEach(ms => setTimeout(() => { if (g !== me || g.over || sheetOpen) return; const k = bestFree(); if (k >= 0) fire(k); }, ms));
+}
+function lashOut(key: Key = 'lash') { endAttack(1.6); breakCombo(); stage.lash(); sound.burn(); sound.thud(0.9); haptics.smash(); back.pulse('hit', 1); penalty(); if (g.hearts > 0) toast(t(key), true); }
+/** 鎖定的準星：外圈往箭頭縮，貼上就來不及了 */
+function paintMarks() {
+  const a = g.atk, ids = a?.kind === 'mark' ? a.ids : [];
+  while (marks.children.length > ids.length) marks.lastElementChild!.remove();
+  while (marks.children.length < ids.length) marks.insertAdjacentHTML('beforeend', '<g><circle/><circle/></g>');
+  ids.forEach((i, k) => { const q = stage.project(headCell(i)), r = Math.max(17, stage.cellPx * 0.62), [dot, shut] = [...marks.children[k].children] as SVGCircleElement[]; put(dot, q.x, q.y, r); put(shut, q.x, q.y, r * (1 + 2.4 * (1 - a!.t / a!.dur))); (marks.children[k] as SVGElement).style.opacity = q.front ? '1' : '.45'; });
+}
 function put(c: SVGCircleElement, x: number, y: number, r: number) { c.setAttribute('cx', x.toFixed(1)); c.setAttribute('cy', y.toFixed(1)); c.setAttribute('r', Math.max(0, r).toFixed(1)); }
 let lastBeat = 0;
 function bossLoop(dt: number) {
-  const on = !!g.level.layer && !g.demo && !g.over; ring.classList.toggle('on', on && (g.core > 0 || !S.zen)); if (!on) return;
+  const on = !!g.level.layer && !g.demo && !g.over; ring.classList.toggle('on', on && (g.core > 0 || !S.zen)); if (!on) { if (marks.firstChild) marks.replaceChildren(); return; }
+  if (g.core && marks.firstChild) marks.replaceChildren();
   const W = innerWidth, H = innerHeight, live = !sheetOpen && !document.hidden;
   if (g.core) {
     // 光圈每四拍縮到核心邊上一次；沒有聲音時自己數拍
@@ -498,16 +534,17 @@ function bossLoop(dt: number) {
     put(track, o.x, o.y, o.r * 1.08); put(burn, o.x, o.y, o.r * (1.08 + 1.7 * (1 - u))); burn.style.strokeDasharray = ''; burn.style.opacity = String(Math.min(1, u * 2.5)); ring.classList.toggle('hot', near); return;
   }
   const r = Math.min(W * 0.47, H * (W > H ? 0.455 : 0.35)); for (const c of [track, burn]) put(c, W / 2, H * 0.495, r);
-  if (live && g.charge >= 0 && !S.zen && g.gone.size < g.level.arrows.length) {
-    if (g.stun > 0) g.stun -= dt; else {
-      const sec = chargeSec(), was = Math.ceil((1 - g.charge) * sec); g.charge += Math.min(dt, 0.25) / sec; const now = Math.ceil((1 - g.charge) * sec);
-      if (now < was && now > 0 && now <= 3) sound.fuse(now);
-      if (g.charge >= 1) lashOut();
-    }
+  const a = g.atk;
+  if (live && !S.zen && g.gone.size < g.level.arrows.length) {
+    if (a) {
+      a.t += Math.min(dt, 0.25);
+      if (a.t >= a.dur) { if (a.kind === 'mark') lashOut(); else { endAttack(1.2); sound.unlockChime(); } }
+    } else if (g.stun > 0) g.stun -= dt;
+    else if (g.charge >= 0) { g.charge += Math.min(dt, 0.25) / pace(); if (g.charge >= 1) attack(); }
   }
-  const k = Math.max(0, g.charge); burn.style.opacity = ''; burn.style.strokeDasharray = `${(k * 6.2832 * r).toFixed(1)} 9999`; ring.classList.toggle('hot', k > 0.75);
+  // 出招時外圈變紅、倒著收，收完就結算
+  const k = g.atk ? 1 - g.atk.t / g.atk.dur : Math.max(0, g.charge); burn.style.opacity = ''; burn.style.strokeDasharray = `${(k * 6.2832 * r).toFixed(1)} 9999`; ring.classList.toggle('hot', !!g.atk); paintMarks();
 }
-function lashOut() { g.charge = 0; g.stun = 1.5; breakCombo(); stage.lash(); sound.burn(); haptics.hit(); back.pulse('hit', 1); penalty(); if (g.hearts > 0) toast(t('lash'), true); }
 /** 光圈貼在核心上的前後 0.31 秒都算準，換算成拍數，快歌不會比較難；安靜與禪模式不用對拍 */
 const onBeat = () => S.calm || S.zen || Math.abs(g.pos - Math.round(g.pos / 4) * 4) <= 0.31 * sound.bpm / 60 && g.pos > 2;
 /** Boss 的核心：殼全破之後現身，點 CORE 下打爆 */
@@ -519,7 +556,7 @@ function strike() {
   g.pos = 0;
   g.core--; const n = CORE - g.core, last = !g.core;
   g.over = last;
-  hitCombo(1); g.lastFly = performance.now(); stage.crackCore(n, last); sound.pierce(); sound.star(n * 2); haptics.hit(); paintHud();
+  hitCombo(1); g.lastFly = performance.now(); stage.crackCore(n, last); sound.thud(1); sound.pierce(); sound.star(n * 2); haptics.smash(); paintHud();
   if (last) { store(); void win(120); }
 }
 let medalQ = 0;
