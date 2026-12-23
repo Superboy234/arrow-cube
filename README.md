@@ -44,9 +44,9 @@
 
 <div align="center">
 
-<a href="docs/trailer.mp4"><img src="docs/trailer-poster.jpg" width="100%" alt="播放宣傳影片：Boss 的核心現身，光圈正往核心縮"></a>
+<a href="docs/trailer.mp4?raw=true"><img src="docs/trailer-poster.jpg" width="100%" alt="播放宣傳影片：Boss 的核心現身，光圈正往核心縮"></a>
 
-**[▶ 看完整影片](docs/trailer.mp4)**（44 秒，有聲音）· [直式版](docs/trailer-vertical.mp4)
+**[▶ 完整影片](docs/trailer.mp4?raw=true)** · [直式版](docs/trailer-vertical.mp4?raw=true)（44 秒，有聲音，點了會下載）
 
 <sub>影片與動圖都是遊戲實際畫面，配樂也是遊戲裡的曲子。最上面的橫幅是拿其中一關另外打光算的。</sub>
 
