@@ -36,6 +36,7 @@
 | `src/render/geo.ts` | 線框幾何與極簡背景，純 SVG 與 CSS |
 | `src/audio.ts`、`src/samples/` | 配樂引擎、音效、取樣。`SONG_IDS` 進輪播，每首都有 remix（代號加 `_r`），`BOSS_IDS` 只在 Boss 戰播，同樣有 remix，另分三個階段：`setPhase` 等到小節線才換，拍子不能斷，核心對拍靠它。玩家嫌過核心戰重複，新的 Boss 曲寫六段不同旋律（主題、主歌、加壓、換氣、副歌、終曲），`chart.ts` 的 `arrange` 會自動用上沒出場的段落 |
 | `src/music.ts` | 配樂選單、音樂包、輪播歌單，決定每一局播哪首。增減歌曲時把 `SET` 加一並補 `ADDED`，舊歌單才會補上新歌 |
+| `studio/` | 離線製作的 Boss 曲，另有自己的 `HANDOFF.md`；還沒接進遊戲 |
 | `src/eggs.ts` | 彩蛋 |
 | `src/changelog.ts` | 版本號與更新紀錄 |
 | `tools/precache.mjs` | 建置後產生 service worker |

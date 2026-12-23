@@ -1,5 +1,6 @@
-# 離線製作的 Boss 曲〈臨界〉：SAMPLES=素材資料夾 python3 song.py，產生 out.wav。需要 numpy、scipy、numba、soundfile、matplotlib
+# Boss 曲〈臨界〉：190 BPM、G 小調，最後升到降 B 小調。跑法與說明見 HANDOFF.md
 import sys; from dsp import *
+OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'out',''); os.makedirs(OUT,exist_ok=True)
 BPM=190; SX=60/BPM/4*SR; six=SX/SR; BARS=100; N=int((BARS*16)*SX+3.5*SR)
 at=lambda b,s=0:int(round((b*16+s)*SX))
 BUS={k:np.zeros((N,2)) for k in 'kick snare hat brk perc sub bass wall lead lead2 piano str brass arp chop fx'.split()}
@@ -89,9 +90,13 @@ def lh(b,ch,up=0,v=.8):
     _,r=CH[ch]
     for s,q in((0,0),(6,7),(8,12),(12,7)): put('piano',samp(PIANO,r+up-(0 if r<40 else 12)+q,six*5,v),at(b,s),1.,-.25)
 def strings(b,s,d,m,v=.8,hi=True): put('str',samp(VLN if hi else CEL,m,d*six,v,a=.03,r=.22,skip=.12),at(b,s)-int(.03*SR),1.,.25 if hi else -.25)
-def spic(b,s,m,v=.7): put('str',samp(SPIC if (int(s)//2)%2 else SPIC2,m,.25,v,r=.1),at(b,s),1.,-.3)
+def lag(bk,m,q=.4):  # 這個取樣要多久才響到四成，就提早多久下
+    x=bk[min(bk,key=lambda z:abs(z-m))]; e=np.sqrt(np.maximum(0,sg.fftconvolve(x[:int(.4*SR)].mean(1)**2,np.ones(220)/220,'full')[:int(.4*SR)])); return min(int(.055*SR),int(np.argmax(e>e[:int(.3*SR)].max()*q)))
+LAG={(id(b),k):lag(b,k) for b in (SPIC,SPIC2,TBN,HORN) for k in b}
+early=lambda bk,m:LAG[id(bk),min(bk,key=lambda z:abs(z-m))]
+def spic(b,s,m,v=.7): bk=SPIC if (int(s)//2)%2 else SPIC2; put('str',samp(bk,m,.25,v,r=.1),at(b,s)-early(bk,m),1.,-.3)
 def horns(b,s,d,ms,v=.7):
-    for m in ms: put('brass',samp(TBN if m<56 else HORN,m,d*six,v,a=.008,r=.14,skip=.05),at(b,s),1.,(m-55)/40)
+    for m in ms: put('brass',samp(TBN if m<56 else HORN,m,d*six,v,a=.008,r=.14,skip=.05),at(b,s)-max(0,early(TBN if m<56 else HORN,m)-int(.05*SR*.6)),1.,(m-55)/40)
 def arp(b,ch,up=0,v=1.,cut=5000,pat=(0,1,2,3,2,1,3,2)):
     c,_=CH[ch]
     for s in range(16):
@@ -115,13 +120,16 @@ for b in range(8):
     ch=TC[b]
     for i,(s,m) in enumerate(TH[b]):
         e=TH[b][i+1][0] if i+1<len(TH[b]) else 16; put('piano',samp(PIANO,m,(e-s)*six*1.3,.95),at(b,s),1.,.1); put('piano',samp(PIANO,m-12,(e-s)*six*1.2,.7),at(b,s),1.,-.1)
-    lh(b,ch,0,.8); 
+    # 開場一定要有東西數正拍，不然切分的旋律會被聽成正拍
+    for s in (0,4,8,12): put('piano',samp(PIANO,CH[ch][1]-(12 if CH[ch][1]>=40 else 0)+(12 if s%8 else 0),six*3.6,.95 if s==0 else .75),at(b,s),1.,-.25)
     for m in CH[ch][0][:3]: strings(b,0,16,m+(0 if b<4 else 12),.32+.04*b)
     if b>=4:
         for s in range(0,16,2): spic(b,s,CH[ch][1]+(12 if s%8 else 0),.35+.07*(b-4))
-        for s in (0,8): punch(b,s,.55)
-        for s in range(2,16,4): hat(b,s,.25)
+        for s in (2,6,10,14): hat(b,s,.09)
         arp(b,ch,0,.4,1500+600*(b-4))
+for b in range(8):
+    for s in (0,4,8,12): punch(b,s,(.42 if b<4 else .62)+.04*(b%4)); hat(b,s,.30 if b<4 else .34)
+    if b>=2: [put('snare',CLAP,at(b,s),.16+.05*(b-2)) for s in (4,12)]
 crash(0,0,.35); impact(0,0,.6); riser(4,8,.5); roll(7,0,8,.25,.5,2); roll(7,8,16,.5,.95,1); revcrash(8)
 # 8–24 主歌：碎拍、鋼琴跑句，合成器丟短句
 for q in range(16):
@@ -252,7 +260,7 @@ def lufs(x):
     y=sg.lfilter([1.53512485958697,-2.69169618940638,1.19839281085285],[1,-1.69065929318241,.73248077421585],x,axis=0); y=sg.lfilter([1,-2,1],[1,-1.99004745483398,.99007225036621],y,axis=0); h=int(.1*SR); p=(y**2).sum(1); c=np.concatenate([[0],np.cumsum(p)]); b=np.array([(c[i+4*h]-c[i])/(4*h) for i in range(0,len(p)-4*h,h)]); L=-.691+10*np.log10(b+1e-12); k=b[L>-70]; k=k[-.691+10*np.log10(k)>-.691+10*np.log10(k.mean())-10]; return -.691+10*np.log10(k.mean())
 base=mix/np.abs(mix).max(); drv=1.
 for _ in range(5): out=master(base,drv); L=lufs(out); drv*=10**((-9.0-L)/20)
-out=master(base,drv); out[-int(1.2*SR):]*=np.linspace(1,0,int(1.2*SR))[:,None]**1.5; sf.write('out.wav',out.astype(np.float32),SR,subtype='FLOAT')
+out=master(base,drv); out[-int(1.2*SR):]*=np.linspace(1,0,int(1.2*SR))[:,None]**1.5; sf.write(OUT+'critical.wav',out.astype(np.float32),SR,subtype='FLOAT')
 print('drive',round(drv,2),'LUFS',round(lufs(out),1),'peak',round(np.abs(out).max(),3),'len',round(N/SR,1))
 SEG=[('開場',0,8),('主歌',8,24),('堆疊',24,32),('主題',32,48),('中段',48,64),('二堆',64,72),('升調',72,88),('衝線',88,98)]
 for n,a,z in SEG:
@@ -269,4 +277,4 @@ for nm,b0,up,T in(('主題',32,0,TH),('升調',72,3,TH),('開場',0,0,TH),('中�
             m+=up; m-=12 if m>98 else 0; x=out[at(b0+q,st)+900:at(b0+q,st)+900+int(2.6*SX)].mean(1); F=np.abs(np.fft.rfft(x*np.hanning(len(x)),1<<16)); g=lambda z:sum(F[max(0,int(hz(z)*h*65536/SR)-6):int(hz(z)*h*65536/SR)+7].max() for h in(1,2,3)); v.append(20*np.log10(g(m)/np.mean([g(m+1.5),g(m-1.5),g(m+2.5),g(m-2.5)])))
     print(nm,'旋律突出',round(np.median(v),1),'dB，最弱一成',round(np.percentile(v,10),1))
 import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
-f,t,Z=sg.spectrogram(out.mean(1),SR,nperseg=4096,noverlap=2048); fig,ax=plt.subplots(2,1,figsize=(15,8)); ax[0].pcolormesh(t,f,10*np.log10(Z+1e-12),vmin=-95,vmax=-25,rasterized=True); ax[0].set_yscale('log'); ax[0].set_ylim(30,20000); [ax[0].axvline(a*16*six,c='w') for _,a,_ in SEG]; e=np.abs(out).max(1); k=len(e)//3000; ax[1].plot(np.arange(3000)*k/SR,e[:3000*k].reshape(3000,k).max(1),lw=.5); r=np.sqrt((out[:3000*k]**2).mean(1).reshape(3000,k).mean(1)); ax[1].plot(np.arange(3000)*k/SR,r); ax[1].set_xlim(0,t[-1]); ax[0].set_xlim(0,t[-1]); plt.tight_layout(); plt.savefig('spec.png',dpi=70)
+f,t,Z=sg.spectrogram(out.mean(1),SR,nperseg=4096,noverlap=2048); fig,ax=plt.subplots(2,1,figsize=(15,8)); ax[0].pcolormesh(t,f,10*np.log10(Z+1e-12),vmin=-95,vmax=-25,rasterized=True); ax[0].set_yscale('log'); ax[0].set_ylim(30,20000); [ax[0].axvline(a*16*six,c='w') for _,a,_ in SEG]; e=np.abs(out).max(1); k=len(e)//3000; ax[1].plot(np.arange(3000)*k/SR,e[:3000*k].reshape(3000,k).max(1),lw=.5); r=np.sqrt((out[:3000*k]**2).mean(1).reshape(3000,k).mean(1)); ax[1].plot(np.arange(3000)*k/SR,r); ax[1].set_xlim(0,t[-1]); ax[0].set_xlim(0,t[-1]); plt.tight_layout(); plt.savefig(OUT+'critical.png',dpi=70)

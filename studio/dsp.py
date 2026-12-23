@@ -1,8 +1,8 @@
 import numpy as np, numba as nb, scipy.signal as sg, soundfile as sf, glob, os, re
 SR=44100; rng=np.random.default_rng(190)
 hz=lambda m:440*2**((m-69)/12)
-# 素材：npm 套件 @minicut/music-samples-1、-2 解開到 m1/、m2/（VSCO 2 CE，CC0），路徑用環境變數 SAMPLES 指定
-DL=os.environ['SAMPLES'].rstrip('/')+'/'
+# 素材由 get_samples.py 下載到 samples/；放在別處就用環境變數 SAMPLES 指定
+DL=os.path.join(os.environ.get('SAMPLES') or os.path.join(os.path.dirname(os.path.abspath(__file__)),'samples'),'')
 def sos(kind,f,order=2,q=None):
     return sg.butter(order,np.array(f)/(SR/2),kind,output='sos')
 def filt(x,kind,f,order=2): return sg.sosfilt(sos(kind,f,order),x,axis=0)
