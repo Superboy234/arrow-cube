@@ -508,7 +508,7 @@ export class Stage {
     this.guide = new InstancedMesh(disc, dotMat(), 64);
     this.guide.count = 0; this.guide.visible = this.guide.frustumCulled = false; this.guide.renderOrder = 5;
     // 核心光：清得越多越亮，隔著外殼透出來
-    this.core = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
+    this.core = new Mesh(new CircleGeometry(1, 40), new ShaderMaterial({ // 圓片：方片的四個角全透明，白畫兩成
       transparent: true, depthWrite: false, depthTest: false, uniforms: { uCol: { value: new Color() }, uA: { value: 0 } },
       vertexShader: 'varying vec2 vU; void main(){ vU = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `uniform vec3 uCol; uniform float uA; varying vec2 vU; void main(){ float r = length(vU), g = pow(max(0.0, 1.0 - r), 2.2); gl_FragColor = vec4(uCol, g * uA);
