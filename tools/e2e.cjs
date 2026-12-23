@@ -63,10 +63,18 @@ ok('金箭', await p.evaluate(() => { const g = game.g, i = g.gold; if (i < 0 ||
 await p.evaluate(() => { game.start(game.freeRef('cube', 1, 0, 32), true); game.guest.invite('harbor', 0); }); await p.waitForTimeout(6000);
 const gp = await p.evaluate(() => { const r = document.querySelector('.guest svg').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); await p.touchscreen.tap(...gp); await p.waitForTimeout(200);
 ok('稀客', await p.evaluate(() => game.data.stats.guests === 1 && game.g.hearts === 3));
-for (let k = 0; k < 9; k++) { await T('touchStart', [[40, 420]]); for (let i = 1; i <= 6; i++) await T('touchMove', [[40 + i * 50, 420]]); await T('touchEnd', []); }
+await p.evaluate(async () => { for (let k = 0; k < 40 && !game.data.stats.dizzy; k++) { game.stage.turn(1.2, 0); game.stage.poke(); await new Promise(requestAnimationFrame); } });
 await p.waitForTimeout(400); ok('轉暈', await p.evaluate(() => game.data.stats.dizzy === 1));
 ok('只有平安夜與聖誕節下雪', await p.evaluate(() => { const b = document.querySelector('#bg'), f = d => (game.snow(b, true, new Date(2026, 11, d)), !!b.querySelector('.snow')); return f(24) && f(25) && !f(26) && !f(23); }));
 await p.evaluate(() => game.act('home')); await p.waitForTimeout(900); const lb = await p.locator('.logo').boundingBox(); for (let k = 0; k < 7; k++) { await p.touchscreen.tap(lb.x + 40, lb.y + lb.height / 2); await p.waitForTimeout(60); } ok('標題的箭', await p.evaluate(() => game.data.stats.logo === 1));
+// 曲名與長條圖
+await p.evaluate(() => { game.data.settings.song = 'joy'; game.start(game.freeRef('cube', 0, 0, 3), true); }); await p.waitForTimeout(3500);
+ok('曲名與長條圖', await p.evaluate(async () => { const h = () => [...document.querySelectorAll('.np i')].map(e => +e.style.transform.slice(7, -1)), seen = new Set(); let top = 0; for (let k = 0; k < 12; k++) { const b = h(); seen.add(b.join()); top = Math.max(top, ...b); await new Promise(r => setTimeout(r, 120)); } return document.querySelector('.np span').textContent.length > 0 && seen.size > 3 && top > 0.4; }));
+await p.evaluate(() => { game.data.settings.song = 'auto'; game.act('home'); }); await p.waitForTimeout(900);
+// 版本號與更新紀錄
+await p.locator('.ver').tap(); await p.waitForTimeout(500);
+ok('版本號打開更新紀錄', await p.evaluate(() => { const v = document.querySelector('.ver').textContent; return /^v\d+\.\d+\.\d+$/.test(v) && document.querySelector('.log h3').textContent.startsWith(v) && !document.querySelector('.ver i') && game.data.ver === v.slice(1); }));
+await p.evaluate(() => game.act('close')); await p.waitForTimeout(300);
 // 衝刺
 await p.evaluate(() => game.act('rush')); await p.waitForTimeout(2200);
 ok('衝刺換方塊並計分', await p.evaluate(async () => { const g = game.g; while (!g.over) game.tap(game.bestFree()); await new Promise(r => setTimeout(r, 2200)); return game.rush.cubes === 1 && game.rush.score >= 8 && game.g !== g && !game.g.over; }));

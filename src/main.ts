@@ -4,6 +4,7 @@ import { generate, type Level } from './core/gen.ts';
 import { backRay, tailDir } from './core/topo.ts';
 import { CHAPTER, genOf, KINDS, MOD, MODS, dailyRef, dayKey, freeRef, journeyKind, journeyRef, parseRef, refKey, rushRef, specFor, type Kind, type Ref } from './core/levels.ts';
 import { THEMES } from './themes.ts';
+import { LOG, VERSION } from './changelog.ts';
 import { SONG_IDS, Sound, type SongId } from './audio.ts';
 import { Backdrop } from './render/backdrop.ts';
 import { Geo, WALLS } from './render/geo.ts';
@@ -167,12 +168,15 @@ function loadDemo() {
   g = setup(freeRef('cube', 0), generate({ shape: { kind: 'box', a: 5, b: 5, c: 5 }, wrap: 0, len: [3, 8], bend: 0.5, hard: 0.3, locks: 0, links: 0, turns: 0, seed: (Math.random() * 1e9) | 0 }), true);
   insets(); stage.load(g.level, g.gone); stage.autoSpin = S.calm ? 0 : 0.28; demoAt = performance.now() + 1800;
 }
+/** 新版已經就緒，等回首頁時換上 */
+let stale = false;
 function goHome() {
+  if (stale) { location.reload(); return; }
   closeSheet(); setCoach(null); rush = null; guest.leave(); snow($('#bg'), !S.calm); award(); fx.innerHTML = ''; sound.play(S.song === 'auto' ? 'home' : S.song as SongId); sound.setIntensity(0); back.setProgress(0.6); geo.setProgress(0.6);
   const s = saved(), r = s && parseRef(s.key), today = data.daily[dayKey()], k = streak();
   const mainRef = r ?? journeyRef(data.next);
   const label = mainRef.mode === 'journey' ? t('level', { n: mainRef.n }) : mainRef.mode === 'daily' ? t('daily') : t(mainRef.kind);
-  ui.innerHTML = `<main class="home"><header><div><h1 class="logo">箭頭方塊${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t('tagline')}</p></div>
+  ui.innerHTML = `<main class="home"><header><div><h1 class="logo">箭頭方塊${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t('tagline')}</p><button class="ver" data-a="log" aria-label="${t('log')} v${VERSION}">v${VERSION}${data.ver === VERSION ? '' : '<i></i>'}</button></div>
     <button class="round" data-a="settings" aria-label="${t('settings')}">${ic(I.gear)}</button></header>
     <nav><button class="go" data-a="play"><span>${label}<small>${s ? t('resume') : t(mainRef.kind)}</small></span>${ic(I.go)}</button>
     <div class="tri"><button data-a="daily">${t('daily')}<small>${today ? t('done') : k ? t('streak', { n: k }) : t(dailyRef().kind)}</small></button>
@@ -205,7 +209,7 @@ function start(ref: Ref, fresh = false) {
   const title = ref.mode === 'journey' ? t('level', { n: ref.n }) : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}・${t(('d' + ref.diff) as Key)}`;
   const tool = (a: string, i: string, k: Key) => `<button data-a="${a}"><span class="round">${ic(i)}</span>${t(k)}</button>`;
   ui.innerHTML = `<div class="hud"><div class="top"><button class="round" data-a="home" aria-label="${t('home')}">${ic(I.back)}</button><div class="mid">${title}<small id="left"></small></div><div class="hearts" id="hearts" role="img"></div></div>
-    <div class="bar"><i id="prog"></i></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
+    <div class="bar"><i id="prog"></i></div><div class="np"><span>${t(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
     <div class="tools">${tool('restart', I.redo, 'restart')}${tool('hint', I.bulb, 'hint')}${ref.mods === MOD.volley || ref.mods === MOD.reverse ? `<div class="skills">${ref.mods === MOD.volley ? tool('volley', I.volley, 'volley') : tool('reverse', I.reverse, 'reverse')}<div class="en" id="en" role="img"></div></div>` : tool('view', I.view, 'view')}</div></div>`;
   applyTheme(chapterOf(ref)); dizzy.reset(); guest.leave();
   if (!rush && Math.random() < GUEST_ODDS) guest.invite(theme.id);
@@ -517,7 +521,12 @@ function settingsSheet() {
   sheet(`${head('settings')}<div class="scroll">${range('music')}${range('sfx')}${hapticKind === 'tick' ? `<p class="note" style="margin:0">${t('silent')}</p>` : ''}${tog('haptic', hapticKind === 'tick' ? 'hTick' : hapticKind === 'none' ? 'hNone' : undefined)}
     ${tog('zen', 'zenD')}${tog('calm')}<button class="row" data-a="keys"><span>${t('keys')}</span><span class="more">${ic(I.go)}</span></button>
     <div class="row">${t('lang')}<div class="chips" style="margin:0"><button class="chip" aria-pressed="${S.lang === 'zh'}" data-a="lang:zh">中文</button><button class="chip" aria-pressed="${S.lang === 'en'}" data-a="lang:en">English</button></div></div>
+    <button class="row" data-a="log"><span>${t('log')}<small>v${VERSION}</small></span><span class="more">${ic(I.go)}</span></button>
     <button class="row danger" data-a="wipe">${t('wipe')}</button></div>`);
+}
+function logSheet() {
+  data.ver = VERSION; persist(); $('.ver i', ui)?.remove();
+  sheet(`${head('log')}<div class="scroll log">${LOG.map((r, i) => `<h3>v${r.v}${i ? '' : `<b>${t('current')}</b>`}<time>${r.date.replaceAll('-', '/')}</time></h3><ul>${r[S.lang].map(x => `<li>${x}</li>`).join('')}</ul>`).join('')}</div>`);
 }
 function lookSheet() {
   const n = starSum(), th = ['auto', ...THEMES.map(x => x.id)].map(id => { const x = THEMES.find(y => y.id === id); return `<button class="chip" aria-pressed="${S.theme === id}" data-a="theme:${id}">${x ? `<b style="background:${x.arrows[0]};border-color:${x.bg[0]}"></b>` : ''}${t(id as Key)}</button>`; }).join('');
@@ -595,6 +604,7 @@ function act(a: string) {
     case 'levels': levelSheet(); break;
     case 'settings': settingsSheet(); break;
     case 'close': closeSheet(); break;
+    case 'log': logSheet(); break;
     case 'home': if (history.state === 'game') history.back(); else goHome(); break;
     case 'fk': fk = v as Kind; redraw(freeSheet); break;
     case 'fm': fm = +v; redraw(freeSheet); break;
@@ -754,6 +764,17 @@ new ResizeObserver(onSize).observe(field);
 
 // ── 主迴圈 ──
 let last = performance.now();
+/** 曲名旁的長條圖；減少動態時停在固定高度 */
+const BARS = 14, bands: number[] = new Array(BARS).fill(0);
+let npShown = '';
+function paintBars() {
+  const el = ui.querySelector('.np > div'); if (!el || document.hidden) return;
+  if (S.calm) bands.fill(S.music > 0 ? 0.35 : 0); else sound.spectrum(bands);
+  const key = bands.map(b => Math.round(b * 24)).join(), kids = el.children as HTMLCollectionOf<HTMLElement>;
+  if (key === npShown && kids[0].style.transform) return;
+  npShown = key; bands.forEach((b, i) => { kids[i].style.transform = `scaleY(${(0.12 + 0.88 * b).toFixed(3)})`; });
+}
+
 function loop(now: number) {
   requestAnimationFrame(loop);
   const dt = (now - last) / 1000; last = now;
@@ -769,6 +790,7 @@ function loop(now: number) {
     const s = Math.ceil(rush.left / 1000); if (s <= 10 && s < rush.tick && s > 0) sound.rushTick(s); rush.tick = s;
     if (rush.left <= 0) endRush();
   }
+  paintBars();
   if (stage.frame(dt)) {
     placeBadges(); const v = stage.view;
     if (!g.demo && !g.over && !rush && stage.isBox && dizzy.turn(v.yaw, dt)) {
@@ -789,4 +811,21 @@ if (link) { history.replaceState(null, '', location.pathname + location.search);
 requestAnimationFrame(loop);
 
 if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { game: { get g() { return g; }, stage, tap, blocker, isFree, bestFree, canReverse, locked, start, journeyRef, freeRef, dailyRef, data, sound, act, get rush() { return rush; }, fire, back, guest, snow, get chains() { return chains; }, get sel() { return sel; } } });
-if (import.meta.env.PROD && 'serviceWorker' in navigator) addEventListener('load', () => void navigator.serviceWorker.register('./sw.js').catch(() => {}));
+// 更新：新版下載好就換上。在首頁直接重新整理，遊玩中等回到首頁再換，不打斷這一局
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker, mine = import.meta.url.split('/').pop()!;
+  const check = () => void sw.getRegistration().then(r => r?.update()).catch(() => {});
+  sw.addEventListener('controllerchange', async () => {
+    // 剛接手的瞬間可能還讀到舊快取，隔一秒再確認；一直都是自己就代表這一頁已經是新版
+    for (let k = 0; ; k++) {
+      const html = await fetch('./', { cache: 'no-store' }).then(r => (r.ok ? r.text() : mine)).catch(() => mine);
+      if (!html.includes(mine)) break;
+      if (k === 3) return;
+      await wait(1000);
+    }
+    stale = true;
+    if ($('.home', ui) && !sheetOpen) location.reload();
+  });
+  addEventListener('load', () => void sw.register('./sw.js').catch(() => {}));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+}

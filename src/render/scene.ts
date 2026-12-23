@@ -10,8 +10,8 @@ import type { Theme } from '../themes.ts';
 import { SKINS, type Skin } from '../skins.ts';
 import { Track, EDGE, type Frame } from './track.ts';
 
-const K = 11;                  // 箭身每圈頂點數
-const CAP = 5;                 // 尾端與前端圓頭各幾圈
+const K = 13;                  // 箭身每圈頂點數
+const CAP = 6;                 // 尾端與前端圓頭各幾圈
 const TIP = 0.37, TAIL = -0.17; // 箭尖、箭尾相對格中心的位置
 const PULL = 0.13, T_PULL = 0.075, V0 = 3, ACC = 105, VMAX = 46; // 起飛：先往後縮，再加速到上限（格/秒）
 const T_FLIP = 0.26, T_LOCK = 0.55, T_BLOCK = 0.62;
@@ -31,7 +31,7 @@ function when(d: number) {
 }
 
 // ── 箭頭造型：把圓角三角形往內縮成一圈圈，先倒角，再緩緩隆起到中脊 ──
-const ARC = 7, SIDE = 2, LOOP = ARC * 3 + SIDE * 2 + 2, RINGS = 8, HV = LOOP * RINGS;
+const ARC = 9, SIDE = 2, LOOP = ARC * 3 + SIDE * 2 + 2, RINGS = 10, HV = LOOP * RINGS;
 interface HeadShape { z: Float32Array; x: Float32Array; y: Float32Array; n: Float32Array }
 type P2 = [number, number];
 function headShape(k: Skin): HeadShape {
@@ -50,18 +50,19 @@ function headShape(k: Skin): HeadShape {
   arc(W[1], -s, -Math.PI, r);
   put([r, 0], -Math.PI, r);
   const z = new Float32Array(HV), x = new Float32Array(HV), y = new Float32Array(HV), n = new Float32Array(HV * 3);
-  const h1 = hh * k.bevel, B = RINGS - 3;
+  // 圓潤款的倒角收在 62 度，斜率直接接上隆起的曲面，中間才不會有一道摺痕
+  const TOP = k.facet ? 2 : 4, h1 = hh * k.bevel, B = RINGS - 1 - TOP, am = k.facet ? Math.PI / 2 : 1.08, cm = k.facet ? 0 : Math.cos(am), sm = Math.sin(am);
   for (let q = 0; q < RINGS; q++) for (let i = 0; i < LOOP; i++) {
     const v = q * LOOP + i, c = core[i], m = nrm[i];
     let p: P2;
     if (q <= B) {
-      const a = (q / B) * Math.PI / 2, d = q === B ? 0 : rad[i] * Math.cos(a) ** k.box;
-      p = [c[0] + m[0] * d, c[1] + m[1] * d]; y[v] = h1 * Math.sin(a) ** k.box;
+      const a = (q / B) * am, d = q === B ? 0 : rad[i] * ((Math.cos(a) - cm) / (1 - cm)) ** k.box;
+      p = [c[0] + m[0] * d, c[1] + m[1] * d]; y[v] = h1 * (Math.sin(a) / sm) ** k.box;
     } else {
-      const u = (q - B) / 2;
+      const u = (q - B) / TOP;
       // 折面款：兩個平整斜面，脊線從後緣降到箭尖；其餘：圓潤隆起
       if (k.facet) { p = mix(c, [c[0], 0], u); y[v] = h1 + (hh - h1) * u * (1 - (c[0] - r) / (N[0] - r)); }
-      else { p = mix(c, [c[0] * 0.55 + hl * 0.18, 0], u); y[v] = h1 + (hh - h1) * Math.sin(u * Math.PI / 2); }
+      else { p = mix(c, [c[0] * 0.55 + hl * 0.18, 0], u); y[v] = h1 + (hh - h1) * (1 - (1 - u) ** 2); }
     }
     z[v] = p[0] - barb * Math.abs(p[1]) / hw; x[v] = p[1];
   }
@@ -163,7 +164,7 @@ const arrowMat = () => new ShaderMaterial({
         c += vec3(1.0) * (smoothstep(0.965, 0.985, nh) * 0.75 + pow(nh, 9.0) * 0.12);
       } else {                 // 圓潤：啞光釉，柔和主光、窄高光、天光邊
         c = base * shade * ao;
-        c += sky * (pow(nh, 14.0) * 0.07 + smoothstep(0.955, 0.995, nh) * 0.17);
+        c += sky * (pow(nh, 14.0) * 0.07 + smoothstep(0.94, 1.0, nh) * 0.17);
         c += base * rim * 0.22 * smoothstep(-0.2, 0.7, n.y + 0.3);
       }
       if (lk > 0.0) {
@@ -431,8 +432,8 @@ export interface LaunchOpts { back?: { dir: number; ray: number[] }; delay?: num
 const onBoard = (it: Item) => it.mode === 'rest' || it.mode === 'bump' || it.mode === 'intro';
 
 const GOLD = '#ffb81f';
-const STEP = 8; // 每個直角圓弧分幾段
-const MAXR = 400, knot = new Float64Array(MAXR);
+const STEP = 10; // 每個直角圓弧分幾段
+const MAXR = 600, knot = new Float64Array(MAXR);
 /** 箭身在弧長 a..b 之間該放截面的位置：只在圓弧上加密，而且固定在軌道上，移動時輪廓不會抖 */
 function knots(tk: Track, a: number, b: number): number {
   let n = 0; knot[n++] = a;
@@ -476,6 +477,8 @@ export class Stage {
   private insets = { top: 90, bottom: 110, left: 0, right: 0 };
   private fit = 1; private W = 1; private H = 1; private unit = 1;
   private clock = 0; private wake = 0.5; private dpr = 1; private slow = 0; private frames = 0;
+  /** 降解析度的試用期：剩幾幀、降之前與之後的平均幀時；沒有變快就還原，不再嘗試 */
+  private trial = 0; private dtAvg = 0.016; private dtWas = 0; private keepRes = false;
   private hold: { i: number; blocked: number; t: number } | null = null;
   private hint = -1;
   private dotOf = new Map<number, number>(); private show!: InstancedBufferAttribute;
@@ -519,10 +522,13 @@ export class Stage {
 
   resize() {
     this.W = this.canvas.clientWidth || innerWidth; this.H = this.canvas.clientHeight || innerHeight;
-    this.dpr = Math.min(devicePixelRatio || 1, 2);
+    if (!this.dpr || this.fullDpr() !== this.lastFull) { this.dpr = this.lastFull = this.fullDpr(); this.trial = 0; this.slow = 0; }
     this.applySize();
     this.refit();
   }
+  /** 完整解析度：普通螢幕也多取樣，箭的邊緣才平滑；總像素設上限，大螢幕才跑得動 */
+  private lastFull = 0;
+  private fullDpr() { return Math.max(1, Math.min(Math.max(devicePixelRatio || 1, 1.5), 2.5, Math.sqrt(6.5e6 / (this.W * this.H)))); }
   private applySize() {
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.W, this.H, false);
@@ -1018,7 +1024,9 @@ export class Stage {
       if (!it.locked && it.lock > 0) { it.lock = this.calm ? 0 : Math.max(0, it.lock - dt / T_LOCK); it.dirty = true; }
       if (it.shake > 0) { it.shake = Math.max(0, it.shake - dt * 2.6); side = Math.sin(it.shake * 26) * 0.09 * it.shake; it.dirty = true; }
       if (it.mode === 'intro') {
-        it.t += dt; it.dirty = true;
+        // 還沒輪到的只在一開始縮起來一次，不必每幀重算
+        if (it.t === 0 || it.t + dt > it.delay) it.dirty = true;
+        it.t += dt;
         const u = Math.min(1, Math.max(0, (it.t - it.delay) / 0.42)), e = 1 - (1 - u) ** 3;
         scale = Math.max(0.001, e * (1 + 0.18 * Math.sin(u * Math.PI)));
         if (u >= 1) it.mode = 'rest';
@@ -1094,9 +1102,17 @@ export class Stage {
   /** 連續掉幀就降解析度，不犧牲流暢度 */
   private adapt(dt: number) {
     if (++this.frames < 40) return;
+    this.dtAvg += (dt - this.dtAvg) * 0.05;
+    if (this.trial > 0) {
+      // 省電模式或 30 Hz 螢幕降了也不會變快，那就把畫質還回去
+      if (--this.trial === 0 && this.dtAvg > this.dtWas * 0.85) { this.keepRes = true; this.dpr = this.fullDpr(); this.applySize(); }
+      return;
+    }
+    if (this.keepRes) return;
     this.slow += dt > 0.0235 ? 1 : -0.6;
     this.slow = Math.max(0, this.slow);
-    if (this.slow > 45 && this.dpr > 1) { this.dpr = Math.max(1, this.dpr - 0.5); this.slow = 0; this.applySize(); }
+    const low = Math.max(1, this.fullDpr() * 0.7);
+    if (this.slow > 60 && this.dpr > low) { this.dpr = low; this.slow = 0; this.dtWas = this.dtAvg; this.trial = 90; this.applySize(); }
   }
   private drawGuide() {
     const h = this.hold!, it = this.items[h.i], tk = it.track;

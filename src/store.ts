@@ -2,6 +2,8 @@ export interface Settings { music: number; sfx: number; haptic: boolean; theme: 
 export interface Save { key: string; gone: number[]; failed: number[]; hearts: number; ms: number; hints: number; revived: boolean; gen?: number; energy?: number; tone?: number; combo?: number; gold?: number }
 export interface Stats { flawless: number; chain: number; faces: number; volley: number; reverses: number; keys: number; pairs: number; bends: number; rush: number; cubes: number; gold: number; /** 見過的稀客，每位一個位元 */ guests: number; logo: number; dizzy: number }
 export interface Data {
+  /** 看過更新紀錄的版本 */
+  ver?: string;
   v: 1; next: number; stars: Record<string, number>;
   daily: Record<string, { stars: number; ms: number }>;
   save: Save | null; seen: Record<string, 1>; settings: Settings; total: number; stats: Stats; medals: Record<string, 1>;

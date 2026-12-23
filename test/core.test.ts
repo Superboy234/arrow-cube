@@ -5,6 +5,8 @@ import { makeTopo, ray, backRay, tailDir, DIRS } from '../src/core/topo.ts';
 import { KINDS, dailyRef, dayKey, freeRef, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
 import { MASKS } from '../src/core/masks.ts';
 import { Track } from '../src/render/track.ts';
+import { readFileSync } from 'node:fs';
+import { LOG, VERSION } from '../src/changelog.ts';
 
 const refs = [...Array.from({ length: 150 }, (_, i) => journeyRef(i + 1)), ...KINDS.flatMap(k => [0, 1, 2, 3].flatMap(d => [1, 2, 3, 4].map(s => freeRef(k, d, [0, 1, 2, 4, 8, 16][(s + d) % 6], s * 9973)))),
   ...Array.from({ length: 40 }, (_, i) => dailyRef(dayKey(new Date(2027, 0, 1 + i))))];
@@ -105,4 +107,11 @@ test('機關：鑰匙先於鎖，連動成對，彎道會被用到，掉頭的�
     if (l.spec.locks) assert.ok(l.arrows.some(a => a.key >= 0) || l.arrows.length < 8, id + ' 沒鎖');
   }
   assert.ok(used > 20 && link > 8 && lock > 8 && back > 500, [used, link, lock, back].join());
+});
+
+test('版本號：更新紀錄由新到舊，並與 package.json 一致', () => {
+  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, VERSION);
+  const n = LOG.map(r => r.v.split('.').reduce((s, x) => s * 1000 + +x, 0));
+  assert.ok(n.every((x, i) => !i || x < n[i - 1]));
+  for (const r of LOG) assert.ok(/^\d{4}-\d\d-\d\d$/.test(r.date) && r.zh.length && r.zh.length === r.en.length);
 });

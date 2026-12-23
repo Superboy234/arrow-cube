@@ -394,6 +394,7 @@ export class Sound {
     this.duck = this.gain(1, this.master);
     this.music = this.gain(this.musicVol * 0.62, this.duck);
     this.sfx = this.gain(this.sfxVol, this.master);
+    this.scope = ctx.createAnalyser(); this.scope.fftSize = 2048; this.scope.smoothingTimeConstant = 0.72; this.music.connect(this.scope);
 
     const len = Math.floor(ctx.sampleRate * 2.6), ir = ctx.createBuffer(2, len, ctx.sampleRate), r = rng(9);
     for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { const u = i / len; lp += (r() * 2 - 1 - lp) * (0.55 - u * 0.45); d[i] = lp * (1 - u) ** 3.2; } }
@@ -414,6 +415,20 @@ export class Sound {
     this.start(ctx.currentTime + 0.12);
   }
 
+  private scope?: AnalyserNode; private spec = new Float32Array(1024);
+  /** 只看配樂的頻譜，由低到高寫進 out，0..1；已扣掉音量大小，沒聲音時全為 0 */
+  spectrum(out: number[]) {
+    const c = this.ctx as AudioContext | null;
+    if (!c || !this.scope || c.state !== 'running' || this.musicVol < 0.005) { out.fill(0); return; }
+    this.scope.getFloatFrequencyData(this.spec);
+    const hz = c.sampleRate / 2048, up = -20 * Math.log10(this.musicVol);
+    for (let i = 0; i < out.length; i++) {
+      const lo = 70 * 45 ** (i / out.length), hi = 70 * 45 ** ((i + 1) / out.length), a = Math.max(1, Math.round(lo / hz)), b = Math.max(a + 1, Math.round(hi / hz));
+      let m = -200; for (let k = a; k < b; k++) m = Math.max(m, this.spec[k]);
+      // 高頻天生較弱，每高八度補一點
+      out[i] = Math.max(0, Math.min(1, (m + up + Math.log2(lo / 70) * 4.2 + 70) / 46));
+    }
+  }
   volumes(music: number, sfx: number) {
     this.musicVol = music; this.sfxVol = sfx;
     if (!this.ctx) return;

@@ -207,3 +207,12 @@ body.calm .geo svg { animation: none !important; }
 @keyframes orbit { 0% { transform: translate(110px, -120px) scale(.9); } 25% { transform: translate(0, -92px) scale(1.25); } 50% { transform: translate(-110px, -120px) scale(.9); } 75% { transform: translate(0, -148px) scale(.6); } 100% { transform: translate(110px, -120px) scale(.9); } }
 body.calm .guest { left: 60%; animation: none; } body.calm .guest svg, body.calm #badges .gold svg, body.calm .dizzy i, body.calm .logo svg { animation: none !important; } body.calm .guest.hi { opacity: 0; }
 .logo { pointer-events: auto; cursor: default; }
+.ver { position: relative; pointer-events: auto; min-height: 44px; margin: -4px 0 0 -10px; padding: 0 10px; font-size: 14px; color: var(--soft); }
+.ver i { position: absolute; top: 12px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.log h3 { display: flex; align-items: center; gap: 10px; } .log h3 time { margin-left: auto; font-size: 14px; color: var(--soft); font-weight: 400; }
+.log h3 b { font-size: 13px; font-weight: 400; padding: 2px 9px; border-radius: 10px; background: var(--accent); color: var(--on); }
+.log ul { margin: 0 0 22px; padding-left: 1.2em; font-size: 16px; line-height: 1.6; } .log li::marker { color: var(--soft); }
+.np { position: absolute; top: calc(var(--st) + 80px); left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 9px; font-size: 13px; color: var(--soft); pointer-events: none; }
+.np > div { display: flex; align-items: flex-end; gap: 2px; height: 16px; } .np i { width: 3px; height: 100%; border-radius: 1.5px; background: var(--accent); transform: scaleY(.12); transform-origin: 50% 100%; }
+.hud:has(.run) .np { top: auto; bottom: calc(var(--sb) + 116px); }
+@media (max-height: 480px) and (orientation: landscape) { .np, .hud:has(.run) .np { top: auto; bottom: calc(var(--sb) + 14px); left: calc(var(--sl) + 18px); right: auto; } }

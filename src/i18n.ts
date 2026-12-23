@@ -2,7 +2,7 @@ import { data } from './store.ts';
 const T = {
   tagline: ['讓每一支箭都飛出去', 'Let every arrow fly'],
   level: ['第 {n} 關', 'Level {n}'], play: ['開始', 'Play'], resume: ['繼續', 'Resume'],
-  daily: ['每日一題', 'Daily'], free: ['自選', 'Free play'], levels: ['關卡', 'Levels'], settings: ['設定', 'Settings'],
+  daily: ['每日一題', 'Daily'], free: ['自選', 'Free play'], levels: ['關卡', 'Levels'], settings: ['設定', 'Settings'], log: ['更新紀錄', 'Update log'], current: ['目前', 'Current'],
   streak: ['連續 {n} 天', '{n}-day streak'], done: ['今天已完成', 'Done today'],
   flat: ['平面', 'Flat'], pic: ['圖形', 'Shapes'], cube: ['立方', 'Cube'], fold: ['翻稜', 'Over the edge'],
   flatD: ['最純粹的箭陣', 'The pure puzzle'], picD: ['愛心、貓、月亮…', 'Hearts, cats, moons…'],
