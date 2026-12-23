@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.19.1', date: '2026-12-24',
+    zh: ['修正第一次打 Boss 核心時，示範做對了也不會開打', '修正 Boss 核心的血條有時停在滿格'],
+    en: ['Fixed the first boss core fight getting stuck in its demo even when you did it right', 'Fixed the boss core health bar sometimes staying full'] },
   { v: '1.19.0', date: '2026-12-23',
     zh: ['Boss 核心戰重做：跟著曲子點、滑、按住轉彎、雙手一起按，一場大約一分鐘，越打越快', '核心戰漏太多會被震開，外殼長回一部分，打過的段落不用重來', '極限 Boss 的核心第一次被打爆會復活，外面多一層殼', 'Boss 新招式：放一塊彎道、打開一條可以翻過去的稜線、把箭補回來、連著鎖好幾支', '破一面不再讓 Boss 的氣歸零，而且破越多面它出招越快', 'Boss 血條加大，打掉一段會整條碎開', '提示與成就改成一行字，底線倒數 15 秒；同一句再出現會疊成 ×N，疊越多特效越強', '連擊越高，數字越華麗', '新增 15 個成就，難的有金色與彩色外框', '出招與核心戰改用圖形示範，不用讀字', '手機震動依手勢分成不同的感覺', '修正靠近轉角的翻稜路標缺一塊'],
     en: ['The boss core fight is rebuilt: tap, swipe, hold through turns and hit pairs in time with the song. It lasts about a minute and keeps speeding up', 'Miss too much and the core knocks you back and regrows part of its shell. Sections you have beaten stay beaten', 'The extreme boss revives the first time its core bursts, inside one more shell', 'New boss moves: it drops a curve, opens an edge arrows can cross, regrows arrows, and locks several at once', 'Breaking a side no longer resets the boss’s charge, and each broken side makes it attack faster', 'A bigger boss health bar that shatters piece by piece', 'Tips and medals are now one line with a 15-second countdown. Repeats stack as ×N, with stronger effects as they climb', 'The combo number gets flashier as it grows', '15 new medals. The hard ones come in gold and prismatic frames', 'Boss moves and the core fight are shown with shapes instead of text', 'Vibration now feels different for each gesture', 'Fixed edge signs near corners missing a piece'] },

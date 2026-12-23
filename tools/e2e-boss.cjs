@@ -63,4 +63,9 @@ ok('離開 Boss 戰換回平常的配樂與場景', await p.evaluate(() => !['bo
 await p.evaluate(() => game.start(game.freeRef('fold', 1, 0, 5), true)); await p.waitForTimeout(1500);
 ok('翻稜有路標，用完收掉', await p.evaluate(() => { const st = game.stage, F = st.folds, g = game.g, n = F.length; let k = 0; while (k++ < 200 && g.gone.size < g.level.arrows.length - 1) game.tap(game.bestFree()); return n > 0 && F.filter(f => f.users.some(u => u.size)).length < n && F.every(f => f.users.every(u => [...u].every(i => !g.gone.has(i)))); }));
 await p.waitForSelector('.stamp', { state: 'attached', timeout: 5000 }); ok('清空一面印出文字', true);
+// 第一次遇到核心戰：每一課做對就換下一課，教完要真的開打、血條會掉（1.19.0 曾經卡在第一課出不去）
+await p.evaluate(() => { game.data.seen.duel = 0; game.data.seen.mboss = 1; game.start(game.freeRef('cube', 0, 32, 9), true); }); await p.waitForTimeout(1800);
+await p.evaluate(() => { let k = 0; while (game.bestFree() >= 0 && k++ < 400) { game.g.stun = 9e9; game.g.atk = null; game.tap(game.bestFree()); } game.duel.auto = true; });
+await p.waitForFunction(() => game.duel.on && game.duel.teach === 0, null, { timeout: 60000 }); ok('核心戰：第一次先示範', true);
+ok('核心戰：示範做對就會教完並開打，血條會掉', await p.waitForFunction(() => game.duel.on && game.duel.teach < 0 && game.duel.hits > 3 && +document.querySelector('.hp .core i').style.transform.match(/[\d.]+/)[0] < 1, null, { timeout: 90000 }).then(() => true, () => false));
 ok('沒有例外 ' + errs.join('\n'), !errs.length); await b.close(); process.exit(bad ? 1 : 0); })();

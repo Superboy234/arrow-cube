@@ -155,7 +155,8 @@ export class Duel {
   // ── 教學：一次一種，跟著示範的手指做對才換下一個 ──
   private coach() {
     const S = this.c.steps, six = this.c.six, L = this.c.lead.length * S, l = this.live[0], done = l && (l.path ? l.dead && l.got > 0 && l.k >= l.path.length : l.got > 0);
-    if (done && this.now > l.end + 0.25) { this.teach++; this.live = []; if (this.teach > 2) { this.teach = -1; this.io.taught(); this.synced = false; this.build(); this.io.go(); } return; }
+    if (done && this.now <= l.end + 0.25) return; // 做對了先等一下；少了這行，下一輪示範會把它蓋掉，永遠教不完
+    if (done) { this.teach++; this.live = []; if (this.teach > 2) { this.teach = -1; this.io.taught(); this.synced = false; this.build(); this.io.go(); } return; }
     if (l && !done && this.now < l.end + 0.5) return;
     let cyc = Math.floor(this.now / six / L); while (((cyc + 0.5) * L) * six < this.now + 1.1) cyc++; if (cyc === this.lesson) return; this.lesson = cyc;
     const s = (cyc + 0.5) * L, n: Note = this.teach === 0 ? { s, kind: 'tap', lane: 1, pitch: 0 } : this.teach === 1 ? { s, kind: 'swipe', dir: 'R', lane: 1, pitch: 0 } : { s, kind: 'hold', lane: 1, pitch: 0, path: [{ s, lane: 1 }, { s: s + S * 0.5, lane: 2, dir: 'R' }, { s: s + S * 0.875, lane: 2 }] };
