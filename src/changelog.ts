@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.24.0', date: '2026-12-24',
+    zh: ['Boss 核心戰重畫：音符從核心射出來，箭往哪飛就往哪滑；下一個要打的是實心，後面的是空心', '核心戰用滑鼠單手就能打，不分左右，不用按著、快速劃過去也算滑', '修正按住的光帶一按下去就消失'],
+    en: ['The boss core fight has a new look. Notes shoot out from the core, you swipe the way each arrow flies, and the next note to hit is solid while later ones are hollow', 'The core fight now works with one hand on the mouse: click anywhere, and flick without holding the button to swipe', 'Fixed held notes fading out as soon as you pressed them'] },
   { v: '1.23.0', date: '2026-12-24',
     zh: ['音遊多了「箭頭」玩法：核心射出音符，用點、滑、按住跟著走打回去，成績跟四軌分開記', '音遊的難度重新安排，每一級只比前一級多一點，不會突然塞滿音符', '音遊選歌與遊玩更順，畫面卡住時按到的音也不會被算漏', 'Boss 核心戰後段沒那麼密了，音樂和速度都沒變', '核心戰被震開後會越來越寬鬆，外殼也長回得更少，多試幾次一定過得去', '修正連擊數字變大時壓到曲名'],
     en: ['The rhythm game has a new Arrows mode: the core fires notes and you tap, swipe and hold to send them back. Scores are kept apart from Four Lanes', 'Rhythm game difficulty is rebuilt, so each level is only a little busier than the last, with no sudden bursts', 'Picking songs and playing the rhythm game are smoother, and a stutter no longer turns a note you hit into a miss', 'The later parts of the boss core fight are less crowded. The music and tempo are unchanged', 'Each time the core knocks you back it gets more forgiving and regrows less shell, so you can always get through with a few more tries', 'Fixed large combo numbers covering the song name'] },

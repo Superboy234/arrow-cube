@@ -34,6 +34,8 @@ const CORNER: Seat[] = [{ x: -0.74, y: 0.72 }, { x: -0.74, y: -0.72 }, { x: 0.74
 const TAU = Math.PI * 2;
 /** 滑多遠才算：手指、按著滑鼠、沒按就劃過去 */
 const FLICK = { touch: 22, drag: 16, sweep: 36 };
+/** 滑鼠停這麼久再動就是新的一劃；只看位移的話，停一下再用力甩，第一步就超過門檻，會一直當成上一劃 */
+const REST = 0.06;
 const left = (lane: number) => lane < 2;
 export const turnBy = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 const LAG = 'arrow-cube-lag';
@@ -107,7 +109,7 @@ export class Duel {
   }
   /** 滑鼠的位置與最近的軌跡 */
   private track(x: number, y: number, t: number, on: boolean) {
-    const m = this.mouse ??= { x, y, seen: 0, on, hist: [], used: null }; m.x = x; m.y = y; m.on = on; m.seen = this.perf; m.hist.push({ x, y, t }); while (m.hist.length > 2 && t - m.hist[0].t > 0.09) m.hist.shift(); return m;
+    const m = this.mouse ??= { x, y, seen: 0, on, hist: [], used: null }; if (t - (m.hist[m.hist.length - 1]?.t ?? t) > REST) m.used = null; m.x = x; m.y = y; m.on = on; m.seen = this.perf; m.hist.push({ x, y, t }); while (m.hist.length > 2 && t - m.hist[0].t > 0.09) m.hist.shift(); return m;
   }
   /** 沒按著的滑鼠劃過去：方向對、時間對就算，其他一律不罰 */
   private sweep(x: number, y: number, t: number) {
@@ -117,7 +119,7 @@ export class Duel {
     m.used = ang; this.hand0 = { x, y }; const e = s.n.last ? 0 : t - s.t; this.judge(s, e); if (s.need > 0) this.judge(s, e); return true;
   }
   move(id: number, x: number, y: number, stamp: number, solo = false) {
-    if (!this.on) return false; const f = this.fingers.get(id), t = this.at(stamp); if (!f) return solo && this.sweep(x, y, t); if (solo) this.track(x, y, t, true); f.x = x; f.y = y; f.hist.push({ x, y, t }); while (f.hist.length > 2 && t - f.hist[0].t > 0.12) f.hist.shift();
+    if (!this.on) return false; const f = this.fingers.get(id), t = this.at(stamp); if (!f) return solo && this.sweep(x, y, t); if (solo) { this.track(x, y, t, true); if (t - f.hist[f.hist.length - 1].t > REST) f.used = null; } f.x = x; f.y = y; f.hist.push({ x, y, t }); while (f.hist.length > 2 && t - f.hist[0].t > 0.12) f.hist.shift();
     for (const l of this.live) if (l.id === id && l.path) { const p = l.path[l.k]; if (p?.dir) l.far = Math.max(l.far, (x - l.ax) * p.dir); if (p?.dir && (x - l.ax) * p.dir < 0) l.ax = x; }
     const a = f.hist[0], dx = x - a.x, dy = y - a.y, dist = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
     if (f.used !== null && (dist < 7 || (dist > 14 && turnBy(ang, f.used) > 1.2))) f.used = null;
