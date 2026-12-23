@@ -1096,7 +1096,6 @@ export class Sound {
   private impact({ k, bar, t, s, part }: Q, v: number) {
     if (!part || k || bar % 8 || !s) return;
     this.osc('sine', 110, t, t + 1.1, this.env(v, t, 0.004, 1, this.deck.dry)).frequency.exponentialRampToValueAtTime(34, t + 0.7);
-    this.nz(t, 0.9, v * 0.35, 'lowpass', 1800, 0.5, this.deck.wet, 0.004);
   }
 
   /** 稜鏡：主奏多一層高八度的切片，和弦底下墊粗低音，句尾用三連切片甩出去 */
@@ -1122,11 +1121,11 @@ export class Sound {
     if (half) { if (bar < 7 && k % 2) this.stab(c[(k >> 1) % 4] + 24, t, six * 0.6, 0.03 + bar * 0.008, 1800 + bar * 400, k % 4 === 1 ? 0.6 : -0.6); if (bar < 7 && k === 0) this.line(q, 0.1); return; }
     this.impact(q, 0.3);
     if (!part && [0, 3, 6, 10].includes(k)) for (const n of k % 4 ? [c[3]] : [c[1], c[3]]) this.piano(n + (n < 59 ? 12 : 0), t, (k ? 0.11 : 0.14) + x * 0.02, 0.12, -0.2);
-    if (!part && k === 0) this.line(q, 0.08 + x * 0.04);
+    if (!part && k === 0 && bar < 7) this.line(q, 0.08 + x * 0.04);
     if (part && note) { if (note < 86) this.stab(note + 12, t, six * 1.6, 0.045 + x * 0.015, 4200, 0.35); if (k % 8 === 0) this.stab(under(note, c), t, six * 2.4, 0.06, 3400, -0.3); }
     // 主奏空著的格子，遠處接一句
     if (part && !note && bar % 2 && [5, 7, 10, 13].includes(k)) this.chip(this.square, c[k % 4] + 12, t, six * 0.8, 0.05, -0.5, d.lead);
-    if (part && k % 4 === 1) this.oldSynthBass(low + 12, t, six * 0.7, 0.06, 500 + x * 900);
+    if (part && k % 4 === 1) this.osc('sawtooth', hz(low + 12), t, t + six * 0.8, this.env(0.05, t, 0.004, six * 0.7, this.low(700 + x * 900, 1, d.dry)));
     if (k === 4 || k === 12) this.nz(t, 0.08, 0.06, 'highpass', 2400, 0.5, d.wet);
     if (part && k % 4 === 0) this.nz(t, 0.14, 0.028, 'bandpass', 6600, 0.9, d.dry, 0.002);
     if (bar === 3 && k >= 12) this.tom(t, 230 - (k - 12) * 32, 0.16, 0.16);
