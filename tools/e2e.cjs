@@ -47,6 +47,8 @@ await p.evaluate(() => game.start(game.freeRef('cube', 1, 1, 77), true)); await 
 ok('鑰匙開鎖', await p.evaluate(() => { const g = game.g, i = g.level.arrows.findIndex(a => a.key >= 0), k = g.level.arrows[i].key, h = g.hearts; game.tap(i); const kept = !g.gone.has(i) && g.hearts === h && game.locked(i); let n = 0; while (!g.gone.has(k) && n++ < 90) game.tap(game.isFree(k) ? k : game.bestFree()); return kept && !game.locked(i); }));
 await p.evaluate(() => game.start(game.freeRef('cube', 2, 2, 5), true)); await p.waitForTimeout(1500);
 ok('連動一起走', await p.evaluate(() => { const g = game.g, i = g.level.arrows.findIndex(a => a.link >= 0), m = g.level.arrows[i].link; let n = 0; while (!g.gone.has(i) && n++ < 90) game.tap(game.isFree(i) ? i : game.bestFree()); return g.gone.has(m); }));
+await p.evaluate(() => game.start(game.freeRef('cube', 2, 2, 5), true)); await p.waitForTimeout(1500);
+ok('鎖鏈畫出來且隨配對消失', await p.evaluate(() => { const g = game.g, n = game.chains.length, pairs = g.level.arrows.filter(a => a.link >= 0).length / 2, d = game.chains[0].el.children[0].getAttribute('d'); let k = 0; while (game.chains.length === n && k++ < 90) game.tap(game.bestFree()); return n === pairs && /^M[\d.-]+ /.test(d) && game.chains.length === n - 1; }));
 await p.evaluate(() => game.start(game.freeRef('cube', 2, 8, 8), true)); await p.waitForTimeout(1500);
 ok('同色四連換能量，換色重算', await p.evaluate(() => { const g = game.g, A = g.level.arrows, f = c => A.findIndex((a, i) => (c < 0 || a.color === c) && game.isFree(i)), e = g.energy; let n = 0; while (g.energy === e && n++ < 60) { const i = f(g.tone); game.tap(i >= 0 ? i : f(-1)); } const up = g.energy === e + 1 && g.combo % 4 === 0; const o = A.findIndex((a, i) => a.color !== g.tone && game.isFree(i)); game.tap(o); return up && g.combo === 1; }));
 await p.click('[data-a=volley]'); await p.waitForTimeout(300); const on = await p.evaluate(() => game.g.skill); await p.click('[data-a=volley]'); ok('技能可以取消且不耗能', on === 'volley' && await p.evaluate(() => !game.g.skill && game.g.energy === 2));
@@ -55,6 +57,16 @@ ok('沒能量不能用', await p.evaluate(() => { game.g.energy = 0; game.act('v
 await p.evaluate(() => game.start(game.freeRef('cube', 2, 16, 8), true)); await p.waitForTimeout(1500);
 ok('掉頭飛走', await p.evaluate(() => { const g = game.g, e = g.energy, h = g.hearts; game.act('reverse'); const i = g.pick[0]; if (i === undefined) return false; const was = game.isFree(i); game.tap(i); return !was && g.gone.has(i) && g.energy === e - 1 && g.hearts === h; }));
 for (const w of ['geo', 'dots', 'halo', 'off', 'scene']) { await p.evaluate(w => game.act('bg:' + w), w); ok('背景 ' + w, await p.evaluate(w => document.querySelector('.geo').dataset.w === w && (document.querySelector('#b').style.display !== 'none') === (w === 'scene'), w)); }
+// 彩蛋
+await p.evaluate(() => { game.data.save = null; const R = Math.random; Math.random = () => 0.01; game.start(game.freeRef('cube', 1, 0, 31), true); Math.random = R; }); await p.waitForTimeout(1500);
+ok('金箭', await p.evaluate(() => { const g = game.g, i = g.gold; if (i < 0 || !document.querySelector('#badges .gold')) return false; let n = 0; while (!g.gone.has(i) && n++ < 90) game.tap(game.isFree(i) ? i : game.bestFree()); return game.data.stats.gold === 1; }));
+await p.evaluate(() => { game.start(game.freeRef('cube', 1, 0, 32), true); game.guest.invite('harbor', 0); }); await p.waitForTimeout(6000);
+const gp = await p.evaluate(() => { const r = document.querySelector('.guest svg').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); await p.touchscreen.tap(...gp); await p.waitForTimeout(200);
+ok('稀客', await p.evaluate(() => game.data.stats.guests === 1 && game.g.hearts === 3));
+for (let k = 0; k < 9; k++) { await T('touchStart', [[40, 420]]); for (let i = 1; i <= 6; i++) await T('touchMove', [[40 + i * 50, 420]]); await T('touchEnd', []); }
+await p.waitForTimeout(400); ok('轉暈', await p.evaluate(() => game.data.stats.dizzy === 1));
+ok('只有平安夜與聖誕節下雪', await p.evaluate(() => { const b = document.querySelector('#bg'), f = d => (game.snow(b, true, new Date(2026, 11, d)), !!b.querySelector('.snow')); return f(24) && f(25) && !f(26) && !f(23); }));
+await p.evaluate(() => game.act('home')); await p.waitForTimeout(900); const lb = await p.locator('.logo').boundingBox(); for (let k = 0; k < 7; k++) { await p.touchscreen.tap(lb.x + 40, lb.y + lb.height / 2); await p.waitForTimeout(60); } ok('標題的箭', await p.evaluate(() => game.data.stats.logo === 1));
 // 衝刺
 await p.evaluate(() => game.act('rush')); await p.waitForTimeout(2200);
 ok('衝刺換方塊並計分', await p.evaluate(async () => { const g = game.g; while (!g.over) game.tap(game.bestFree()); await new Promise(r => setTimeout(r, 2200)); return game.rush.cubes === 1 && game.rush.score >= 8 && game.g !== g && !game.g.over; }));

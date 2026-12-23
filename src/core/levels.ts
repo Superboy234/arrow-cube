@@ -16,6 +16,8 @@ export type Mod = keyof typeof MOD;
 export const MODS = Object.keys(MOD) as Mod[];
 /** 關卡內容改版時加一：舊存檔的箭編號對不上，必須作廢 */
 export const GEN = 3;
+/** 連動的配對方式後來改過，只有這種玩法的舊進度作廢 */
+export const genOf = (r: { mods: number }) => (r.mods & MOD.pair ? 4 : GEN);
 
 /** x：0 入門 .. 1 極限 */
 export function makeSpec(kind: Kind, x: number, seed: number, mods = 0): Spec {
@@ -41,7 +43,7 @@ export function makeSpec(kind: Kind, x: number, seed: number, mods = 0): Spec {
   return {
     shape, wrap: kind === 'fold' ? 1 : 0, len, bend, hard, seed,
     locks: mods & MOD.lock ? (x > 0.45 ? 2 : 1) : 0,
-    links: mods & MOD.pair ? (x > 0.45 ? 2 : 1) : 0, turns: mods & MOD.turn ? Math.max(3, Math.round(cells * 0.03)) : 0, chain: !!(mods & MOD.volley),
+    links: mods & MOD.pair ? Math.min(9, Math.max(3, Math.round(cells * 0.035))) : 0, turns: mods & MOD.turn ? Math.max(3, Math.round(cells * 0.03)) : 0, chain: !!(mods & MOD.volley),
   };
 }
 

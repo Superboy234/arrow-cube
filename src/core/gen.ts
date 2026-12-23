@@ -179,9 +179,12 @@ function build(spec: Spec, t: Topo, seed: number): Level {
   }
 
   // 連動：兩支互不擋路，綁定後重新驗證
-  for (let k = 0, tries = 0; k < spec.links && tries < 60; tries++) {
+  const mid = (i: number) => t.pos[arrows[i].cells[arrows[i].cells.length >> 1]], sh = t.shape, reach = 0.62 * (sh.kind === 'flat' ? Math.max(sh.w, sh.h) : Math.max(sh.a, sh.b, sh.c));
+  for (let k = 0, tries = 0; k < spec.links && tries < 400; tries++) {
     const a = (r() * arrows.length) | 0, b = (r() * arrows.length) | 0;
     if (a === b || arrows[a].link >= 0 || arrows[b].link >= 0) continue;
+    // 盡量挑近的，鎖鏈才看得到兩頭
+    if (tries < 300 && Math.hypot(...mid(a).map((v, n) => v - mid(b)[n])) > reach) continue;
     if (rays[a].some(c => occ[c] === b) || rays[b].some(c => occ[c] === a)) continue;
     // 路線共用格子會在空中對撞
     if (rays[a].some(c => rays[b].includes(c))) continue;
