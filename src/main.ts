@@ -73,7 +73,7 @@ function applySettings() {
   sound.volumes(S.music, S.sfx); haptics.on = S.haptic; stage.calm = S.calm; stage.setSkin(S.skin);
   fpsEl.hidden = !S.fps; wakeUp(); back.setEco(S.quality === 'save'); back.setCalm(S.calm); back.setPaused(S.bg !== 'scene'); $('#b').style.display = S.bg === 'scene' ? '' : 'none';
   document.body.classList.toggle('calm', S.calm);
-  document.documentElement.lang = S.lang === 'zh' ? 'zh-Hant' : 'en';
+  document.documentElement.lang = S.lang === 'zh' ? 'zh-Hant' : 'en'; document.title = t('title');
   if (S.haptic && hapticKind === 'tick') field.htmlFor = 'sw'; else field.htmlFor = 'none';
 }
 
@@ -232,7 +232,7 @@ function goHome() {
   const s = saved(), r = s && parseRef(s.key), today = data.daily[dayKey()], k = streak();
   const mainRef = r ?? journeyRef(data.next);
   const label = mainRef.mode === 'journey' ? t('level', { n: mainRef.n }) : mainRef.mode === 'daily' ? t('daily') : t(mainRef.kind);
-  ui.innerHTML = `<main class="home"><header><div><h1 class="logo">箭頭方塊${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t('tagline')}</p><button class="ver" data-a="log" aria-label="${t('log')} v${VERSION}">v${VERSION}${data.ver === VERSION ? '' : '<i></i>'}</button></div>
+  ui.innerHTML = `<main class="home"><header><div><h1 class="logo">${t('name')}${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t('tagline')}</p><button class="ver" data-a="log" aria-label="${t('log')} v${VERSION}">v${VERSION}${data.ver === VERSION ? '' : '<i></i>'}</button></div>
     <div class="acts"><button class="round" data-a="music" aria-label="${t('musicMenu')}">${ic(Music.icon)}</button><button class="round" data-a="settings" aria-label="${t('settings')}">${ic(I.gear)}</button></div></header>
     <nav><button class="go" data-a="play"><span>${label}<small>${s ? t('resume') : t(mainRef.mods ? modKey(mainRef.mods) : mainRef.kind)}</small></span>${ic(I.go)}</button>
     <div class="tri"><button data-a="daily">${t('daily')}<small>${today ? t('done') : k ? t('streak', { n: k }) : t(dailyRef().kind)}</small></button>
@@ -267,7 +267,7 @@ function start(ref: Ref, fresh = false) {
     if (!ref.mods && Math.random() < GOLD_ODDS) g.gold = (Math.random() * level.arrows.length) | 0;
   }
   if (wasHome && history.state !== 'game') history.pushState('game', '');
-  const title = ref.mode === 'journey' ? t('level', { n: ref.n }) + (ref.mods ? `・${t(modKey(ref.mods))}` : '') : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}・${t(('d' + ref.diff) as Key)}`;
+  const title = ref.mode === 'journey' ? t('level', { n: ref.n }) + (ref.mods ? `${dot()}${t(modKey(ref.mods))}` : '') : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}${dot()}${t(('d' + ref.diff) as Key)}`;
   const tool = (a: string, i: string, k: Key) => `<button data-a="${a}"><span class="round">${ic(i)}</span>${t(k)}</button>`;
   ui.innerHTML = `<div class="hud"><div class="top"><button class="round" data-a="home" aria-label="${t('home')}">${ic(I.back)}</button><div class="mid">${title}<small id="left"></small></div><div class="hearts" id="hearts" role="img"></div></div>
     ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${level.spec.nest.map(() => '<b><i></i><u></u></b>').join('')}<b class="core"><i></i><u></u></b></div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${t(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
@@ -290,7 +290,7 @@ let leftShown = '';
 /** 剩幾支；開了計時就接在後面 */
 function paintLeft() {
   const el = $('#left', ui); if (!el) return;
-  const s = (rush ? `${t('score')} ${rush.score}` : g.core ? t('coreHit') : t('left', { n: g.level.arrows.length - g.gone.size })) + (S.clock && !rush ? `・${clock(g.ms)}` : '');
+  const s = (rush ? `${t('score')} ${rush.score}` : g.core ? t('coreHit') : t('left', { n: g.level.arrows.length - g.gone.size })) + (S.clock && !rush ? `${dot()}${clock(g.ms)}` : '');
   if (s !== leftShown || !el.textContent) el.textContent = leftShown = s;
 }
 function paintHud(pop = false) {
@@ -425,12 +425,15 @@ function setCoach(id: string | null, key?: Key, cell = -1, ttl = 0, up = false) 
   if (ttl) coachTimer = window.setTimeout(() => setCoach(null), ttl);
   stage.poke();
 }
+/** 標題裡的間隔點：全形的只給中文用 */
+const dot = () => (S.lang === 'zh' ? '・' : ' · ');
 const once = (k: string) => { if (data.seen[k]) return false; data.seen[k] = 1; persist(); return true; };
 const headCell = (i: number) => { const c = g.level.arrows[i].cells; return c[c.length - 1]; };
 function intro() {
   if (g.over || g.demo) return;
   const { ref } = g;
   if (ref.mods && once(modKey(ref.mods))) setCoach('mode', (modKey(ref.mods) + 'D') as Key, -1, 6500);
+  else if (rush && !rush.cubes && once('rush')) setCoach('rush', 'rushTip', -1, 4000);
   else if (ref.kind === 'cube' && once('cube')) setCoach('spin', 'c4');
   else if (ref.mode === 'journey' && ref.n === 1 && !g.gone.size) { const i = bestFree(); if (i >= 0) setCoach('tap', 'c1', headCell(i)); }
   else if (ref.mode === 'journey' && ref.n === 2 && once('hold')) setCoach('hold', 'c3', headCell(bestFree()));
@@ -663,7 +666,7 @@ function toast(s: string, up = false) {
   if (!$('.hud', ui) && !$('.sheet', ui)) return;
   ui.querySelectorAll('.coach').forEach(e => e.remove());
   ui.insertAdjacentHTML('beforeend', `<div class="coach ${up ? 'up' : ''}">${s}</div>`); live.textContent = s;
-  clearTimeout(toastTimer); toastTimer = window.setTimeout(() => ui.querySelectorAll('.coach').forEach(e => e.remove()), 1900);
+  clearTimeout(toastTimer); toastTimer = window.setTimeout(() => ui.querySelectorAll('.coach').forEach(e => e.remove()), Math.max(1900, 700 + s.length * (S.lang === 'zh' ? 170 : 55))); // 長句停久一點，看得完
 }
 
 /** 結算畫面：從生涯紀錄關回來時還原 */
@@ -804,9 +807,9 @@ async function share() {
   const shell = (window as unknown as { webkit?: { messageHandlers?: { share?: { postMessage(s: string): void } } } }).webkit?.messageHandlers?.share;
   if (shell) { shell.postMessage(`${text} ${url}`); return; } // iOS 下載版的分享選單
   try {
-    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: '箭頭方塊', text, url });
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: t('name'), text, url });
     else { await navigator.clipboard.writeText(`${text} ${url}`); toast(t('copied')); }
-  } catch { /* 使用者取消分享 */ }
+  } catch (e) { if ((e as Error).name !== 'AbortError') prompt(t('copyBad'), url); } // 自己取消的就安靜，其他情況把連結攤開
 }
 
 let wipeArm = false, resetArm = false, askT = -9e9;
@@ -862,7 +865,7 @@ function act(a: string) {
     case 'opt': { const [k, x] = a.split(':').slice(1), o = OPTS[k as Opt]; if (o && (o as readonly string[]).includes(x)) { (S as unknown as Record<string, string>)[k] = x; persist(); applySettings(); redraw(settingsSheet); } break; }
     case 'full': if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); break;
     case 'backup': backupSheet(); break;
-    case 'copy': { const x = $<HTMLTextAreaElement>('.code', ui), old = () => { x.select(); document.execCommand('copy'); }; (navigator.clipboard?.writeText(x.value) ?? Promise.reject()).catch(old).then(() => toast(t('codeCopied'))); break; }
+    case 'copy': { const x = $<HTMLTextAreaElement>('.code', ui), old = () => { x.select(); return document.execCommand('copy'); }; (navigator.clipboard?.writeText(x.value).then(() => true) ?? Promise.reject()).catch(old).then(ok => toast(t(ok ? 'codeCopied' : 'copyBadCode'))); break; }
     case 'restore': if (restore($<HTMLTextAreaElement>('.code', ui).value)) location.reload(); else toast(t('codeBad'), true); break;
     case 'defaults': if (!resetArm) { resetArm = true; $('[data-a=defaults]', ui).textContent = t('defaultsQ'); } else { Object.assign(S, PREFS, { music: 0.7, sfx: 0.8, haptic: true, zen: false }); persist(); applySettings(); settingsSheet(); } break;
     case 'theme': S.theme = v; persist(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); paintRun(); redraw(lookSheet); break;
