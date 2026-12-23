@@ -35,7 +35,7 @@
 @media (min-width:1000px) and (min-height:560px) and (orientation:landscape){:not(.link)>body #boot div{--u:min((min(min(100cqw,1240px) - 496px,var(--w)) - 28px)/8.1406,max(120px,100cqh - 128px)/8.4004,var(--cap));--x:-224px;--y:0px}}
 @media (prefers-reduced-motion:reduce){#boot i{animation:none}}
 </style>
-<script>var k;try{k=JSON.parse(localStorage['arrow-cube-look']);for(var n in k.v)document.documentElement.style.setProperty(n,k.v[n]);document.querySelector('meta[name=theme-color]').content=k.v['--bg0']}catch(e){}
+<script>var k;try{k=JSON.parse(localStorage['arrow-cube-look']);for(var n in k.v)document.documentElement.style.setProperty(n,k.v[n]);document.querySelector('meta[name=theme-color]').content=k.v['--bg0'];document.documentElement.style.setProperty('--size',(k.n||5)/5)}catch(e){}
 // 分享連結：線框排到關卡的位置，--size 是格數除以五（照 levels.ts），--run 是齊發多讓的那一行
 var m=/^#(?:free-(\w+)-([0-3])-\w+-?(\d*)|daily-\d|journey-([1-9]\d*))/.exec(location.hash),j,c,x,s=document.documentElement;if(m){j=m[4]-1;c=j/10|0;j%=10;x=[0,5,9,5,13,8,17,12,20,30][j]/100;x=c?(1-Math.exp(-c*.3))*.74+x:x*.9;s.className='link'+(/^(flat|pic)$/.test(m[1])||c&&j==5?' flat':'');if(m[3]==8)s.style.setProperty('--run','40px');s.style.setProperty('--size',(m[1]?[4,5,6,m[3]==32?6:8][m[2]]:!m[4]?6:m[4]==1?2:Math.round(3+5*x))/5)}</script>
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/huninn-home.woff2">

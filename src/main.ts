@@ -55,13 +55,16 @@ const clock = (ms: number) => { const s = Math.floor(ms / 1000); return `${Math.
 
 // ── 主題 ──
 let theme = THEMES[0];
+/** 首頁那顆方塊一邊幾格，開場線框照它畫 */
+let lookN = 0;
+const homeSize = () => { const r = homeRef(), s = r && specFor(r).shape; return s?.kind === 'box' ? s.a : 5; };
 /** 下次開場 HTML 一出來就套用的樣子 */
 function keepLook() {
-  try { localStorage.setItem('arrow-cube-look', JSON.stringify({ t: t('tagline'), v: Object.fromEntries(['--bg0', '--bg1', '--ink', '--soft', '--accent', '--boot', 'color-scheme'].map(k => [k, document.documentElement.style.getPropertyValue(k)])) })); } catch { /* 下次開場用預設色 */ }
+  try { localStorage.setItem('arrow-cube-look', JSON.stringify({ t: t('tagline'), n: lookN = homeSize(), v: Object.fromEntries(['--bg0', '--bg1', '--ink', '--soft', '--accent', '--boot', 'color-scheme'].map(k => [k, document.documentElement.style.getPropertyValue(k)])) })); } catch { /* 下次開場用預設色 */ }
 }
 function applyTheme(chapter: number, lair = !!g && !g.demo && g.ref.mods === MOD.boss) {
   const base = lair ? LAIR : THEMES.find(x => x.id === S.theme) ?? THEMES[chapter % THEMES.length];
-  const th = theme = g && !g.demo && g.ref.mods === MOD.volley ? { ...base, arrows: base.vivid } : base;
+  const r0 = g && !g.demo && !leaving ? g.ref : homeRef(), th = theme = r0?.mods === MOD.volley ? { ...base, arrows: base.vivid } : base;
   const r = document.documentElement.style;
   const v: Record<string, string> = { bg0: th.bg[0], bg1: th.bg[1], face: th.panel ?? th.face, dot: th.dot, ink: th.ink, soft: th.soft, accent: th.accent, on: th.onAccent, bad: th.bad, heart: th.id === 'persimmon' ? '#fff4e0' : th.id === 'harbor' ? '#ff6378' : th.bad, star: th.dark ? th.accent : '#eba417',
     // 別改用 light-dark()：建置時會被改寫成吃不到這裡設的 color-scheme
@@ -207,6 +210,7 @@ function store() {
   if ((g.over && !out) || (!g.gone.size && g.hearts === 3)) delete data.saves[m];
   else data.saves[m] = { key: refKey(g.ref), gone: [...g.gone], failed: [...g.failed], hearts: out ? 3 : g.hearts, ms: g.ms, hints: g.hints, revived: g.revived || out, gen: genOf(g.ref), gold: g.gold, energy: g.energy, tone: g.tone, combo: g.combo, ...(g.block && { block: g.block }), ...(g.knocks && { knocks: g.knocks }), ...(g.round && { round: g.round }), ...(g.hurt && { hurt: g.hurt }) };
   persist();
+  if (homeSize() !== lookN) keepLook();
 }
 
 /** 按下首頁到首頁的方塊換上之間，g 還是上一局；延後執行的事都要先問一聲「還在這一局嗎」 */
@@ -287,6 +291,8 @@ let demo = demoSpec(); prepare(demo);
 let mine = 0, doll = 0, alone = 0;
 const DOLLS = [0, 3, 2];
 function loadDemo(turn = 0, inner = 0) {
+  const r = inner ? null : homeRef(); if (r) { loadHeld(r, turn); return; }
+  held = false;
   doll = inner; mine = 0; leaving = false; const n = DOLLS[inner];
   g = setup(freeRef('cube', 0), n ? generate({ ...demoSpec(), shape: { kind: 'box', a: n, b: n, c: n }, len: [2, n + 1], hard: 0.2 }) : take(demo), true); if (!n) prepare(demo = demoSpec());
   insets(); stage.load(g.level, g.gone, true, turn); if (n) g.level.arrows.forEach((_, i) => stage.setMark(i, 3));
@@ -303,12 +309,36 @@ function demoClear() {
     setTimeout(() => { if (g === me && !leaving) void swap(turn => { if (g === me) loadDemo(turn, (doll + 1) % DOLLS.length); }); }, S.calm ? 500 : 1500);
   }, 700);
 }
+/** 把存檔套回剛建好的這一局 */
+function unpack(save: NonNullable<ReturnType<typeof saved>>) {
+  const { ref, level } = g;
+  g.gold = save.gold ?? -1; g.energy = save.energy ?? g.energy; g.tone = save.tone ?? -1; g.combo = save.combo ?? 0;
+  save.gone.forEach(i => { if (level.arrows[i]) { g.gone.add(i); facesOf(level, i).forEach(n => g.faces[n]--); level.arrows[i].cells.forEach(c => (g.occ[c] = -1)); } });
+  save.failed.forEach(i => g.failed.add(i));
+  g.hearts = save.hearts > 0 ? save.hearts : 3; g.ms = save.ms; g.hints = save.hints; g.revived = save.revived; g.block = save.block ?? 0; g.knocks = save.knocks ?? 0; g.round = save.round ?? 0; if (g.round) g.extra = take(specFor(ref)).arrows.length; g.hurt = save.hurt ?? 0;
+}
+/** 首頁擺的是玩家沒解完的那一顆：不自己放箭，點它就接著玩 */
+let held = false;
+/** 首頁要擺哪一題：有沒解完的正方體就擺它；Boss、平面與圖形照舊用標題方塊 */
+const homeRef = () => { const r = resumable(); return r && (r.kind === 'cube' || r.kind === 'fold') && r.mods !== MOD.boss ? r : null; };
+const homeChapter = () => { const r = homeRef(); return r ? chapterOf(r) : Math.floor((data.next - 1) / CHAPTER); };
+/** 畫面上這顆就是 r 那一題，而且箭也一支不差：首頁與遊玩之間不必換場 */
+const onStage = (r: Ref, gone: number[]) => ready() && !rush && refKey(g.ref) === refKey(r) && g.gone.size === gone.length && gone.every(i => g.gone.has(i));
+/** 擺上沒解完的那一顆；stay 為它已經在畫面上 */
+function loadHeld(r: Ref, turn: number, stay = false) {
+  held = true; doll = mine = alone = 0; leaving = false; const level = stay ? g.level : take(specFor(r));
+  g = setup(r, level, true); unpack(saved(r.mode as SaveMode)!); insets();
+  if (stay) { stage.setPick(null); stage.setHold(null); stage.setHint(-1); stage.combo(0, 0, false); stage.home(!S.calm); }
+  else { stage.load(level, g.gone, true, turn); g.failed.forEach(i => { if (!g.gone.has(i)) stage.markFailed(i); }); makeBadges(); }
+  stage.setProgress(g.gone.size / level.arrows.length); stage.autoSpin = S.calm ? 0 : 0.28;
+}
 /** 首頁畫的是哪一天的每日 */
 let homeDay = '';
 /** 新版已經就緒，等回首頁時換上 */
 let stale = false;
 function goHome() {
   if (stale) { location.reload(); return; }
+  const kept = homeRef(), stay = !!g && !!kept && onStage(kept, saved(kept.mode as SaveMode)!.gone);
   leaving = true;
   homeDay = dayKey(); closeSheet(); setCoach(null); sound.clear(); bankRush(); rush = null; guest.leave(); snow($('#bg'), !S.calm); award(); fx.innerHTML = ''; calls.reset(); music.home(); back.setProgress(0.6); geo.setProgress(0.6);
   const r = resumable(), today = data.daily[dayKey()], k = streak();
@@ -322,8 +352,8 @@ function goHome() {
     <button data-a="rush">${t('rush')}<small>${data.stats.rush ? t('rushD', { n: data.stats.rush }) : t('rush0')}</small></button><button data-a="free">${t('free')}<small>${t('freeD')}</small></button>
     <button data-a="levels">${t('levels')}<small>★ ${starSum()}</small></button><button data-a="look">${t('look')}<small>${t(S.skin as Key)}</small></button>
     <button data-a="medals">${t('career')}<small>${t('medals')} ${MEDALS.filter(m => data.medals[m.id]).length}/${MEDALS.length}</small></button></div></nav></main>`;
-  applyTheme(Math.floor((data.next - 1) / CHAPTER), false); // 這時 g 還是上一局
-  void swap(loadDemo, true, -1); for (const r of [mainRef, dailyRef()]) prepare(specFor(r));
+  applyTheme(homeChapter(), false); // 這時 g 還是上一局
+  if (stay) { busySwap++; loadHeld(kept, 0, true); } else void swap(loadDemo, true, -1); for (const r of [mainRef, dailyRef()]) prepare(specFor(r));
 }
 
 const modKey = (m: number) => (m ? 'm' + (MODS.find(k => MOD[k] === m) ?? '0') : 'm0') as Key;
@@ -340,14 +370,13 @@ function start(ref: Ref, fresh = false) {
   result = ''; const save = ref.mode === 'rush' ? null : saved(ref.mode), back2 = !fresh && save?.key === refKey(ref) && !!save.round;
   // 同一題重來，而且放走過箭：不換場，讓箭沿原路飛回來
   const again = fresh && !!g && !g.demo && ref.mode !== 'rush' && !g.level.layer && !S.calm && g.gone.size > 0 && ready() && refKey(g.ref) === refKey(ref), order = again ? [...g.gone].reverse() : [], won = again && order.length === g.level.arrows.length;
-  const level = again ? g.level : take(back2 ? roundSpec(ref) : specFor(ref));
+  // 首頁擺著的就是這一題：原地接手，不換場
+  const stay = !fresh && !!g && g.demo && held && !!save && onStage(ref, save.gone);
+  const level = again || stay ? g.level : take(back2 ? roundSpec(ref) : specFor(ref));
   const wasHome = !g || g.demo;
   leaving = false; g = setup(ref, level, false); g.energy = ref.mods === MOD.reverse ? MAX_EN : ref.mods === MOD.volley ? 1 : 0; sel = -1;
   if (!fresh && save && save.key === refKey(ref)) {
-    g.gold = save.gold ?? -1; g.energy = save.energy ?? g.energy; g.tone = save.tone ?? -1; g.combo = save.combo ?? 0;
-    save.gone.forEach(i => { if (level.arrows[i]) { g.gone.add(i); facesOf(level, i).forEach(n => g.faces[n]--); level.arrows[i].cells.forEach(c => (g.occ[c] = -1)); } });
-    save.failed.forEach(i => g.failed.add(i));
-    g.hearts = save.hearts > 0 ? save.hearts : 3; g.ms = save.ms; g.hints = save.hints; g.revived = save.revived; g.block = save.block ?? 0; g.knocks = save.knocks ?? 0; g.round = save.round ?? 0; if (g.round) g.extra = take(specFor(ref)).arrows.length; g.hurt = save.hurt ?? 0;
+    unpack(save);
   } else if (!rush) {
     delete data.saves[ref.mode as SaveMode]; persist();
     if (!ref.mods && Math.random() < GOLD_ODDS) g.gold = (Math.random() * level.arrows.length) | 0;
@@ -364,16 +393,17 @@ function start(ref: Ref, fresh = false) {
   sound.play(songFor(ref)); armed = -1; keepAwake(); if (again) { const b = $('#prog', ui); b.style.transform = `scaleX(${order.length / level.arrows.length})`; void b.offsetWidth; } paintHud(); paintRun(); paintEnergy();
   const game = g;
   const seat = (load: () => void) => {
-    insets(); stage.autoSpin = 0; stage.form = formNow()[0]; load(); back.fresh();
+    insets(); stage.autoSpin = 0; stage.form = formNow()[0]; load(); back.fresh(); held = false;
     g.failed.forEach(i => { if (!g.gone.has(i)) stage.markFailed(i); });
     stage.setProgress(g.gone.size / level.arrows.length);
     if (rush) rush.hold = performance.now() + (S.calm ? 100 : 700);
-    makeBadges(); live.textContent = `${title}${dot()}${rush ? t('rushTip') : t('left', { n: level.arrows.length - g.gone.size })}`;
+    if (!stay) makeBadges(); live.textContent = `${title}${dot()}${rush ? t('rushTip') : t('left', { n: level.arrows.length - g.gone.size })}`;
     setTimeout(() => { if (here(game)) prepare(specFor(nextRef(ref))); }, 1500);
     setTimeout(() => { if (!here(game)) return; if (level.layer && g.gone.size === level.arrows.length) showCore(); else intro(); }, S.calm ? 50 : 800);
   };
   badges.classList.toggle('late', again);
   if (again) { busySwap++; seat(() => stage.rewind(level, order, won)); sound.rewind(order.length); }
+  else if (stay) { busySwap++; seat(() => stage.home(!S.calm)); }
   else void swap(turn => seat(() => stage.load(level, g.gone, true, turn, rush ? 1.5 : 1)), level.topo.shape.kind === 'box', 1, rush ? 0.1 : 0.15);
 }
 const hpBar = (l: Level) => l.spec.nest!.map(() => '<b><u></u><i></i></b>').join('') + '<b class="core"><u></u><i></i></b>';
@@ -1111,7 +1141,7 @@ function act(a: string) {
     case 'look': lookSheet(); break;
     case 'medals': medalSheet(); break;
     case 'skin': { const k = SKINS.find(x => x.id === v)!, need = k.need - starSum(); if (need > 0) { toast(t('needStar', { n: need })); break; } S.skin = v; persist(); stage.setSkin(v); choice('skin:', a); const tile = $('.home [data-a=look] small', ui); if (tile) tile.textContent = t(v as Key); break; }
-    case 'bg': S.bg = v as typeof S.bg; persist(); applySettings(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); choice('bg:', a); break;
+    case 'bg': S.bg = v as typeof S.bg; persist(); applySettings(); applyTheme(g.demo ? homeChapter() : chapterOf(g.ref)); choice('bg:', a); break;
     case 'music': music.act(a.slice(6)); break;
     case 'volley': case 'reverse': if (!g.over && !g.demo && g.ref.mods === MOD[k]) arm(g.skill === k ? null : k); break;
     case 'fd': fd = +v; redraw(freeSheet); break;
@@ -1142,7 +1172,7 @@ function act(a: string) {
     case 'copy': { const x = $<HTMLTextAreaElement>('.code', ui), old = () => { x.select(); return document.execCommand('copy'); }; (navigator.clipboard?.writeText(x.value).then(() => true) ?? Promise.reject()).catch(old).then(ok => toast(t(ok ? 'codeCopied' : 'copyBadCode'))); break; }
     case 'restore': if (restore($<HTMLTextAreaElement>('.code', ui).value)) location.reload(); else toast(t('codeBad')); break;
     case 'defaults': if (!resetArm) { resetArm = true; $('[data-a=defaults]', ui).textContent = t('defaultsQ'); } else { Object.assign(S, PREFS, { music: 0.7, sfx: 0.8, haptic: true, zen: false }); persist(); applySettings(); settingsSheet(); } break;
-    case 'theme': S.theme = v; persist(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); paintRun(); choice('theme:', a); break;
+    case 'theme': S.theme = v; persist(); applyTheme(g.demo ? homeChapter() : chapterOf(g.ref)); paintRun(); choice('theme:', a); break;
     case 'lang': S.lang = v as 'zh' | 'en'; persist(); applySettings(); redraw(() => { goHome(); settingsSheet(); }); document.querySelectorAll('.bye').forEach(e => e.remove()); break;
     case 'wipe': if (!wipeArm) { wipeArm = true; $('[data-a=wipe]', ui).textContent = t('wipeQ'); } else { wipeArm = false; wipe(); goHome(); } break;
   }
@@ -1265,9 +1295,11 @@ const up = (e: PointerEvent, cancel: boolean) => {
   if (d.struck) return; // 只是把方塊停住
   click(d, e, cancel);
 };
+const onCube = (x: number, y: number) => { const c = stage.worldToScreen([0, 0, 0]), s = g.level.topo.shape; return s.kind === 'box' && Math.hypot(x - c.x, y - c.y) < s.a * stage.cellPx * 0.7; };
 const click = (d: Press, e: PointerEvent, cancel: boolean) => {
   if ((d.orb ?? -1) >= 0) { if (!cancel && ready() && !g.over && !sheetOpen) { hitTap = true; burned(d.orb!); } return; }
   // 按太久視為只看路線，放開不會出手。用事件自己的時間，畫面卡住時快點一下才不會被當成長按
+  if (held && g.demo && !cancel && !sheetOpen && ready() && e.timeStamp - d.t < holdMs() && (d.i >= 0 || onCube(d.x, d.y))) { hitTap = true; sound.ui(); start(g.ref); return; } // 首頁那顆沒解完的：點了就接著玩
   if (!cancel && d.i >= 0 && e.timeStamp - d.t < holdMs()) {
     // 點兩下才放：第一下只選取並亮出路線
     if (S.twice && !g.demo && !g.skill && armed !== d.i) { armed = d.i; const b = blocker(d.i); stage.setHold({ i: d.i, blocked: locked(d.i) ? -1 : b?.by ?? -1, k: b?.k }); hitTap = true; sound.press(); return; }
@@ -1364,7 +1396,7 @@ function run(now: number): boolean {
   const dt = (now - last) / 1000; last = now;
   if (!g) return false;
   if (!g.demo && !g.over && !sheetOpen && !document.hidden && dt < 1) { g.ms += dt * 1000; data.stats.ms += dt * 1000; }
-  if (g.demo && !sheetOpen && now > demoAt && !down) {
+  if (g.demo && !held && !sheetOpen && now > demoAt && !down) {
     const f = g.level.arrows.map((_, i) => i).filter(isFree);
     if (f.length) { const i = f[(Math.random() * f.length) | 0]; const cs = g.level.arrows[i].cells; g.gone.add(i); cs.forEach(c => (g.occ[c] = -1)); stage.launch(i); { const p = stage.project(cs[cs.length - 1]); back.pulse('launch', 0.4, p.x, p.y); } demoAt = now + (sound.toBeat(750, 75) ?? 950); } // 有音樂時踩著拍子放
     else if (g.gone.size === g.level.arrows.length) demoClear();
