@@ -179,43 +179,53 @@ const arrowMat = () => new ShaderMaterial({
   side: DoubleSide,
   uniforms: { uSkin: { value: 0 }, uFaceC: { value: new Color() }, uLock: { value: new Color() }, uLight: { value: new Vector3() }, uGlint: { value: new Vector3(-0.24, 0.56, 0.80).normalize() }, uHalf: { value: 0 } },
   vertexShader: HEADER + /* glsl */`
-    varying vec3 vC; varying vec3 vN; varying float vG; varying float vH; varying vec4 vS; varying vec4 vF; varying vec3 vP; varying vec3 vT; varying vec4 vU; varying vec3 vO; varying vec3 vD;
+    varying vec3 vC; varying vec3 vN; varying float vG; varying float vH; varying vec4 vS; varying vec4 vF; varying vec3 vP; varying vec3 vT; varying vec4 vU; varying vec3 vO;
     void main(){
       arrow(); vC = gC.rgb; vG = gC.a; vH = gH; vS = gS; vF = gF;
       vN = normalize(normalMatrix * gN); vT = normalMatrix * gT; vU = vec4(normalMatrix * gU.xyz, gU.w);
-      float k = length(modelViewMatrix[0].xyz); vO = gP; vD = gP + transpose(mat3(modelViewMatrix)) * modelViewMatrix[3].xyz / (k * k); // 物件座標裡從鏡頭看過來的方向
+      vO = gP;
       vec4 mv = modelViewMatrix * vec4(gP, 1.0); vP = mv.xyz; ${OUT}
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: /* glsl */`
     uniform vec3 uLight; uniform vec3 uGlint; uniform vec3 uFaceC; uniform vec3 uLock; uniform int uSkin; uniform float uHalf;
-    varying vec3 vC; varying vec3 vN; varying float vG; varying float vH; varying vec4 vS; varying vec4 vF; varying vec3 vP; varying vec3 vT; varying vec4 vU; varying vec3 vO; varying vec3 vD;
+    varying vec3 vC; varying vec3 vN; varying float vG; varying float vH; varying vec4 vS; varying vec4 vF; varying vec3 vP; varying vec3 vT; varying vec4 vU; varying vec3 vO; uniform mat4 modelViewMatrix;
     void main(){
+      // 箭管底部沒有封口，所以兩面都要畫；但面朝鏡頭時，管子內側整片被外側蓋住，光影不必算。輪廓邊上會露出零星的取樣點，照算
+      vec3 look = normalize(-vP); float face = dot(normalize(vU.xyz), look);
+      if (!gl_FrontFacing && face > 0.1 && abs(dot(vN, look)) > 0.3) { gl_FragColor = vec4(sqrt(vC) * 0.88, 1.0); return; }
       vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
       vec3 base = vC;
       float s = vS.x, x = vS.y, u = vS.w, e = fwidth(s) + 0.004;
       bool head = u > 1.001;
-      float len = s / max(min(u, 1.0), 0.001), toHead = head ? 1.0 : max(0.0, len - s);
-      float along = head ? 0.72 + 0.28 * (u - 1.0) : 0.72 * u;
+      float len = s / max(min(u, 1.0), 0.001), scar = 0.0, along = 0.0, front = 0.0, lk = 0.0;
 
       // 上鎖：褪成石色、打斜紋；解鎖時顏色從尾端流回來
-      float front = (1.0 - vF.y) * 1.3 - 0.15;
-      float lk = vF.y <= 0.0 ? 0.0 : smoothstep(front - 0.02, front + 0.1, along + 0.0001);
-      // 失誤過：尾端一截燒黑加一道裂痕，其餘保留原色
-      float jag = abs(fract(x * 1.1 + 0.2) - 0.5) * 0.17;
-      float scar = vF.x * (1.0 - smoothstep(0.38 - e, 0.38 + e, s + jag));
-      float crack = head ? 0.0 : vF.x * (1.0 - smoothstep(0.014, 0.014 + e * 1.4, abs(s + jag - 0.50)));
+      if (vF.y > 0.0) {
+        along = head ? 0.72 + 0.28 * (u - 1.0) : 0.72 * u; front = (1.0 - vF.y) * 1.3 - 0.15;
+        lk = smoothstep(front - 0.02, front + 0.1, along + 0.0001);
+      }
       float dk = dot(base, vec3(0.2126, 0.7152, 0.0722));
-      base = mix(base, dk < 0.09 ? mix(base, vec3(0.62, 0.6, 0.6), 0.45) : base * 0.26, max(scar, crack * 0.85));
+      // 失誤過：尾端一截燒黑加一道裂痕，其餘保留原色
+      if (vF.x > 0.0) {
+        float jag = abs(fract(x * 1.1 + 0.2) - 0.5) * 0.17;
+        scar = vF.x * (1.0 - smoothstep(0.38 - e, 0.38 + e, s + jag));
+        float crack = head ? 0.0 : vF.x * (1.0 - smoothstep(0.014, 0.014 + e * 1.4, abs(s + jag - 0.50)));
+        base = mix(base, dk < 0.09 ? mix(base, vec3(0.62, 0.6, 0.6), 0.45) : base * 0.26, max(scar, crack * 0.85));
+      }
 
-      float d = dot(n, uLight), nz = clamp(n.z, 0.0, 1.0);
-      float nh = max(dot(n, normalize(uLight + vec3(0.0, 0.0, 1.0))), 0.0);
-      float ground = smoothstep(0.0, 0.085, vH), neck = smoothstep(0.0, 0.13, toHead);
-      float ao = mix(0.76, 1.0, ground) * mix(0.76, 1.0, neck);  // 貼地處與箭頭底下壓暗
-      float shade = 0.80 + 0.27 * smoothstep(-0.35, 1.0, d);
-      float back = uHalf > 0.0 ? smoothstep(0.02, -0.20, dot(normalize(vU.xyz), normalize(-vP))) * smoothstep(0.2, 0.9, vU.w) : 0.0;
+      float back = uHalf > 0.0 ? smoothstep(0.02, -0.20, face) * smoothstep(0.2, 0.9, vU.w) : 0.0;
+      bool plain = back >= 1.0 && uSkin != 1; // 隔著殼看的背面只留底色，光影不用算
+      float d = 0.0, nz = 0.0, nh = 0.0, ground = 0.0, neck = 0.0, ao = 0.0, shade = 0.0;
+      if (!plain || vF.y > 0.0 || vF.z > 0.5) {
+        d = dot(n, uLight); nz = clamp(n.z, 0.0, 1.0);
+        nh = max(dot(n, normalize(uLight + vec3(0.0, 0.0, 1.0))), 0.0);
+        ground = smoothstep(0.0, 0.085, vH); neck = smoothstep(0.0, 0.13, head ? 1.0 : max(0.0, len - s));
+        ao = mix(0.76, 1.0, ground) * mix(0.76, 1.0, neck);  // 貼地處與箭頭底下壓暗
+        shade = 0.80 + 0.27 * smoothstep(-0.35, 1.0, d);
+      }
       vec3 sky = mix(vec3(1.0), base, 0.35), c;
-      if (back >= 1.0 && uSkin != 1) c = base; // 隔著殼看的背面只留底色，光影不用算
+      if (plain) c = base;
       else if (uSkin == 1 && vF.z < 2.5) { // 糖果：斜紋糖衣
         float w = fract((s + x * 0.075) / 0.36), aw = e / 0.36;
         float st = head ? 0.0 : smoothstep(0.52 - aw, 0.52 + aw, w) * (1.0 - smoothstep(1.0 - 2.0 * aw, 1.0, w));
@@ -235,7 +245,7 @@ const arrowMat = () => new ShaderMaterial({
         c += base * smoothstep(0.1, 0.9, 0.55 - d) * 0.35 * (1.0 - ground * 0.5);
         c += vec3(1.0) * (smoothstep(0.965, 0.985, nh) * 0.75 + pow(nh, 9.0) * 0.12);
       } else {                 // 圓潤：釉面。影面往更飽和走而不是變灰，高光沿著管身走
-        vec3 V = normalize(-vP), H = normalize(uGlint + V), T = normalize(vT); float nv = clamp(dot(n, V), 0.0, 1.0);
+        vec3 V = look, H = normalize(uGlint + V), T = normalize(vT); float nv = clamp(dot(n, V), 0.0, 1.0);
         float crown = head ? smoothstep(0.130, 0.172, vH) : 0.0;                 // 箭頭頂面的兩塊斜板收成一個圓枕
         vec3 g = normalize(mix(n, normalize(vU.xyz), 0.35 * crown));
         float na = max(dot(g, normalize(H - T * dot(T, H) * 0.92)), 0.0);        // 半角向量扳到垂直管身，朝哪個方向的箭都有同一條高光
@@ -269,7 +279,7 @@ const arrowMat = () => new ShaderMaterial({
       // 背面的箭伸出方塊輪廓的那一截：視線沒有穿過殼，不淡掉就會像沿著邊緣掛了一圈色屑
       float al = 1.0;
       if (back > 0.0) {
-        vec3 eye = vO - vD, a = (-uHalf - eye) / vD, b = (uHalf - eye) / vD, near = min(a, b), far = max(a, b);
+        float k = length(modelViewMatrix[0].xyz); vec3 eye = -(transpose(mat3(modelViewMatrix)) * modelViewMatrix[3].xyz) / (k * k), vD = vO - eye, a = (-uHalf - eye) / vD, b = (uHalf - eye) / vD, near = min(a, b), far = max(a, b);
         float thick = (min(min(far.x, min(far.y, far.z)), 1.0) - max(near.x, max(near.y, near.z))) * length(vD);
         al = mix(1.0, mix(0.22, 1.0, smoothstep(0.0, 0.45, thick)), back);
       }

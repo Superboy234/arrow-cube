@@ -40,10 +40,10 @@ export class Duel {
   private ring = 0; private grace = -1; private undo = 0; private lag = 0; private taps: number[] = []; private moved = 0;
   private base = 0; private synced = false; private teach = -1; private lesson = -1; private beatAt = -99; private shut = false; private skipped = false; private cutV = 0; private from = 0;
   private pulse = 0; private look!: Look; private io: Io; private el: HTMLCanvasElement; private drawn = false; private birth = 0;
-  constructor(el: HTMLCanvasElement, io: Io) { this.el = el; this.io = io; this.g = el.getContext('2d')!; try { this.lag = Math.max(-0.06, Math.min(0.36, +(localStorage.getItem(LAG) ?? 0) || 0)); } catch { /* 沒有儲存空間就每次重新對時 */ } }
+  constructor(el: HTMLCanvasElement, io: Io) { this.el = el; this.io = io; this.g = el.getContext('2d')!; new ResizeObserver(() => { this.resized = true; }).observe(el); addEventListener('resize', () => { this.resized = true; }); try { this.lag = Math.max(-0.06, Math.min(0.36, +(localStorage.getItem(LAG) ?? 0) || 0)); } catch { /* 沒有儲存空間就每次重新對時 */ } }
 
   start(c: Chart, look: Look, o: Opt) {
-    this.c = c; this.look = look; this.ink = this.inks(look.arrows); this.o = o; this.on = true; this.block = o.from; this.ring = 0; this.grace = -1; this.synced = false; this.fx = []; this.fingers.clear(); this.beatAt = -99; this.taps = []; this.undo = 0; this.shut = this.skipped = false; this.cutV = 0; this.birth = performance.now();
+    this.resized = true; this.c = c; this.look = look; this.ink = this.inks(look.arrows); this.o = o; this.on = true; this.block = o.from; this.ring = 0; this.grace = -1; this.synced = false; this.fx = []; this.fingers.clear(); this.beatAt = -99; this.taps = []; this.undo = 0; this.shut = this.skipped = false; this.cutV = 0; this.birth = performance.now();
     if (!o.from) { this.perfect = this.hits = this.total = this.streak = 0; }
     this.from = c.blocks[o.from].from * c.steps; this.teach = o.teach ? 0 : -1; this.lesson = -1; this.live = [];
     if (this.teach < 0) { this.build(); this.io.go(); }
@@ -194,8 +194,11 @@ export class Duel {
   }
 
   // ── 畫面 ──
-  private clear() { this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.clearRect(0, 0, this.el.width, this.el.height); this.drawn = false; }
-  private size() { const W = innerWidth, H = innerHeight, d = Math.min(devicePixelRatio || 1, 3); if (W === this.W && H === this.H && d === this.dpr) return; this.W = W; this.H = H; this.dpr = d; this.el.width = Math.round(W * d); this.el.height = Math.round(H * d); }
+  /** 打完就把畫布縮到最小：三倍螢幕的全螢幕畫布占 12 MB，不還回去會一直留著 */
+  private clear() { this.el.width = this.el.height = 1; this.W = 0; this.drawn = false; }
+  /** 視窗大小只在變了之後才讀：每格讀 innerWidth，剛改過文字的那一格就會被迫當場排版 */
+  private resized = true;
+  private size() { if (!this.resized) return; this.resized = false; const W = innerWidth, H = innerHeight, d = Math.min(devicePixelRatio || 1, 3); if (W === this.W && H === this.H && d === this.dpr) return; this.W = W; this.H = H; this.dpr = d; this.el.width = Math.round(W * d); this.el.height = Math.round(H * d); }
   private gap() { return Math.min(this.W * 0.2, 200); }
   /** 四個位置在螢幕上大概的橫座標；鍵盤與示範的手指用 */
   private laneX(l: number) { return this.W / 2 + (l - 1.5) * this.gap(); }
