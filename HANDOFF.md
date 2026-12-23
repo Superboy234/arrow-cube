@@ -36,6 +36,7 @@
 | `src/maker.ts`、`src/maker.worker.ts` | 在背景執行緒先備好接下來的關卡，備不到就當場出題 |
 | `src/render/backdrop.ts` | 場景背景的著色器 |
 | `src/render/geo.ts` | 線框幾何與極簡背景，純 SVG 與 CSS |
+| `src/tracks/`、`tools/score.py` | 離線製作的成品曲：伴奏與主奏兩個 mp3 加一份樂譜。`score.py` 把 `score.json` 轉成 `<代號>.ts`。引擎照樣數拍子，`roll` 在小節線檢查音檔是不是播到對的地方，不是才跳接；`cut` 指定核心戰取哪幾小節。打到那首 Boss 才下載，沒下載好之前由 `critical()` 用合成器頂著。目前沒有 remix（`hasRemix`） |
 | `src/audio.ts`、`src/samples/` | 配樂引擎、音效、取樣。`SONG_IDS` 進輪播，每首都有 remix（代號加 `_r`），`BOSS_IDS` 只在 Boss 戰播，同樣有 remix，另分三個階段：`setPhase` 等到小節線才換，拍子不能斷，核心對拍靠它。玩家嫌過核心戰重複，新的 Boss 曲寫六段不同旋律（主題、主歌、加壓、換氣、副歌、終曲），`chart.ts` 的 `arrange` 會自動用上沒出場的段落 |
 | `src/music.ts` | 配樂選單、音樂包、輪播歌單，決定每一局播哪首。增減歌曲時把 `SET` 加一並補 `ADDED`，舊歌單才會補上新歌 |
 | `src/eggs.ts` | 彩蛋：稀客、下雪、轉暈、選單後面躲著誰（`Den`）。標題方塊解完裡面還有兩顆，在 `main.ts` 的 `demoClear` |

@@ -84,6 +84,8 @@ await p.evaluate(() => { game.data.seen.duel = 0; game.data.seen.mboss = 1; game
 await p.evaluate(() => { let k = 0; while (game.bestFree() >= 0 && k++ < 400) { game.g.stun = 9e9; game.g.atk = null; game.tap(game.bestFree()); } game.duel.auto = true; });
 await p.waitForFunction(() => game.duel.on && game.duel.teach === 0, null, { timeout: 60000 }); ok('核心戰：第一次先示範', true);
 ok('核心戰：示範做對就會教完並開打，血條會掉', await p.waitForFunction(() => game.duel.on && game.duel.teach < 0 && game.duel.hits > 3 && +document.querySelector('.hp .core i').style.transform.match(/[\d.]+/)[0] < 1, null, { timeout: 90000 }).then(() => true, () => false));
+// 這一局抽到〈臨界〉（種子 9）：要播成品音檔，不是合成器的替身
+ok('核心戰：成品曲播的是音檔，漏拍只壓低主奏', await p.evaluate(() => { const s = game.sound, d = s.deck; if (s.track !== 'critical' || d.reel?.src.length !== 2) return false; const a = Math.abs(d.reel.at - s.next) < 1.4; s.leadTo(0.25); return a && d.out.gain.value > 0; }));
 await p.evaluate(() => { game.data.seen.duel = 1; }); await p.waitForFunction(() => document.body.classList.contains('cine'), null, { timeout: 90000 }).then(() => ok('核心戰：中段有過場', true), () => ok('核心戰：中段有過場', false));
 await p.waitForTimeout(500); await p.evaluate(() => { const c = document.querySelector('#c'); for (const t of ['pointerdown', 'pointerup']) c.dispatchEvent(new PointerEvent(t, { pointerId: 9, pointerType: 'touch', clientX: 90, clientY: innerHeight * 0.8, bubbles: true, isPrimary: true })); }); await p.waitForTimeout(700);
 ok('核心戰：過場點一下就跳過，音樂照走', await p.evaluate(() => !document.body.classList.contains('cine') && game.duel.on));

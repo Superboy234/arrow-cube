@@ -104,7 +104,7 @@ for (const [was, want] of [[['canon'], 13], [['joy', 'gymno'], 6], [['noon', 'ed
   ok('舊歌單 ' + was.join(), await p.evaluate(([w, n]) => { const s = game.data.settings.songs; return s.length === n && !s.some(x => ['joy', 'canon', 'gymno', 'minuet'].includes(x)) && w.every(x => !['noon', 'edge'].includes(x) || s.includes(x)); }, [was, want]));
 }
 await p.tap('[data-a=music]'); await p.waitForTimeout(400); await p.locator('[data-a="music:try:overload"]').tap(); await p.waitForTimeout(200);
-ok('Boss 曲可以試聽，不進輪播', await p.evaluate(() => game.sound.track === 'overload' && document.querySelector('.now span').textContent === '過載' && !document.querySelector('[data-a="music:use:overload"]') && document.querySelectorAll('[data-a^="music:try:"]').length === 44));
+ok('Boss 曲可以試聽，不進輪播', await p.evaluate(() => game.sound.track === 'overload' && document.querySelector('.now span').textContent === '過載' && !document.querySelector('[data-a="music:use:overload"]') && document.querySelectorAll('[data-a^="music:try:"]').length === 45));
 await p.evaluate(() => { game.sound.volumes(0.7, 0.8); }); await p.locator('[data-a="music:phase:2"]').tap(); await p.waitForTimeout(1900);
 ok('Boss 曲的階段可以分開試聽，換版本時留在同一階段', await p.evaluate(() => { const on = () => document.querySelector('[data-a^="music:phase"][aria-pressed=true]').dataset.a, a = on() === 'music:phase:2' && game.sound.stage === 2; game.act('music:try:overload_r'); return a && on() === 'music:phase:2' && game.sound.track === 'overload_r'; })); await p.evaluate(() => game.act('music:try:overload'));
 await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('[data-a="music:all"]').tap(); await p.waitForTimeout(200);

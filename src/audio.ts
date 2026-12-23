@@ -5,16 +5,20 @@
 
 import type { Play, Tune } from './core/chart.ts';
 import { rng } from './core/rng.ts';
+import { SCORE } from './tracks/critical.ts';
 
 /** 進輪播的歌，也是旅程換歌的順序 */
 export const SONG_IDS = ['noon', 'soda', 'prism', 'edge', 'pixel', 'plane', 'skyline', 'drive', 'rain', 'shore', 'bazaar', 'wheat', 'orbit'] as const;
 export type SongId = (typeof SONG_IDS)[number];
 /** 只在 Boss 戰播，不進輪播 */
-export const BOSS_IDS = ['boss', 'whitenight', 'overload', 'lantern', 'abyss', 'masquerade', 'stampede', 'circuit', 'comet'] as const;
+export const BOSS_IDS = ['boss', 'whitenight', 'overload', 'lantern', 'abyss', 'masquerade', 'stampede', 'circuit', 'comet', 'critical'] as const;
 export type BossId = (typeof BOSS_IDS)[number];
+/** 只有原版的歌：離線做好的成品音檔，沒有 remix */
+export type TapeId = 'critical';
+export const hasRemix = <T extends string>(id: T): id is Exclude<T, TapeId> => id !== 'critical';
 /** Boss 戰的三個階段：外層、最後一層、核心 */
 export type Phase = 0 | 1 | 2;
-export type TrackId = SongId | BossId | `${SongId | BossId}_r`; // remix 的代號是原曲加 _r
+export type TrackId = SongId | BossId | `${Exclude<SongId | BossId, TapeId>}_r`; // remix 的代號是原曲加 _r
 /** 每小節：和弦、低音、旋律 [十六分音符位置, MIDI 音高] */
 interface Bar { c: number[]; b: number; m: [number, number][]; /** 後半小節換的和弦與低音 */ half?: { c: number[]; b: number } }
 /** 旋律處理：0 原樣、1 加和聲、2 休息（分散和弦接手）、3 低八度 */
@@ -29,6 +33,8 @@ interface Song {
   vol: [number, number];
   /** 旋律送進回音的量 */
   echo: number;
+  /** 成品音檔：伴奏與主奏兩軌，第 0 小節在檔案開頭；鼓點與核心戰取段給譜面用 */
+  tape?: { back: string; lead: string }; hits?: string[]; cut?: Tune['cut'];
 }
 const B = (c: number[], b: number, ...m: [number, number][]): Bar => ({ c, b, m });
 type Ch = [number[], number];
@@ -548,6 +554,16 @@ export const SONGS: Record<TrackId | 'home', Song> = {
   circuit_r: { bpm: 174, steps: 16, swing: 0, seed: 1251, parts: CIRCUIT, form: [[0, 0]], phases: [[[0, 0], [1, 0], [3, 2], [2, 0]], [[0, 1], [1, 1], [2, 1], [3, 2]], [[4, 1], [5, 1]]], vol: [1, 1], vols: [1.59, 1.58, 2.07], echo: 0.3 },
   comet: { bpm: 190, steps: 16, swing: 0, seed: 257, parts: COMET, form: [[0, 0]], phases: [[[0, 0], [1, 0], [3, 2], [2, 0]], [[0, 1], [1, 1], [2, 1], [3, 2]], [[4, 1], [5, 1]]], vol: [1, 1], vols: [1.61, 1.50, 2.02], echo: 0.3 },
   comet_r: { bpm: 190, steps: 16, swing: 0, seed: 1257, parts: COMET, form: [[0, 0]], phases: [[[0, 0], [1, 0], [3, 2], [2, 0]], [[0, 1], [1, 1], [2, 1], [3, 2]], [[4, 1], [5, 1]]], vol: [1, 1], vols: [1.52, 1.47, 2.00], echo: 0.3 },
+  critical: {
+    bpm: 190, steps: 16, swing: 0, seed: 263, form: [[0, 0]], vol: [1, 1], vols: [0.5, 0.58, 0.67], echo: 0,
+    parts: Array.from({ length: Math.ceil(SCORE.length / 8) }, (_, p) => Array.from({ length: 8 }, (_, i): Bar => { const [c, b, m] = SCORE[Math.min(p * 8 + i, SCORE.length - 1)]; return { c, b, m: p * 8 + i < SCORE.length ? m : [] }; })),
+    // 外層繞主歌，最後一層繞主題
+    phases: [[[1, 0], [2, 0]], [[4, 0], [5, 0]], [[4, 0]]],
+    tape: { back: new URL('./tracks/critical-back.mp3', import.meta.url).href, lead: new URL('./tracks/critical-lead.mp3', import.meta.url).href },
+    hits: Array.from({ length: Math.ceil(SCORE.length / 8) * 8 }, (_, i) => SCORE[i]?.[3] ?? ''),
+    // 兩分鐘剪成八十秒：主題、中段、堆疊、升調、衝線。最後多兩小節是收尾那一下的餘音，不排音符
+    cut: { lead: [30, 32], blocks: [['probe', 32, 40, 'QEGSWERA'], ['clash', 40, 48, 'SGRXWGRA'], ['break', 48, 54, 'VVCLXD'], ['press', 64, 72, 'GSRBSGRK'], ['climax', 72, 80, 'WRSGWXRR'], ['press', 80, 88, 'RGWBXSRG'], ['finale', 88, 98, 'WGRXWRRF']] },
+  },
 };
 /** 取樣庫：每個檔把音符依序放在等長的格子裡 */
 interface Bank { url: string; len: number; notes: number[]; gain: number }
@@ -569,7 +585,7 @@ const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
 const under = (m: number, c: number[]) => { let n = m - 3; while (!c.some(x => (x - n) % 12 === 0)) n--; return n; };
 
 /** 一首歌一組匯流排；換歌時整組淡出後拆掉，殘音不會跟新歌打架 */
-interface Deck { out: GainNode; rev: GainNode; dry: GainNode; wet: GainNode; lead: GainNode; pad: BiquadFilterNode; duck: GainNode; echo: DelayNode; bed: AudioBufferSourceNode | null; bedGain: GainNode | null; end: number; /** 破音音箱：[節奏吉他, 主奏] */ amp?: [GainNode, GainNode] }
+interface Deck { /** 正在播的音檔：兩軌、各自的音量、下一小節是第幾、該在什麼時候 */ reel?: { src: AudioBufferSourceNode[]; vol: GainNode[]; bar: number; at: number }; out: GainNode; rev: GainNode; dry: GainNode; wet: GainNode; lead: GainNode; pad: BiquadFilterNode; duck: GainNode; echo: DelayNode; bed: AudioBufferSourceNode | null; bedGain: GainNode | null; end: number; /** 破音音箱：[節奏吉他, 主奏] */ amp?: [GainNode, GainNode] }
 /** 殘響與雜訊的內容只跟取樣率有關：開場後趁空檔一小塊一小塊算好，第一次點擊不必等 */
 interface Room { ir: Float32Array<ArrayBuffer>[]; noise: Float32Array<ArrayBuffer> }
 function* brew(sr: number): Generator<void, Room> {
@@ -718,10 +734,11 @@ export class Sound {
   play(id: TrackId | 'home', soft = false) {
     this.want = 0; if (id === this.id) return;
     this.phase = 0; this.id = id; this.song = SONGS[id]; if (!soft) this.intensity = 0;
+    if (this.song.tape) void this.thread(); else this.tape = null;
     if (!this.ctx) return;
     const t = this.ctx.currentTime, d = this.deck, fade = soft ? 1.4 : 0.6;
     for (const g of [d.out.gain, d.rev.gain]) { g.cancelScheduledValues(t); g.setTargetAtTime(0, t, fade / 6); }
-    d.end = t + fade + 0.1; d.bed?.stop(d.end); this.dying.push(d);
+    d.end = t + fade + 0.1; d.bed?.stop(d.end); d.reel?.src.forEach(n => n.stop(d.end)); this.dying.push(d);
     this.start(t + 0.1); this.pump();
   }
   setIntensity(v: number) { this.level = v; }
@@ -779,7 +796,7 @@ export class Sound {
     const out = this.gain(vol[0] * 0.3, this.music), rev = this.gain(vol[0] * 0.3, this.musicRev), dl = this.echo(beat, out, rev);
     const duck = this.gain(1, out, this.gain(1.1, rev)), pad = c.createBiquadFilter();
     pad.type = 'lowpass'; pad.frequency.value = 700; pad.Q.value = 0.4; pad.connect(duck);
-    const deck: Deck = { out, rev, duck, pad, echo: dl, end: 0, dry: this.gain(1, out), wet: this.gain(1, out, this.gain(0.7, rev)), lead: this.gain(1, out, this.gain(0.8, rev), this.gain(echo * 0.26, dl)), bed: null, bedGain: null };
+    const deck: Deck = { out, rev, duck, pad, echo: dl, end: 0, dry: this.gain(1, out), wet: this.gain(1, out, this.gain(0.7, rev)), lead: this.song.tape ? this.gain(1, out) : this.gain(1, out, this.gain(0.8, rev), this.gain(echo * 0.26, dl)), bed: null, bedGain: null };
     if (this.id === 'rain' || this.id === 'rain_r') {
       // 雨聲：很輕的濾波噪音底
       const s = c.createBufferSource(), hp = c.createBiquadFilter(), lp = c.createBiquadFilter();
@@ -828,14 +845,16 @@ export class Sound {
     const [part, mode, up = 0] = plan ? [plan.part, plan.mode, plan.up] : form[Math.floor(bars / 8) % form.length], bar = plan ? plan.bar : bars % 8, d = this.deck; let b = parts[part][bar];
     if (up) { const h = (c: number[]) => c.map(n => n + up); b = { c: h(b.c), b: b.b + up, m: b.m.map(([p, n]) => [p, n + up]), ...(b.half && { half: { c: h(b.half.c), b: b.half.b + up } }) }; }
     // 樂段起伏：旋律休息或降八度時，整個編曲跟著退一步；每八小節內也有呼吸
-    const x = phases ? [0.3 + this.intensity * 0.2, 0.55 + this.intensity * 0.2, 0.85 + this.intensity * 0.15][ph] * (mode === 2 ? 0.6 : 1) : (this.id.endsWith('_r') ? 0.3 + this.intensity * 0.7 : this.intensity) * [1, 1, 0.55, 0.7][mode] * (bar < 2 ? 0.88 : 1), arc = [0.86, 0.92, 0.98, 1.02, 0.96, 1.04, 1.06, 0.84][bar];
+    const x = phases ? [0.3 + this.intensity * 0.2, 0.55 + this.intensity * 0.2, 0.85 + this.intensity * 0.15][ph] * (mode === 2 ? 0.6 : 1) : (this.id.endsWith('_r') ? 0.3 + this.intensity * 0.7 : this.intensity) * [1, 1, 0.55, 0.7][mode] * (bar < 2 ? 0.88 : 1), arc = this.song.tape ? 1 : [0.86, 0.92, 0.98, 1.02, 0.96, 1.04, 1.06, 0.84][bar];
     if (k === 0) {
       if (s) this.chords.push({ t, c: b.c });
       if (b.half) this.chords.push({ t: t + six * steps / 2, c: b.half.c });
       const v = vols ? vols[ph] * (0.9 + this.intensity * 0.1) : vol[0] + (vol[1] - vol[0]) * x;
       for (const g of [d.out.gain, d.rev.gain]) g.setTargetAtTime(v * arc, t, s && !fresh ? 0.7 : 0.08);
     }
-    if (this.musicVol <= 0.001) return;
+    if (this.musicVol <= 0.001) { this.rewind(t); return; }
+    if (!k && this.song.tape) this.roll(part * 8 + bar, t, six * steps);
+    if (d.reel) return;
     const now = b.half && k >= steps / 2 ? { ...b, ...b.half } : b;
     const i = b.m.findIndex(m => m[0] === k), hit = i >= 0 && (mode !== 2 || !!plan); // 核心戰的休息段照樣有旋律可以打
     const q: Q = {
@@ -848,6 +867,33 @@ export class Sound {
       this[this.id.replace('_r', '') as BossId](q); return;
     }
     if (this.id === 'home') this.noon(q, true); else this[this.id as SongId | `${SongId}_r`](q);
+  }
+
+  // ── 成品音檔：拍子照樣由上面數，每到小節線看一下音檔是不是播到對的地方，不是才跳接 ──
+  private tape: [AudioBuffer, AudioBuffer] | null = null; private threading = '';
+  /** 下載並解碼；還沒好之前由 critical() 用合成器頂著，好了就從下一個小節線接上 */
+  private async thread() {
+    const { tape } = this.song, id = this.id; if (!tape || this.tape || this.threading === id) return; this.threading = id;
+    try {
+      const get = async (u: string) => { const r = await fetch(u); if (!r.ok) throw r.status; return r.arrayBuffer(); }, raw = await Promise.all([get(tape.back), get(tape.lead)]);
+      while (!this.ctx) await new Promise(r => setTimeout(r, 200));
+      const a = await this.ctx.decodeAudioData(raw[0]), b = await this.ctx.decodeAudioData(raw[1]); if (this.id === id) this.tape = [a, b];
+    } catch { /* 下載不到就一直用合成器 */ }
+    this.threading = '';
+  }
+  private rewind(t: number) { const r = this.deck.reel; if (!r) return; r.vol.forEach(g => { g.gain.setValueAtTime(1, t - 0.004); g.gain.linearRampToValueAtTime(0, t + 0.008); }); r.src.forEach(n => n.stop(t + 0.02)); this.deck.reel = undefined; }
+  private roll(bar: number, t: number, len: number) {
+    const d = this.deck, r = d.reel, c = this.ctx!; if (!this.tape) return;
+    if (r && r.bar === bar && Math.abs(r.at - t) < 0.01) { r.bar++; r.at = t + len; return; }
+    this.rewind(t); const at = Math.max(c.currentTime, bar ? t - 0.004 : t), vol = [this.gain(0, d.out), this.gain(0, d.lead)];
+    const src = this.tape.map((b, i) => { const n = c.createBufferSource(); n.buffer = b; n.connect(vol[i]); vol[i].gain.setValueAtTime(0, at); vol[i].gain.linearRampToValueAtTime(1, at + 0.003); n.start(at, bar * len + at - t); return n; });
+    d.reel = { src, vol, bar: bar + 1, at: t + len };
+  }
+  /** 音檔到之前的替身：鼓、低音與主旋律照樂譜走 */
+  private critical({ k, bar, t, six, b, part, note, dur }: Q) {
+    const h = SCORE[part * 8 + bar]?.[3][k] ?? '0', d = this.deck, v = 1;
+    if (h !== '0') { this.kick(t, 0.5 * v); if (k % 8 === 4) this.snare(t, 0.3 * v); if (h === 'A') this.crash(t, 0.1 * v); }
+    if (!(k % 2)) this.synthBass(b.b + (k % 4 ? 12 : 0), t, six * 1.6, 0.3 * v, 500); if (note) this.saw(note, t, Math.min(dur, six * 4), 0.09 * v, d.lead);
   }
 
   // ── 編曲：每首歌一個函式，x 越高層次越多 ──

@@ -7,7 +7,7 @@ import { before, crosses, MOST, plan, ROWS, type Kind } from '../src/core/assaul
 import { clears } from '../src/core/twist.ts';
 import { rng } from '../src/core/rng.ts';
 import { chart, endOf, fit, LEVELS, mirror, type Tune } from '../src/core/chart.ts';
-import { BOSS_IDS, SONGS, Sound } from '../src/audio.ts';
+import { BOSS_IDS, SONGS, Sound, hasRemix, type TrackId } from '../src/audio.ts';
 
 test('出招：鎖定的箭照順序放得完，補箭與改路之後都還解得完', () => {
   const met = new Set<Kind>();
@@ -28,7 +28,7 @@ test('出招：鎖定的箭照順序放得完，補箭與改路之後都還解�
 });
 
 test('核心戰的譜：間隔按得到、打在有聲音的地方、結果固定', () => {
-  for (const id of BOSS_IDS.flatMap(x => [x, `${x}_r`] as const)) for (let lv = 0; lv < LEVELS.length; lv++) {
+  for (const id of BOSS_IDS.flatMap((x): TrackId[] => (hasRemix(x) ? [x, `${x}_r`] : [x]))) for (let lv = 0; lv < LEVELS.length; lv++) {
     const make = () => chart(id, SONGS[id] as unknown as Tune, Sound.prototype, lv, lv > 3 ? 3 : 2), c = make(), T = c.level, main = c.notes.filter(n => !n.extra), sec = c.len * c.six;
     assert.deepEqual(make().notes, c.notes); assert.ok(sec > 45 && sec < 70, `${id} ${sec}`);
     main.forEach((n, i) => {
