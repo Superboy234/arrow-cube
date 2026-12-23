@@ -22,7 +22,7 @@ const T0 = Date.now(), log = k => process.env.V && console.log(`[${((Date.now() 
     const p = await open(), cdp = await p.context().newCDPSession(p); await p.addInitScript(seen); await p.goto(U); await p.waitForFunction(() => window.game); await p.waitForTimeout(800);
     await p.evaluate(() => {
       const s = game.stage, gl = s.renderer.getContext(), px = new Uint8Array(4); let up = 0;
-      for (const k of ['bufferData', 'bufferSubData', 'texSubImage2D']) { const f = gl[k].bind(gl); gl[k] = (...a) => { const v = a.find(x => ArrayBuffer.isView(x)); if (v) up += k === 'bufferSubData' && a[4] ? a[4] * v.BYTES_PER_ELEMENT : v.byteLength; return f(...a); }; }
+      for (const k of ['bufferData', 'bufferSubData', 'texImage2D', 'texSubImage2D']) { const f = gl[k].bind(gl); gl[k] = (...a) => { const v = a.find(x => ArrayBuffer.isView(x)); if (v) up += k === 'bufferSubData' && a[4] ? a[4] * v.BYTES_PER_ELEMENT : v.byteLength; return f(...a); }; }
       window.__warm = n => { for (let i = 0; i < n; i++) s.frame(0.05); };
       window.__run = (n, each) => { const cpu = [], gpu = [], tri = [], call = [], ups = []; for (let i = 0; i < n; i++) { each?.(i); up = 0; const a = performance.now(), d = s.frame(1 / 60), c = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const e = performance.now(); if (!d) continue; cpu.push(c - a); gpu.push(e - c); tri.push(s.renderer.info.render.triangles); call.push(s.renderer.info.render.calls); ups.push(up / 1024); } return { cpu, gpu, tri, call, ups, n }; };
     });
@@ -36,7 +36,7 @@ const T0 = Date.now(), log = k => process.env.V && console.log(`[${((Date.now() 
     out.frames = {};
     for (const [name, ref, warm, n, act] of SC) {
       const x = await p.evaluate(async ([ref, warm, n, act]) => {
-        const t = performance.now(); game.start(game.freeRef(...ref), true); await new Promise(r => setTimeout(r, 60)); for (let w = 0; w < 80 && s.level !== game.g.level; w++) await new Promise(r => setTimeout(r, 20)); const f = new Function('i', act); __warm(warm); return __run(n, f);
+        const t = performance.now(); game.start(game.freeRef(...ref), true); await new Promise(r => setTimeout(r, 60)); for (let w = 0; w < 80 && game.stage.level !== game.g.level; w++) await new Promise(r => setTimeout(r, 20)); const f = new Function('i', act); __warm(warm); return __run(n, f);
       }, [ref, warm, n, act]);
       log(name); const v = out.frames[name] = { drawn: x.cpu.length, cpu50: r(q(x.cpu, .5)), cpu95: r(q(x.cpu, .95)), cpuMax: r(Math.max(0, ...x.cpu)), gpu50: r(q(x.gpu, .5), 1), calls: Math.max(0, ...x.call), ktri: r(Math.max(0, ...x.tri) / 1000, 1), upKB: r(q(x.ups, .5), 0), upMax: r(Math.max(0, ...x.ups), 0) };
     }

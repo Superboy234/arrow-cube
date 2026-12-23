@@ -9,10 +9,8 @@ import type { Level } from '../core/gen.ts';
 import type { Theme } from '../themes.ts';
 import { SKINS, type Skin } from '../skins.ts';
 import { Track, EDGE, TURN, type Frame } from './track.ts';
+import { Arrows, COLOR_OUT, TIP, TAIL } from './arrows.ts';
 
-const K = 13;                  // 箭身每圈頂點數
-const CAP = 6;                 // 尾端與前端圓頭各幾圈
-const TIP = 0.37, TAIL = -0.17; // 箭尖、箭尾相對格中心的位置
 const PULL = 0.13, T_PULL = 0.075, V0 = 3, ACC = 105, VMAX = 46; // 起飛：先往後縮，再加速到上限（格/秒）
 const T_FLIP = 0.26, T_LOCK = 0.55, T_BLOCK = 0.62;
 
@@ -30,67 +28,9 @@ function when(d: number) {
   return b;
 }
 
-// ── 箭頭造型：把圓角三角形往內縮成一圈圈，先倒角，再緩緩隆起到中脊 ──
-const ARC = 9, SIDE = 2, LOOP = ARC * 3 + SIDE * 2 + 2, RINGS = 10, HV = LOOP * RINGS;
-interface HeadShape { z: Float32Array; x: Float32Array; y: Float32Array; n: Float32Array }
-type P2 = [number, number];
-function headShape(k: Skin): HeadShape {
-  const { hw, hl, hh, r, barb } = k, core: P2[] = [], nrm: P2[] = [], rad: number[] = [];
-  // 箭尖圓角比兩翼小一些，方向才銳利
-  const rn = r * 0.8, W: P2[] = [[r, hw - r], [r, r - hw]], N: P2 = [hl - rn, 0];
-  const s = Math.PI / 2 - Math.atan2(N[0] - r, hw - r); // 斜邊外法線與前進方向的夾角
-  const mix = (a: P2, b: P2, u: number): P2 => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
-  const put = (c: P2, a: number, q: number) => { core.push(c); nrm.push([Math.cos(a), Math.sin(a)]); rad.push(q); };
-  const arc = (c: P2, a0: number, a1: number, q: number) => { for (let i = 0; i < ARC; i++) put(c, a0 + (a1 - a0) * i / (ARC - 1), q); };
-  put([r, 0], Math.PI, r);
-  arc(W[0], Math.PI, s, r);
-  for (let i = 1; i <= SIDE; i++) put(mix(W[0], N, i / (SIDE + 1)), s, r + (rn - r) * i / (SIDE + 1));
-  arc(N, s, -s, rn);
-  for (let i = 1; i <= SIDE; i++) put(mix(N, W[1], i / (SIDE + 1)), -s, rn + (r - rn) * i / (SIDE + 1));
-  arc(W[1], -s, -Math.PI, r);
-  put([r, 0], -Math.PI, r);
-  const z = new Float32Array(HV), x = new Float32Array(HV), y = new Float32Array(HV), n = new Float32Array(HV * 3);
-  // 圓潤款的倒角收在 62 度，斜率直接接上隆起的曲面，中間才不會有一道摺痕
-  const TOP = k.facet ? 2 : 4, h1 = hh * k.bevel, B = RINGS - 1 - TOP, am = k.facet ? Math.PI / 2 : 1.08, cm = k.facet ? 0 : Math.cos(am), sm = Math.sin(am);
-  for (let q = 0; q < RINGS; q++) for (let i = 0; i < LOOP; i++) {
-    const v = q * LOOP + i, c = core[i], m = nrm[i];
-    let p: P2;
-    if (q <= B) {
-      const a = (q / B) * am, d = q === B ? 0 : rad[i] * ((Math.cos(a) - cm) / (1 - cm)) ** k.box;
-      p = [c[0] + m[0] * d, c[1] + m[1] * d]; y[v] = h1 * (Math.sin(a) / sm) ** k.box;
-    } else {
-      const u = (q - B) / TOP;
-      // 折面款：兩個平整斜面，脊線從後緣降到箭尖；其餘：圓潤隆起
-      if (k.facet) { p = mix(c, [c[0], 0], u); y[v] = h1 + (hh - h1) * u * (1 - (c[0] - r) / (N[0] - r)); }
-      else { p = mix(c, [c[0] * 0.55 + hl * 0.18, 0], u); y[v] = h1 + (hh - h1) * (1 - (1 - u) ** 2); }
-    }
-    z[v] = p[0] - barb * Math.abs(p[1]) / hw; x[v] = p[1];
-  }
-  // 平滑法線：同一位置的頂點合併計算
-  const acc = new Map<string, number[]>(), at = (v: number) => {
-    const key = `${z[v].toFixed(4)},${Math.abs(x[v]) < 1e-5 ? 0 : x[v].toFixed(4)},${y[v].toFixed(4)}`;
-    let o = acc.get(key); if (!o) acc.set(key, o = [0, 0, 0]); return o;
-  };
-  headTris((a, b, c) => {
-    const ax = x[b] - x[a], ay = y[b] - y[a], az = z[b] - z[a], bx = x[c] - x[a], by = y[c] - y[a], bz = z[c] - z[a];
-    const f = [az * by - ay * bz, ax * bz - az * bx, ay * bx - ax * by];
-    for (const v of [a, b, c]) { const o = at(v); for (let j = 0; j < 3; j++) o[j] += f[j]; }
-  });
-  for (let v = 0; v < HV; v++) {
-    // 貼地那圈一律朝外，陰影與外框靠它往外推
-    const o = v < LOOP ? [nrm[v][1], 0.05, nrm[v][0]] : at(v), l = (Math.hypot(o[0], o[1], o[2]) || 1) * (o[1] < 0 ? -1 : 1);
-    for (let j = 0; j < 3; j++) n[v * 3 + j] = o[j] / l;
-  }
-  return { z, x, y, n };
-}
-function headTris(f: (a: number, b: number, c: number) => void) {
-  for (let q = 0; q < RINGS - 1; q++) for (let i = 0; i < LOOP - 1; i++) { const a = q * LOOP + i, b = a + LOOP; f(a, a + 1, b); f(a + 1, b + 1, b); }
-}
-const HEAD_TRI = (RINGS - 1) * (LOOP - 1) * 2;
-
 type Mode = 'rest' | 'wait' | 'flip' | 'fly' | 'bump' | 'gone' | 'intro';
 interface Item {
-  track: Track; off: number; rings: number; mode: Mode; t: number; delay: number;
+  track: Track; mode: Mode; t: number; delay: number;
   hitAt: number; hitDone: boolean; by: number; exited: boolean; streak: number; back?: { dir: number; ray: number[] };
   color: Color; failed: number; locked: boolean; lock: number; key: number; dim: number; dirty: boolean;
   flash: number; glow: number; shake: number; head: number;
@@ -98,140 +38,6 @@ interface Item {
   jolt: number; push: V3; wall?: V3;
 }
 
-const COLOR_OUT = '\n#include <colorspace_fragment>\n';
-const ATTR = /* glsl */`
-attribute vec4 aUp;     // 面法線；w：影子濃度
-attribute float aH;     // 離面高度
-attribute vec4 aS;      // x：距尾端弧長 y：橫向 -1..1 z：0 為最外圈 w：0..1 箭身、1..2 箭頭
-attribute vec4 aColor;  // a：強調，正為選取、負為阻擋
-attribute vec4 aF;      // 失誤、上鎖、鑰匙、淡出
-`;
-const arrowMat = () => new ShaderMaterial({
-  side: DoubleSide,
-  uniforms: { uSkin: { value: 0 }, uFaceC: { value: new Color() }, uLock: { value: new Color() }, uLight: { value: new Vector3(-0.38, 0.78, 0.9).normalize() } },
-  vertexShader: ATTR + /* glsl */`
-    varying vec3 vC; varying vec3 vN; varying float vG; varying float vH; varying vec4 vS; varying vec4 vF; varying vec3 vP;
-    void main(){
-      vC = aColor.rgb; vG = aColor.a; vH = aH; vS = aS; vF = aF;
-      vN = normalize(normalMatrix * normal);
-      vec4 mv = modelViewMatrix * vec4(position, 1.0); vP = mv.xyz;
-      gl_Position = projectionMatrix * mv;
-    }`,
-  fragmentShader: /* glsl */`
-    uniform vec3 uLight; uniform vec3 uFaceC; uniform vec3 uLock; uniform int uSkin;
-    varying vec3 vC; varying vec3 vN; varying float vG; varying float vH; varying vec4 vS; varying vec4 vF; varying vec3 vP;
-    void main(){
-      vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
-      vec3 base = vC;
-      float s = vS.x, x = vS.y, u = vS.w, e = fwidth(s) + 0.004;
-      bool head = u > 1.001;
-      float len = s / max(min(u, 1.0), 0.001), toHead = head ? 1.0 : max(0.0, len - s);
-      float along = head ? 0.72 + 0.28 * (u - 1.0) : 0.72 * u;
-
-      // 上鎖：褪成石色、打斜紋；解鎖時顏色從尾端流回來
-      float front = (1.0 - vF.y) * 1.3 - 0.15;
-      float lk = vF.y <= 0.0 ? 0.0 : smoothstep(front - 0.02, front + 0.1, along + 0.0001);
-      // 失誤過：尾端一截燒黑加一道裂痕，其餘保留原色
-      float jag = abs(fract(x * 1.1 + 0.2) - 0.5) * 0.17;
-      float scar = vF.x * (1.0 - smoothstep(0.38 - e, 0.38 + e, s + jag));
-      float crack = head ? 0.0 : vF.x * (1.0 - smoothstep(0.014, 0.014 + e * 1.4, abs(s + jag - 0.50)));
-      float dk = dot(base, vec3(0.2126, 0.7152, 0.0722));
-      base = mix(base, dk < 0.09 ? mix(base, vec3(0.62, 0.6, 0.6), 0.45) : base * 0.26, max(scar, crack * 0.85));
-
-      float d = dot(n, uLight), nz = clamp(n.z, 0.0, 1.0);
-      float nh = max(dot(n, normalize(uLight + vec3(0.0, 0.0, 1.0))), 0.0), rim = pow(1.0 - nz, 3.0);
-      float ground = smoothstep(0.0, 0.085, vH), neck = smoothstep(0.0, 0.13, toHead);
-      float ao = mix(0.76, 1.0, ground) * mix(0.76, 1.0, neck);  // 貼地處與箭頭底下壓暗
-      float shade = 0.80 + 0.27 * smoothstep(-0.35, 1.0, d);
-      vec3 sky = mix(vec3(1.0), base, 0.35), c;
-      if (uSkin == 1 && vF.z < 2.5) { // 糖果：斜紋糖衣
-        float w = fract((s + x * 0.075) / 0.36), aw = e / 0.36;
-        float st = head ? 0.0 : smoothstep(0.52 - aw, 0.52 + aw, w) * (1.0 - smoothstep(1.0 - 2.0 * aw, 1.0, w));
-        base = mix(base, dk > 0.62 ? base * 0.72 : mix(base, vec3(1.0), 0.72), st * (1.0 - scar));
-        c = base * shade * ao + sky * (smoothstep(0.972, 0.99, nh) * 0.5 + pow(nh, 18.0) * 0.10);
-      } else if (uSkin == 2 && vF.z < 2.5) { // 摺紙：真實折面
-        vec3 f = normalize(cross(dFdx(vP), dFdy(vP))); f *= sign(f.z);
-        float t = smoothstep(-0.1, 1.0, dot(head ? f : n, uLight));
-        c = base * (0.62 + 0.46 * t) * mix(0.8, 1.0, smoothstep(0.0, 0.03, vH)) * mix(0.7, 1.0, neck);
-        c = mix(c, c * 1.12 + 0.02, (1.0 - smoothstep(0.0, 0.05 + fwidth(x), abs(x))) * 0.6);
-      } else if (uSkin == 3 || vF.z > 2.5) { // 金屬；金箭一律用這個材質：天地反射加亮倒角
-        float h = n.y * 0.75 - n.x * 0.35;
-        float env = 0.42 + 0.34 * smoothstep(-0.25, 0.1, h) + 0.42 * smoothstep(0.32, 0.62, h) - 0.22 * smoothstep(0.7, 0.95, h);
-        c = base * env * ao * 1.12 + mix(base, vec3(1.0), 0.65) * (pow(nh, 40.0) * 0.55 + smoothstep(0.55, 0.9, h) * (1.0 - nz) * 0.35);
-      } else if (uSkin == 4) { // 琉璃：芯深邊亮、底部聚光
-        c = mix(max(base * 1.12 - dk * 0.12, 0.0) * 0.60, base * 1.12 + 0.04, smoothstep(0.95, 0.2, nz) * 0.85 + 0.12) * mix(0.85, 1.0, neck);
-        c += base * smoothstep(0.1, 0.9, 0.55 - d) * 0.35 * (1.0 - ground * 0.5);
-        c += vec3(1.0) * (smoothstep(0.965, 0.985, nh) * 0.75 + pow(nh, 9.0) * 0.12);
-      } else {                 // 圓潤：啞光釉，柔和主光、窄高光、天光邊
-        c = base * shade * ao;
-        c += sky * (pow(nh, 14.0) * 0.07 + smoothstep(0.94, 1.0, nh) * 0.17);
-        c += base * rim * 0.22 * smoothstep(-0.2, 0.7, n.y + 0.3);
-      }
-      if (lk > 0.0) {
-        float w = fract((s + x * 0.11) / 0.26), aw = e / 0.26, st = smoothstep(0.5 - aw, 0.5 + aw, w) * (1.0 - smoothstep(1.0 - 2.0 * aw, 1.0, w));
-        vec3 l = mix(uLock, vC, 0.14) * (0.72 + 0.34 * smoothstep(-0.3, 1.0, d)) * ao * (head ? 1.12 : mix(1.08, 0.66, st));
-        c = mix(c, l, lk);
-        if (vF.y < 1.0) c = mix(c, vec3(1.0), exp(-pow((along - front) * 9.0, 2.0)) * 0.75);
-      }
-      // 帶鑰匙：箭身中段一枚金環
-      if (vF.z > 0.5 && vF.z < 1.5 && !head) {
-        float k = abs(s - len * 0.5);
-        c = mix(c, vec3(0.10, 0.05, 0.01), (1.0 - smoothstep(0.115, 0.115 + e, k)) * 0.9);
-        c = mix(c, vec3(1.0, 0.62, 0.10) * (0.55 + 0.55 * smoothstep(-0.2, 0.9, d)) + vec3(0.8, 0.7, 0.5) * smoothstep(0.93, 0.985, nh), 1.0 - smoothstep(0.075, 0.075 + e, k));
-      }
-      // 連動：箭身中線一排鏈節
-      if (vF.z > 1.5 && vF.z < 2.5 && !head) {
-        float m = abs(fract(s / 0.42) - 0.5) * 0.42, y = abs(x), ay = fwidth(x) + 0.01;
-        float rim2 = (1.0 - smoothstep(0.155, 0.155 + e, m)) * (1.0 - smoothstep(0.62, 0.62 + ay, y));
-        float core = (1.0 - smoothstep(0.115, 0.115 + e, m)) * (1.0 - smoothstep(0.42, 0.42 + ay, y));
-        bool pale = dk > 0.5;
-        c = mix(c, pale ? vec3(1.0) : vec3(0.02, 0.03, 0.05), rim2 * 0.85);
-        c = mix(c, pale ? vec3(0.02, 0.03, 0.05) : vec3(1.0), core);
-      }
-      c = mix(c, uFaceC, vF.w * 0.7);
-      c = mix(c, c * 1.12 + mix(vC, vec3(1.0), 0.5) * 0.16, vG < 0.0 ? -vG * 0.45 : vG);
-      gl_FragColor = vec4(c, 1.0);${COLOR_OUT}
-    }`,
-});
-// 影子：同一份幾何壓平到面上，最外圈往外推成柔邊；被強調時變成外框
-const shadowMat = () => new ShaderMaterial({
-  uniforms: { uCol: { value: new Color() }, uA: { value: 0.3 }, uGlow: { value: new Color() }, uBad: { value: new Color() } },
-  vertexShader: ATTR + /* glsl */`
-    varying float vE; varying float vA; varying float vG;
-    void main(){
-      vG = aColor.a; float g = min(1.0, abs(vG) * 1.6);
-      vE = aS.z; vA = aUp.w * (1.0 - 0.6 * aF.w);
-      vec3 o = normal - aUp.xyz * dot(normal, aUp.xyz); float ol = length(o); o = ol > 0.01 ? o / ol : vec3(0.0);
-      vec3 p = position - aUp.xyz * (aH - 0.012 - 0.006 * g) + o * (1.0 - aS.z) * mix(0.12, 0.075, g);
-      vec3 up = normalize(normalMatrix * aUp.xyz);
-      vec4 mv = modelViewMatrix * vec4(p, 1.0);
-      vec3 l = vec3(0.35, -0.8, 0.0); l -= up * dot(l, up);
-      mv.xyz += l * (1.0 - g) * 0.06 * length(modelViewMatrix[0].xyz);
-      gl_Position = projectionMatrix * mv;
-    }`,
-  fragmentShader: /* glsl */`
-    uniform vec3 uCol; uniform float uA; uniform vec3 uGlow; uniform vec3 uBad;
-    varying float vE; varying float vA; varying float vG;
-    void main(){
-      float g = min(1.0, abs(vG) * 1.6), soft = vE * vE * (3.0 - 2.0 * vE);
-      vec3 c = mix(uCol, vG < 0.0 ? uBad : uGlow, g);
-      float a = mix(uA * soft, smoothstep(0.0, 0.25, vE), g) * vA;
-      if (a < 0.004) discard;
-      gl_FragColor = vec4(c, a);${COLOR_OUT}
-    }`,
-  transparent: true, depthWrite: false, side: DoubleSide,
-});
-// 外框：把箭沿法線撐大、只畫背面；只有被強調的箭才會出現
-const outlineMat = () => new ShaderMaterial({
-  side: BackSide, uniforms: { uGlow: { value: new Color() }, uBad: { value: new Color() } },
-  vertexShader: ATTR + /* glsl */`
-    varying float vG;
-    void main(){
-      vG = aColor.a; float g = min(1.0, abs(vG) * 1.6);
-      gl_Position = g < 0.02 ? vec4(0.0, 0.0, 9.0, 1.0) : projectionMatrix * modelViewMatrix * vec4(position + normal * 0.07 * g, 1.0);
-    }`,
-  fragmentShader: `uniform vec3 uGlow; uniform vec3 uBad; varying float vG; void main(){ gl_FragColor = vec4(vG < 0.0 ? uBad : uGlow, 1.0);${COLOR_OUT}}`,
-});
 // 半透明外殼：箭先畫，外殼再蓋上去，所以背面的箭會隔著一層透出來；
 // 外殼同時寫入深度，正面的影子才不會落到背面。
 const boxMat = () => new ShaderMaterial({
@@ -546,39 +352,17 @@ export interface LaunchOpts { back?: { dir: number; ray: number[] }; delay?: num
 const onBoard = (it: Item) => it.mode === 'rest' || it.mode === 'bump' || it.mode === 'intro';
 
 const GOLD = '#ffb81f';
-const STEP = 10; // 每個直角圓弧分幾段
-const MAXR = 600, knot = new Float64Array(MAXR);
-/** 箭身在弧長 a..b 之間該放截面的位置：只在圓弧上加密，而且固定在軌道上，移動時輪廓不會抖 */
-function knots(tk: Track, a: number, b: number): number {
-  let n = 0; knot[n++] = a;
-  const add = (s: number) => { if (s > knot[n - 1] + 1e-4 && s < b - 1e-4 && n < MAXR - 1) knot[n++] = s; };
-  for (const g of tk.segs) {
-    if (g.s > b) break;
-    if (g.t2 && g.s + g.len > a) for (let k = 0; k <= STEP; k++) add(g.s + g.len * k / STEP);
-  }
-  if (b > tk.exit - 0.2) for (let s = tk.exit - 0.2, k = 0; s < b && k < 60; s += k < 4 ? 0.3 : 0.9, k++) add(s);
-  knot[n++] = b;
-  return n;
-}
-/** 整段飛行過程最多同時會用到幾圈截面；另留餘裕給掉頭後的路線 */
-function ringBudget(tk: Track, cells: number): number {
-  let m = 0;
-  for (let s = 0; s < tk.exit + 1; s += 0.25) m = Math.max(m, knots(tk, s - 0.3, s + tk.body + 0.3));
-  return Math.max(m, 8 + Math.ceil(cells / 0.9)) + STEP * 2 + 4;
-}
-
 export class Stage {
   readonly renderer: WebGLRenderer;
   private scene = new Scene();
   private cam = new PerspectiveCamera(26, 1, 1, 400);
   private root = new Group();
   private spin = new Group();
-  private mesh?: Mesh; private shadow?: Mesh; private outline?: Mesh; private boxes: Mesh[] = []; private dots?: InstancedMesh; private tiles?: Mesh; private folds: Fold[] = [];
-  private aMat = arrowMat(); private sMat = shadowMat(); private oMat = outlineMat(); private bMat = boxMat(); private mats = [this.bMat]; private dMat = dotMat();
+  private arrows = new Arrows(this.spin); private boxes: Mesh[] = []; private dots?: InstancedMesh; private tiles?: Mesh; private folds: Fold[] = [];
+  private bMat = boxMat(); private mats = [this.bMat]; private dMat = dotMat();
   private guide: InstancedMesh; private bits = new Bits(); private rings = new Rings(); private ripI = 0; private trails = new Trails();
   private items: Item[] = [];
   private theme!: Theme;
-  private pos!: Float32Array; private nor!: Float32Array; private up!: Float32Array; private hgt!: Float32Array; private col!: Float32Array; private arc!: Float32Array; private flag!: Float32Array;
   level?: Level;
   ev: SceneEvents = { onExit() {}, onHit() {}, onIdle() {} };
 
@@ -596,7 +380,7 @@ export class Stage {
   private hold: { i: number; blocked: number; k?: number; t: number } | null = null;
   private hint = -1;
   private dotOf = new Map<number, number>(); private show!: InstancedBufferAttribute;
-  calm = false; private skin: Skin = SKINS[0]; private head = headShape(SKINS[0]);
+  calm = false; private skin: Skin = SKINS[0];
   private core: Mesh; private coreLv = 0; private coreT = 0;
   /** 技能選目標中；熱度：短時間內起飛越多支，特效越收斂 */
   private picking = false; private heat = 0;
@@ -677,16 +461,13 @@ export class Stage {
     this.theme = t;
     this.bMat.uniforms.uCol.value.set(t.face);
     if (t.dark) this.bMat.uniforms.uCol.value.lerp(new Color(t.dot), 0.3);
-    const face = this.bMat.uniforms.uCol.value as Color, glow = new Color(t.glow), bad = new Color(t.bad);
+    const face = this.bMat.uniforms.uCol.value as Color, glow = new Color(t.glow);
     this.bMat.uniforms.uHot.value.copy(t.dark ? new Color(t.accent).lerp(WHITE, 0.25) : face.clone().lerp(glow, 0.7));
     const core = this.core.material as ShaderMaterial;
     core.uniforms.uCol.value.set(t.dark ? t.accent : t.arrows[1]); core.blending = t.dark ? AdditiveBlending : NormalBlending;
-    const a = this.aMat.uniforms; a.uFaceC.value.copy(face); a.uLock.value.set(t.dot).lerp(new Color(t.face), 0.25);
-    for (const u of [this.sMat.uniforms, this.oMat.uniforms]) { u.uGlow.value.copy(glow); u.uBad.value.copy(bad); }
+    this.arrows.setTheme(t, face);
     this.dress(); this.tint(); this.dMat.uniforms.uCol.value.set(t.dot); this.dMat.uniforms.uHot.value.set(t.accent);
     (this.guide.material as ShaderMaterial).uniforms.uCol.value.set(t.ink);
-    this.sMat.uniforms.uCol.value.set(t.dark ? new Color(t.face).multiplyScalar(0.12) : new Color(t.ink)); this.sMat.uniforms.uA.value = t.dark ? 0.42 : 0.26;
-    this.aMat.uniforms.uSkin.value = SKINS.indexOf(this.skin);
     this.items.forEach((it, i) => { this.paint(it, i); it.dirty = true; });
     this.poke();
   }
@@ -703,50 +484,26 @@ export class Stage {
     u.uInk.value.set(t.onAccent);
     u.uOn.value.set(t.accent);
   }
-  setSkin(id: string) { this.skin = SKINS.find(k => k.id === id) ?? SKINS[0]; this.head = headShape(this.skin); if (this.theme) this.setTheme(this.theme); }
+  setSkin(id: string) { this.skin = SKINS.find(k => k.id === id) ?? SKINS[0]; this.arrows.setSkin(this.skin); if (this.theme) this.setTheme(this.theme); }
   private paint(it: Item, i: number) { it.color.set(it.key === 3 ? GOLD : this.theme.arrows[this.level!.arrows[i].color]); }
 
   load(level: Level, gone: Set<number>, intro = true) {
     this.level = level;
-    for (const m of [this.shadow, this.outline, ...this.boxes, this.dots, this.tiles, this.mesh]) if (m) { this.spin.remove(m); m.geometry.dispose(); if (m instanceof InstancedMesh) m.dispose(); }
+    for (const m of [...this.boxes, this.dots, this.tiles]) if (m) { this.spin.remove(m); m.geometry.dispose(); if (m instanceof InstancedMesh) m.dispose(); }
     this.boxes = []; this.mats.slice(1).forEach(m => m.dispose()); this.mats = [this.bMat]; this.broken.clear(); this.panels.clear(); this.stopT = this.hitV = this.guardT = this.guardV = 0; this.gem.reset(!!level.spec.nest); this.crackT = this.crackV = 0; this.bMat.uniforms.uCrack.value = 0; this.edge = this.edgeT = 0; this.tiles = undefined; this.guide.count = 0; this.hold = null; this.hint = -1; this.picking = false; this.heat = 0;
     this.bits.clear(); this.rings.clear(); this.bMat.uniforms.uSweep.value.fill(0); this.bMat.uniforms.uGone.value.fill(0); this.bMat.uniforms.uEdge.value = 0;
     const { topo } = level;
 
-    let verts = 0;
     this.items = level.arrows.map((a, i) => {
       const own = level.own?.[i] ?? level.rays[i].length, track = new Track(topo, a.cells, a.dir, level.rays[i].slice(0, own));
       // 離開自己那面之後，每飛一格就穿過外面一層
       for (let k = own; k < level.rays[i].length; k++) track.ahead.push(track.exit + 1 + k - own);
-      const rings = ringBudget(track, a.cells.length) + CAP * 2;
-      const it: Item = {
-        track, off: verts, rings, mode: gone.has(i) ? 'gone' : 'rest', t: 0, delay: 0, hitAt: 0, hitDone: false, by: -1, exited: false, streak: 1,
+      return {
+        track, mode: gone.has(i) ? 'gone' : 'rest', t: 0, delay: 0, hitAt: 0, hitDone: false, by: -1, exited: false, streak: 1,
         color: new Color(), failed: 0, locked: false, lock: 0, key: 0, dim: 0, dirty: true, flash: 0, glow: 0, shake: 0, head: 1, jolt: 0, push: [0, 0, 0],
-      };
-      verts += rings * K + HV;
-      return it;
+      } satisfies Item as Item;
     });
-    this.pos = new Float32Array(verts * 3); this.nor = new Float32Array(verts * 3); this.up = new Float32Array(verts * 4);
-    this.hgt = new Float32Array(verts); this.arc = new Float32Array(verts * 4); this.col = new Float32Array(verts * 4); this.flag = new Float32Array(verts * 4);
-    const idx = new Uint32Array(this.items.reduce((s, it) => s + (it.rings - 1) * (K - 1) * 6 + HEAD_TRI * 3, 0));
-    let q = 0;
-    for (const it of this.items) {
-      for (let r = 0; r < it.rings - 1; r++) for (let k = 0; k < K - 1; k++) {
-        const a = it.off + r * K + k, b = a + K;
-        idx[q++] = a; idx[q++] = b; idx[q++] = a + 1; idx[q++] = a + 1; idx[q++] = b; idx[q++] = b + 1;
-      }
-      const h = it.off + it.rings * K;
-      headTris((a, b, c) => { idx[q++] = h + a; idx[q++] = h + b; idx[q++] = h + c; });
-    }
-    const g = new BufferGeometry();
-    const dyn = (arr: Float32Array, n: number) => { const b = new BufferAttribute(arr, n); b.setUsage(DynamicDrawUsage); return b; };
-    g.setAttribute('position', dyn(this.pos, 3)); g.setAttribute('normal', dyn(this.nor, 3)); g.setAttribute('aUp', dyn(this.up, 4));
-    g.setAttribute('aH', dyn(this.hgt, 1)); g.setAttribute('aS', dyn(this.arc, 4)); g.setAttribute('aColor', dyn(this.col, 4)); g.setAttribute('aF', dyn(this.flag, 4));
-    g.setIndex(new BufferAttribute(idx, 1));
-    this.mesh = new Mesh(g, this.aMat); this.shadow = new Mesh(g, this.sMat); this.outline = new Mesh(g, this.oMat);
-    this.mesh.frustumCulled = this.shadow.frustumCulled = this.outline.frustumCulled = false; this.outline.visible = false;
-    this.shadow.renderOrder = 1; this.mesh.renderOrder = 2; this.outline.renderOrder = 3;
-    this.spin.add(this.shadow, this.mesh, this.outline);
+    this.arrows.load(this.items.map(it => it.track), gone);
 
     const sh = topo.shape;
     if (sh.kind === 'box') {
@@ -1187,63 +944,6 @@ export class Stage {
   }
 
   private fr: Frame = { p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] };
-  private vert(v: number, x: number, y: number, dz: number, nx: number, ny: number, nz: number, over: number, soft: number, s: number, c: number, u: number, shade: number, it: Item, g: number) {
-    const { p, t, n } = this.fr, a = v * 3, q = v * 4;
-    const bx = t[1] * n[2] - t[2] * n[1], by = t[2] * n[0] - t[0] * n[2], bz = t[0] * n[1] - t[1] * n[0];
-    const h = y + 0.012 + Math.max(0, over) ** 2 * 0.012, w = 0.15 * it.jolt ** 2 * Math.sin((1 - it.jolt) * 19), ps = it.push, pn = ps[0] * n[0] + ps[1] * n[1] + ps[2] * n[2]; // 離面後微微上揚；被撞的位移只留在面內
-    this.pos[a] = p[0] + bx * x + n[0] * h + t[0] * dz + (ps[0] - n[0] * pn) * w; this.pos[a + 1] = p[1] + by * x + n[1] * h + t[1] * dz + (ps[1] - n[1] * pn) * w; this.pos[a + 2] = p[2] + bz * x + n[2] * h + t[2] * dz + (ps[2] - n[2] * pn) * w;
-    this.nor[a] = bx * nx + n[0] * ny + t[0] * nz; this.nor[a + 1] = by * nx + n[1] * ny + t[1] * nz; this.nor[a + 2] = bz * nx + n[2] * ny + t[2] * nz;
-    this.up[q] = n[0]; this.up[q + 1] = n[1]; this.up[q + 2] = n[2]; this.up[q + 3] = Math.max(0, 1 - Math.max(0, over + 0.2) * 1.1); // 離開面之後沒有影子
-    this.hgt[v] = h;
-    this.arc[q] = s; this.arc[q + 1] = c; this.arc[q + 2] = soft; this.arc[q + 3] = u;
-    const k = it.color;
-    this.col[q] = k.r * shade; this.col[q + 1] = k.g * shade; this.col[q + 2] = k.b * shade; this.col[q + 3] = g;
-    this.flag[q] = it.failed; this.flag[q + 1] = it.lock; this.flag[q + 2] = it.key; this.flag[q + 3] = it.dim;
-  }
-  /** 依目前位移重算一支箭的頂點。head：箭頭大小，掉頭時會縮到 0 再從另一端長出來 */
-  private build(it: Item, shift: number, scale: number, side: number, glow: number) {
-    const { track: tk, rings, off } = it, fr = this.fr, { w: W, h: H, box, hl, notch } = this.skin, hs = it.head;
-    const tip = tk.body + TIP, base = tip - hl, len = base - TAIL;
-    // 箭頭縮起來時，箭身前端補成圓頭
-    const end = base + 0.06 + (tk.body - TAIL - base - 0.06) * (1 - hs), zoom = (s: number) => scale * Math.max(0, 1 - Math.max(0, s - tk.exit) / 20);
-    // 尾深頭淺，方向一眼可辨
-    const tone = (u: number) => 1 + (0.86 + 0.18 * u - 1) * hs;
-    const ring = (r: number, s: number, f: number, nz: number, soft: number, dz: (c: number) => number) => {
-      tk.at(s + shift, fr);
-      const over = s + shift - tk.exit, k = zoom(s + shift), u = Math.min(1, Math.max(0, (s - TAIL) / len));
-      for (let j = 0; j < K; j++) {
-        const a = (j / (K - 1)) * Math.PI, c = Math.cos(a), q = Math.sin(a), ac = Math.abs(c);
-        const x = Math.sign(c) * ac ** box * W, y = q ** box * H;
-        let nx = Math.sign(c) * ac ** (2 - box) / W, ny = q ** (2 - box) / H + (j === 0 || j === K - 1 ? 0 : 0.3); const l = Math.hypot(nx, ny), e = Math.sqrt(1 - nz * nz);
-        nx = nx / l * e; ny = ny / l * e;
-        this.vert(off + r * K + j, x * f * k + side, y * f * k, dz(c) * k, nx, ny, nz, over, j === 0 || j === K - 1 ? 0 : soft, s - TAIL, c, u, tone(0.75 * u), it, glow);
-      }
-    };
-    const none = () => 0;
-    for (let r = 0; r < CAP; r++) {
-      if (notch) { const v = Math.max(0, 1 - r / (CAP - 1)); ring(r, TAIL + notch * (1 - v), r ? 1 : 0.999, r ? 0 : -0.7, r ? 1 : 0, c => notch * v * (1 - Math.abs(c))); }
-      else { const a = ((r + 0.02) / CAP) * Math.PI / 2; ring(r, TAIL + W * (1 - Math.cos(a)), Math.sin(a), -Math.cos(a), r ? 1 : 0, none); }
-    }
-    const a0 = TAIL + (notch || W), n = knots(tk, a0 + shift, end + shift), nb = rings - CAP * 2;
-    for (let r = 0; r < nb; r++) ring(CAP + r, (n <= nb ? knot[Math.min(r, n - 1)] : knot[Math.round(r * (n - 1) / (nb - 1))]) - shift, 1, 0, 1, none);
-    for (let r = 0; r < CAP; r++) { const a = ((r + 1) / CAP) * Math.PI / 2; ring(rings - CAP + r, end + W * Math.sin(a), Math.max(0.01, Math.cos(a)), Math.sin(a), r === CAP - 1 ? 0 : 1, none); }
-
-    const m = this.head, o = off + rings * K;
-    for (let v = 0; v < HV; v++) {
-      const s = tip - hl * 0.55 + (m.z[v] - hl * 0.45) * hs;
-      tk.at(s + shift, fr);
-      const u = m.z[v] / hl, k = hs * zoom(s + shift);
-      this.vert(o + v, m.x[v] * k + side, m.y[v] * k, 0, m.n[v * 3], m.n[v * 3 + 1], m.n[v * 3 + 2], s + shift - tk.exit, v < LOOP ? 0 : 1, s - TAIL, m.x[v] / this.skin.hw, Math.max(1.01, 1 + u), tone(0.85 + 0.2 * u), it, glow);
-    }
-    this.upload(it);
-  }
-  /** 只上傳有動到的那一段 */
-  private upload(it: Item) {
-    const g = this.mesh!.geometry, n = it.rings * K + HV;
-    for (const k of ['position', 'normal', 'aUp', 'aH', 'aS', 'aColor', 'aF']) { const a = g.getAttribute(k) as BufferAttribute; a.addUpdateRange(it.off * a.itemSize, n * a.itemSize); a.needsUpdate = true; }
-  }
-  private hide(it: Item) { this.pos.fill(0, it.off * 3, (it.off + it.rings * K + HV) * 3); this.upload(it); }
-
   /** 有實際畫出一幀才回傳 true；靜止時不耗電 */
   frame(dt: number): boolean {
     if (!this.level || !this.theme) return false;
@@ -1268,11 +968,11 @@ export class Stage {
     if (this.autoSpin && this.isBox) { this.turn(this.autoSpin * dt, 0); busy = true; }
 
     // 箭
-    let lit = false; this.trails.n = 0;
+    this.trails.n = 0; this.arrows.begin();
     const view = Q.copy(this.spin.quaternion).invert(), eye = new Vector3(0, 0, 1).applyQuaternion(view);
     for (let i = 0; i < this.items.length; i++) {
       const it = this.items[i];
-      if (it.mode === 'gone') { if (it.dirty) { this.hide(it); it.dirty = false; busy = true; } continue; }
+      if (it.mode === 'gone') { if (it.dirty) { this.arrows.hide(i); it.dirty = false; busy = true; } continue; }
       let shift = 0, scale = 1, side = 0;
       const beat = this.calm ? 0.5 : 0.5 + 0.5 * Math.sin(this.clock * 5);
       const target = this.hold?.i === i ? 0.75 : this.hold?.blocked === i ? -0.75 : this.hint === i ? 0.3 + 0.6 * beat : this.picking && !it.dim ? 0.12 + 0.35 * beat : 0;
@@ -1295,7 +995,7 @@ export class Stage {
       } else if (it.mode === 'flip') {
         it.t += dt; it.dirty = true;
         const u = Math.min(1, it.t / T_FLIP);
-        if (u >= 0.5 && it.back) { it.track = new Track(this.level!.topo, [...this.level!.arrows[i].cells].reverse(), it.back.dir, it.back.ray); it.back = undefined; }
+        if (u >= 0.5 && it.back) { it.track = new Track(this.level!.topo, [...this.level!.arrows[i].cells].reverse(), it.back.dir, it.back.ray); this.arrows.lay(i, it.track); it.back = undefined; }
         const v = Math.abs(u * 2 - 1); it.head = Math.max(0.001, u < 0.5 ? v * v : v * (1 + 0.5 * (1 - v)));
         if (u >= 1) { it.head = 1; it.t = 0; this.liftoff(i); }
       }
@@ -1321,10 +1021,8 @@ export class Stage {
         }
       }
       const g = it.jolt > 0 ? -Math.min(1, it.jolt * 2.2) : it.flash > Math.abs(it.glow) ? it.flash : it.glow;
-      if (g) lit = true;
-      if (it.dirty) { this.build(it, shift, scale * (1 + Math.max(0, it.glow) * 0.1), side, g); it.dirty = false; busy = true; }
+      if (it.dirty) { this.arrows.pose(i, it, g, scale * (1 + Math.max(0, it.glow) * 0.1), shift, side, it.push, 0.15 * it.jolt ** 2 * Math.sin((1 - it.jolt) * 19)); it.dirty = false; busy = true; }
     }
-    this.outline!.visible = lit;
     this.trails.end();
 
     if (this.hold && this.clock - this.hold.t > 0.07) { this.drawGuide(); busy = true; }
@@ -1335,7 +1033,7 @@ export class Stage {
 
     if (!busy && this.wake <= 0) return false;
     this.dMat.uniforms.uTime.value = this.clock; if (this.tiles) (this.tiles.material as ShaderMaterial).uniforms.uTime.value = this.clock;
-    this.sync();
+    this.sync(); this.arrows.flush();
     this.renderer.render(this.scene, this.cam);
     this.adapt(dt);
     return true;

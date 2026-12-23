@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.16.0', date: '2026-12-23',
+    zh: ['箭的動畫改由顯示晶片計算，開場與連放時處理器的工作剩不到十分之一，外觀完全不變', '下一關會先在背景出好題，按下去馬上就能玩', '修正換關淡出時按提示可能出錯的問題'],
+    en: ['Arrow animation now runs on the graphics chip. Level intros and rapid launches take under a tenth of the processor time and look exactly the same', 'The next level is prepared in the background, so it starts right away', 'Fixed a possible error when asking for a hint while a level fades out'] },
   { v: '1.15.1', date: '2026-12-23',
     zh: ['翻稜與彎道的路標放大加粗、改成實心，深淺主題都一眼看得到', '開局時路標會依序亮一下，按住箭時它要走的那塊整塊點亮'],
     en: ['Edge and bend signs are bigger, bolder and solid, so they stand out in every theme', 'Signs light up one by one at the start, and the one an arrow will use lights up while you hold it'] },
