@@ -383,6 +383,8 @@ const BANKS = {
   bass: { url: new URL('./samples/bass.mp3', import.meta.url).href, len: 2.2, notes: [33, 38, 43, 48], gain: 1.5 },
 } satisfies Record<string, Bank>;
 type Voice = keyof typeof BANKS;
+/** 下載順序：首頁曲與音效用得到的排前面 */
+const ORDER: Voice[] = ['kalimba', 'rhodes', 'bass', 'strings', 'vibes', 'guitar', 'piano'];
 type Wave = OscillatorType | PeriodicWave;
 const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
 /** 旋律下方至少小三度的和弦音，用來配第二部 */
@@ -399,7 +401,6 @@ export class Sound {
   private duck!: GainNode; private rev!: GainNode; private noise!: AudioBuffer;
   private pulse!: PeriodicWave; private square!: PeriodicWave; private felt!: PeriodicWave;
   private samples = new Map<Voice, AudioBuffer[]>(); private waitUntil = 0;
-  private bytes?: Promise<[Voice, ArrayBuffer | null][]>;
   /** 取樣載入完成（個別檔案失敗就用後備音色）；離線算圖要先等它 */
   ready: Promise<void> = Promise.resolve();
   private deck!: Deck; private dying: Deck[] = [];
@@ -410,17 +411,18 @@ export class Sound {
   private chords: { t: number; c: number[] }[] = [];
   musicVol = 0.7; sfxVol = 0.8;
 
-  /** 先把取樣抓下來，等使用者第一次點擊時只剩解碼 */
-  constructor() { if (typeof window !== 'undefined') void this.fetchAll(); }
-  private fetchAll() {
-    return this.bytes ??= Promise.all((Object.keys(BANKS) as Voice[]).map(async (k): Promise<[Voice, ArrayBuffer | null]> => {
-      try { const r = await fetch(BANKS[k].url); return [k, r.ok ? await r.arrayBuffer() : null]; } catch { return [k, null]; }
-    }));
+  private bytes = new Map<Voice, Promise<ArrayBuffer | null>>(); private full = false;
+  /** 依 ORDER 一個接一個下載，首頁曲用到的先到；開場後就先抓，使用者第一次點擊時只剩解碼 */
+  preload(): Promise<unknown> {
+    let last: Promise<unknown> = Promise.resolve(); if (this.full) return last;
+    for (const k of ORDER) { const go = last; let p = this.bytes.get(k); if (!p) this.bytes.set(k, p = go.then(() => fetch(BANKS[k].url, { priority: 'low' })).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null)); last = p; }
+    return last;
   }
-  /** 解碼後依格子切開；mp3 前端延遲各瀏覽器不同，所以從實際起音處切 */
+  /** 到一個解一個，依格子切開；mp3 前端延遲各瀏覽器不同，所以從實際起音處切 */
   private async load(ctx: BaseAudioContext) {
-    await Promise.all((await this.fetchAll()).map(async ([k, data]) => {
-      if (!data) return;
+    void this.preload();
+    await Promise.all(ORDER.map(async k => {
+      const data = await this.bytes.get(k); if (!data) return;
       try {
         const { len, notes } = BANKS[k], all = await ctx.decodeAudioData(data), d = all.getChannelData(0), sr = all.sampleRate;
         this.samples.set(k, notes.map((_, i) => {
@@ -431,7 +433,7 @@ export class Sound {
         }));
       } catch { /* 解不開就用後備音色 */ }
     }));
-    this.bytes = undefined; this.waitUntil = 0;
+    this.full = true; this.bytes.clear(); this.waitUntil = 0;
   }
 
   /** 必須在使用者手勢內呼叫 */

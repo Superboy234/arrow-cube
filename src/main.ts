@@ -28,7 +28,7 @@ const fx = $('#fx');
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 let stage: Stage;
-try { stage = new Stage(canvas); } catch (e) { ui.innerHTML = `<p style="padding:30vh 24px;text-align:center;font-size:19px">${t('noGl')}</p>`; throw e; }
+try { stage = new Stage(canvas); } catch (e) { document.body.classList.remove('boot'); $('#boot').remove(); ui.innerHTML = `<p style="padding:30vh 24px;text-align:center;font-size:19px">${t('noGl')}</p>`; throw e; }
 
 // ── 圖示 ──
 const ic = (d: string, c = 'ic') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -55,6 +55,7 @@ function applyTheme(chapter: number, lair = !!g && !g.demo && g.ref.mods === MOD
   r.colorScheme = th.dark ? 'dark' : 'light';
   $<HTMLMetaElement>('meta[name=theme-color]').content = th.bg[0];
   stage.setTheme(th); back.setTheme(th.id, th); geo.set(S.bg, th);
+  try { localStorage.setItem('arrow-cube-look', JSON.stringify({ t: t('tagline'), v: Object.fromEntries(['--bg0', '--bg1', '--ink', '--soft', '--accent', 'color-scheme'].map(k => [k, r.getPropertyValue(k)])) })); } catch { /* 下次開場用預設色 */ }
 }
 const chapterOf = (r: Ref) => (r.mode === 'journey' ? Math.floor((r.n - 1) / CHAPTER) : r.mode === 'daily' || r.mode === 'rush' ? r.n % 5 : KINDS.indexOf(r.kind));
 /** 遊玩時不讓螢幕自動關掉 */
@@ -182,7 +183,8 @@ const ready = () => stage.level === g.level;
 async function swap(fn: () => void) {
   const me = ++busySwap;
   canvas.classList.add('dim'); badges.innerHTML = ''; badgeEls = []; chains = [];
-  await wait(S.calm ? 0 : 170);
+  // 第一次沒有東西要淡出，讓首頁先畫出來就好
+  await (stage.level ? wait(S.calm ? 0 : 170) : new Promise(r => requestAnimationFrame(() => setTimeout(r))));
   if (me !== busySwap) return;
   fn();
   canvas.classList.remove('dim');
@@ -993,6 +995,14 @@ function paintBars() {
   npShown = key; bands.forEach((b, i) => { kids[i].style.transform = `scaleY(${(0.12 + 0.88 * b).toFixed(3)})`; });
 }
 
+/** 開場圖案：第一格畫面出來就淡掉，接著才啟動背景、下載音色，不跟方塊搶 */
+let splash: HTMLElement | null = $('#boot');
+function unveil() {
+  const e = splash!; splash = null; e.classList.add('off'); setTimeout(() => e.remove(), 500); demoAt = performance.now() + 1800;
+  document.fonts.forEach(f => void f.load().catch(() => {}));
+  setTimeout(() => back.start(), 30);
+  setTimeout(() => void Promise.race([sound.preload(), wait(9000)]).then(install), 500);
+}
 function loop(now: number) {
   requestAnimationFrame(loop);
   const dt = (now - last) / 1000; last = now;
@@ -1011,6 +1021,7 @@ function loop(now: number) {
   if (S.clock && !g.demo) paintLeft();
   paintBars(); bossLoop(dt);
   if (stage.frame(dt)) {
+    if (splash) unveil();
     placeBadges(); for (const s of stamps) { const m = stage.faceMatrix(s.n); s.el.style.visibility = m ? '' : 'hidden'; if (m) s.el.style.transform = m; } const v = stage.view;
     if (!g.demo && !g.over && !rush && stage.isBox && dizzy.turn(v.yaw, dt)) {
       const p = stage.worldToScreen([0, 0, 0]), el = document.createElement('div'); el.className = 'dizzy'; el.style.cssText = `left:${p.x}px;top:${p.y}px`;
@@ -1025,12 +1036,17 @@ applySettings();
 if (history.state === 'game') history.replaceState(null, '');
 const link = parseRef(location.hash.slice(1));
 goHome();
+// 字型到了才亮出介面，免得先閃一下別的字型；網路慢就不等
+void Promise.race([document.fonts.load('20px Huninn', '第關').catch(() => {}), wait(300)]).then(() => document.body.classList.remove('boot'));
 if (link) { history.replaceState(null, '', location.pathname + location.search); start(link); }
 requestAnimationFrame(loop);
 
 if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { game: { get g() { return g; }, stage, tap, blocker, isFree, bestFree, canReverse, locked, start, journeyRef, freeRef, dailyRef, data, sound, act, get rush() { return rush; }, fire, back, guest, snow, get chains() { return chains; }, get sel() { return sel; }, ready, prepare, isReady, specFor, generate } });
 // 更新：新版下載好就換上。在首頁直接重新整理，遊玩中等回到首頁再換，不打斷這一局
-if (import.meta.env.PROD && !OFFLINE && 'serviceWorker' in navigator) {
+const WORKER = import.meta.env.PROD && !OFFLINE && 'serviceWorker' in navigator;
+/** 快取整個遊戲；等畫面與音色都到了才做，不跟它們搶網路 */
+function install() { if (WORKER) void navigator.serviceWorker.register('./sw.js').catch(() => {}); }
+if (WORKER) {
   const sw = navigator.serviceWorker, mine = import.meta.url.split('/').pop()!;
   const check = () => void sw.getRegistration().then(r => r?.update()).catch(() => {});
   sw.addEventListener('controllerchange', async () => {
@@ -1044,6 +1060,5 @@ if (import.meta.env.PROD && !OFFLINE && 'serviceWorker' in navigator) {
     stale = true;
     if ($('.home', ui) && !sheetOpen) location.reload();
   });
-  addEventListener('load', () => void sw.register('./sw.js').catch(() => {}));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 }

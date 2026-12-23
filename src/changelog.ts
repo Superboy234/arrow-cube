@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.16.1', date: '2026-12-23',
+    zh: ['開啟更快：網路慢時，標題一秒左右就出現，以前要等三秒，而且是一片空白', '第一次開啟的下載量少一半以上，之後更新只下載改過的部分', '連得上卻沒有回應的網路，現在兩秒多就會改用離線的版本打開', '彎道與 Boss 的畫面在開場就先準備好，第一次遇到時不必再等'],
+    en: ['Opens faster: on slow connections the title shows in about a second. It used to be three seconds of blank screen', 'The first visit downloads less than half as much, and updates only fetch what changed', 'On a network that connects but never answers, the game now opens from its offline copy after about two seconds', 'Curves and boss visuals are prepared at start-up, so there is no wait when you first meet them'] },
   { v: '1.16.0', date: '2026-12-23',
     zh: ['箭的動畫改由顯示晶片計算，開場與連放時處理器的工作剩不到十分之一，外觀完全不變', '下一關會先在背景出好題，按下去馬上就能玩', '修正換關淡出時按提示可能出錯的問題'],
     en: ['Arrow animation now runs on the graphics chip. Level intros and rapid launches take under a tenth of the processor time and look exactly the same', 'The next level is prepared in the background, so it starts right away', 'Fixed a possible error when asking for a hint while a level fades out'] },

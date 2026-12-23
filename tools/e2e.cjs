@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'); const U = process.env.URL || 'http://127.0.0.1:5200/?debug';
 let bad = 0; const ok = (n, v) => { console.log(v ? 'ok  ' : 'FAIL', n); if (!v) bad++; };
 (async () => { const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=user-gesture-required'] });
-const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW' }); const p = await c.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.stack));
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW' }); const p = require('./pace.cjs')(await c.newPage()); const errs = []; p.on('pageerror', e => errs.push(e.stack));
 const cdp = await c.newCDPSession(p), T = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
 await p.goto(U); await p.waitForTimeout(1500); await p.tap('[data-a=play]'); await p.waitForTimeout(1500);
 ok('音訊在手勢後啟動', await p.evaluate(() => game.sound.ctx?.state === 'running'));
@@ -33,7 +33,7 @@ ok('下一題在背景備好', await p.evaluate(async () => { const s = game.spe
 await p.waitForTimeout(800); const f0 = await p.evaluate(() => game.stage.renderer.info.render.frame); await p.waitForTimeout(1500);
 ok('靜止時停止繪製', await p.evaluate(f => game.stage.renderer.info.render.frame - f, f0) <= 2);
 await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(500); await c.setOffline(true); await p.reload(); await p.waitForTimeout(1500);
-ok('離線可開', await p.locator('.home').count() === 1 && await p.evaluate(() => document.fonts.check('20px Huninn'))); await c.setOffline(false);
+ok('離線可開', await p.locator('.home nav').count() === 1 && await p.evaluate(() => document.fonts.check('20px Huninn', '箭關鎖'))); await c.setOffline(false);
 await p.evaluate(() => { location.hash = 'free-pic-1-abc'; }); await p.waitForTimeout(1200); ok('貼上連結直接開局', await p.evaluate(() => game.g.ref.kind === 'pic' && !game.g.demo));
 // 繞圈拖曳回到原點，姿態必須完全還原（不得累積滾轉）
 await p.evaluate(() => game.start(game.freeRef('cube', 1, 0, 9), true)); await p.waitForTimeout(2500);
@@ -108,4 +108,9 @@ await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('[data-a="
 ok('試聽 Boss 曲時換包、只留一首都不會出錯', await p.evaluate(() => { const s = game.data.settings; return game.sound.track === 'overload' && s.songs.length === 1 && s.songs[0] === 'noon'; })); await p.evaluate(() => game.act('close'));
 ok('Boss 曲三首都會出現，同一局固定', await p.evaluate(() => { const seen = new Set(); for (const n of [5, 6, 7]) { const t = () => { game.start(game.freeRef('cube', 0, 32, n), true); return game.sound.track; }; const a = t(); if (a !== t()) return false; seen.add(a); } return seen.size === 3; }));
 await p.evaluate(() => game.act('look')); ok('外觀面板不再有配樂', await p.locator('.sheet [data-a^="song"]').count() === 0);
+{ // 開場圖案會收掉；著色器開場後就全部編好，之後玩什麼都不該再編新的
+  const q = require('./pace.cjs')(await c.newPage()); q.on('pageerror', e => errs.push(e.stack)); await q.goto(U); await q.waitForFunction(() => window.game?.stage.level); await q.waitForTimeout(3500);
+  ok('開場圖案收掉', await q.evaluate(() => !document.querySelector('#boot') && !document.body.classList.contains('boot')));
+  ok('之後不再編著色器', await q.evaluate(async () => { const s = game.stage, n = () => s.renderer.info.programs.length, a = n(), wait = ms => new Promise(r => setTimeout(r, ms)); for (const [k, m] of [['fold', 0], ['cube', 32], ['flat', 4]]) { game.start(game.freeRef(k, 0, m, 9), true); await wait(1200); game.tap(game.bestFree()); await wait(700); } return a > 8 && n() === a; })); await q.close();
+}
 ok('沒有例外 ' + errs.join('\n'), !errs.length); await b.close(); process.exit(bad ? 1 : 0); })();

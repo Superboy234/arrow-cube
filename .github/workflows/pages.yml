@@ -14,6 +14,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm test
+      - run: npm run build:offline # 只確認離線版做得出來，檔案由 release.yml 發布
       - run: npm run build
       - uses: actions/configure-pages@v5
         with: { enablement: true }

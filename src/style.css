@@ -1,4 +1,4 @@
-@font-face { font-family: "Huninn"; src: url("./huninn.woff2") format("woff2"); font-display: swap; }
+@import "./font.css";
 :root { --bg0: #17414d; --bg1: #0b252e; --face: #1f5361; --dot: #4d8997; --ink: #eef7f5; --soft: #9cc3c8; --accent: #ffd267; --on: #17323a; --bad: #ff4757;
   --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
   --out: cubic-bezier(.2,.9,.25,1); }
@@ -16,6 +16,8 @@ body { font-family: "Huninn", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei
 #badges { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 #badges i { position: absolute; left: 0; top: 0; min-width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0 5px; border-radius: 11px; font-style: normal; font-size: 13px; line-height: 22px; text-align: center; background: var(--ink); color: var(--on); transition: opacity .15s; will-change: transform; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
+/* 開場：標題寫在 HTML 裡先出來，其餘等字型到了再淡入 */
+.home nav, .acts, .ver { transition: opacity .3s; } .boot :is(.home nav, .acts, .ver) { opacity: 0; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; pointer-events: auto; }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 svg { display: block; }

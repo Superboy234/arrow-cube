@@ -1,7 +1,7 @@
 // 設定頁：每個選項真的有作用。用法同 e2e.cjs（URL 指到 ?debug）
 const { chromium } = require('playwright'); const U = process.env.URL || 'http://127.0.0.1:5200/?debug'; let bad = 0; const ok = (n, c) => { console.log(c ? 'ok  ' : 'FAIL', n); if (!c) bad++; };
 (async () => { const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW' }); const p = await c.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.stack));
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW' }); const p = require('./pace.cjs')(await c.newPage()); const errs = []; p.on('pageerror', e => errs.push(e.stack));
 await p.goto(U); await p.waitForTimeout(1200); await p.evaluate(() => { for (const k of ['cube', 'fold', 'zoom', 'hold']) game.data.seen[k] = 1; game.data.medals = new Proxy({}, { get: () => 1 }); });
 const songs = (set, ns) => p.evaluate(([set, ns]) => { game.data.settings.tune = set; return ns.map(n => { game.start(game.journeyRef(n), true); return document.querySelector('.np span').textContent; }); }, [set, ns]);
 let s = await songs('each', [2, 3, 4, 5]); ok('每關換一首', s.every((x, i) => !i || x !== s[i - 1]));

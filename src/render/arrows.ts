@@ -328,6 +328,8 @@ export class Arrows {
     this.pick(SKINS[0]);
   }
   private get tex() { return this.mat.uniforms; }
+  /** 開場就看得到的兩個 */
+  get still() { return [this.mesh, this.shadow]; }
   private pick(skin: Skin) { let m = this.moulds.get(skin.id); if (!m) this.moulds.set(skin.id, m = mould(skin)); this.m = m; this.tex.uSk.value = [skin.hl, m.a0]; this.tex.uSkin.value = SKINS.indexOf(skin); }
 
   setTheme(t: Theme, face: Color) {

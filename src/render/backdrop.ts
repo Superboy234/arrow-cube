@@ -319,18 +319,22 @@ export class Backdrop {
   private raf = 0; private last = 0; private prev = 0; private time = 40; private scale = .5; private slow = 0; private count = 0;
   private w = 1; private h = 1;
 
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(private canvas: HTMLCanvasElement) {}
+  /** 開場先讓方塊出來，背景隨後才啟動；在那之前露出來的是 CSS 漸層 */
+  start() {
+    const canvas = this.canvas; if (this.gl) return;
     try { this.gl = canvas.getContext('webgl', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, powerPreference: 'low-power' }); } catch { /* 沒有 GL 就讓 CSS 漸層露出來 */ }
     if (!this.gl) return;
     this.init();
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; this.progs.clear(); });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.init(); this.touch(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.touch(); });
-    this.resize();
+    this.resize(); if (this.want) this.setTheme(...this.want);
   }
+  private want: [string, Theme] | null = null;
 
   setTheme(id: string, t: Theme) {
-    if (!this.gl || !SCENES[id] || this.cur?.id === id) return;
+    this.want = [id, t]; if (!this.gl || !SCENES[id] || this.cur?.id === id) return;
     const L = lum(t.soft), l2 = lum(t.ink);
     // 兩種字色取較嚴的門檻：深色主題是亮度上限，淺色主題是下限
     const lim = t.dark ? (Math.min(L, l2) + .05) / CONTRAST - .05 : Math.min(.97, (Math.max(L, l2) + .05) * CONTRAST - .05);

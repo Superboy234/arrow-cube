@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'); const U = process.env.URL || 'http://127.0.0.1:5200/?debug';
 let bad = 0; const ok = (n, v) => { console.log(v ? 'ok  ' : 'FAIL', n); if (!v) bad++; };
 (async () => { const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=user-gesture-required'] });
-const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW' }); const p = await c.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.stack));
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW' }); const p = require('./pace.cjs')(await c.newPage()); const errs = []; p.on('pageerror', e => errs.push(e.stack));
 const cdp = await c.newCDPSession(p), T = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
 await p.goto(U); await p.waitForTimeout(1500);
 await p.evaluate(() => { game.data.seen.mboss = 1; game.start(game.freeRef('cube', 1, 0, 77), true); }); await p.waitForTimeout(1800);

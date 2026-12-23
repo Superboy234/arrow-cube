@@ -1,7 +1,7 @@
 import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, InstancedMesh, BufferGeometry, BufferAttribute, InstancedBufferGeometry,
   DynamicDrawUsage, ShaderMaterial, CircleGeometry, Color, Quaternion, Vector3, Vector4, Matrix4, Raycaster, Vector2,
-  DoubleSide, BackSide, InstancedBufferAttribute, PlaneGeometry, IcosahedronGeometry, AdditiveBlending, NormalBlending,
+  DoubleSide, BackSide, InstancedBufferAttribute, PlaneGeometry, IcosahedronGeometry, AdditiveBlending, NormalBlending, type Object3D,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { DIRS, type Topo, type V3 } from '../core/topo.ts';
@@ -135,7 +135,11 @@ function tileMesh(t: Topo, folds: Fold[]): Mesh {
   });
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
   g.setAttribute('aOut', new BufferAttribute(new Float32Array(out), 2)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3)); g.setAttribute('aId', new BufferAttribute(new Float32Array(id), 1)); g.setIndex(idx);
-  const m = new Mesh(g, new ShaderMaterial({
+  const m = new Mesh(g, tileMat());
+  m.frustumCulled = false; m.renderOrder = 0.5;
+  return m;
+}
+const tileMat = () => new ShaderMaterial({
     side: DoubleSide, transparent: true, depthWrite: false, uniforms: { uLo: { value: new Color() }, uHi: { value: new Color() }, uOn: { value: new Color() }, uSel: { value: -9 }, uTime: { value: 0 }, uInk: { value: new Color() }, uBorn: { value: -9 } },
     vertexShader: 'attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; uniform float uBorn; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vK = step(-0.5, aId); float q = uTime - uBorn - 0.5 - fract(aId * 0.618) * 0.4; vS = max(1.0 - step(0.5, abs(aId - uSel)), smoothstep(0.0, 0.1, q) * (1.0 - smoothstep(0.14, 0.55, q))); vA = 1.0 - smoothstep(0.0, 0.35, uTime - aOut); gl_Position = projectionMatrix * mv; }',
     fragmentShader: /* glsl */`varying float vF; uniform vec3 uLo; uniform vec3 uHi; uniform vec3 uOn; uniform vec3 uInk; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS;
@@ -159,10 +163,11 @@ function tileMesh(t: Topo, folds: Fold[]): Mesh {
         float pa = cov(plate), rim = pa * cov(-plate - 0.045) ; icon *= pa;
         float a = max(pa * 0.86, max(icon, rim * 0.9)) * al * mix(0.1, 1.0, smoothstep(-0.02, 0.12, vF)); if (a < 0.01) discard;
         gl_FragColor = vec4(mix(mix(mix(uLo, uOn, vS), uHi, rim * 0.75), mix(uHi, uInk, vS), icon), a);${COLOR_OUT}
-      }` }));
-  m.frustumCulled = false; m.renderOrder = 0.5;
-  return m;
-}
+      }` });
+
+/** 外殼的幾何依邊長共用，換關不必重建 */
+const shells = new Map<string, BufferGeometry>();
+const shell = (a: number, b = a, c = a) => { const k = `${a},${b},${c}`; let g = shells.get(k); if (!g) shells.set(k, g = new RoundedBoxGeometry(a, b, c, 6, EDGE)); return g; };
 
 // ── 粒子：柔邊光點與拉長的火花，兩種共用一批 ──
 const PMAX = 360;
@@ -193,7 +198,7 @@ class Bits {
           if (a * vC.a < 0.004) discard;
           gl_FragColor = vec4(vC.rgb, vC.a * a);${COLOR_OUT}
         }` }));
-    this.mesh.frustumCulled = false; this.mesh.renderOrder = 7;
+    this.mesh.visible = this.mesh.frustumCulled = false; this.mesh.renderOrder = 7;
   }
   get busy() { return this.list.length > 0 || this.g.instanceCount > 0; }
   clear() { this.list = []; }
@@ -207,7 +212,7 @@ class Bits {
       this.aV.setXYZW(i, b.v.x, b.v.y, b.v.z, b.shard ? -1 : b.long * (0.25 + sp));
       this.aC.setXYZW(i, b.c.r, b.c.g, b.c.b, b.t < 0 ? 0 : b.shard ? 1 : b.a * (1 - u) ** 1.4 * Math.min(1, u * 12 + 0.3));
     });
-    this.g.instanceCount = this.list.length;
+    this.g.instanceCount = this.list.length; this.mesh.visible = this.list.length > 0;
     this.aP.needsUpdate = this.aV.needsUpdate = this.aC.needsUpdate = true;
   }
 }
@@ -222,17 +227,17 @@ class Rings {
       vertexShader: 'attribute float aLife; varying float vL; varying vec2 vU; varying vec3 vC; varying float vK; void main(){ vL = aLife; vU = position.xy; vC = instanceColor; float x = max(0.01, length(instanceMatrix[0].xyz)), z = length(instanceMatrix[2].xyz); vK = z < 0.9 ? -z / x : min(1.0, 1.3 / x); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
       fragmentShader: `varying float vL; varying vec2 vU; varying vec3 vC; varying float vK; void main(){ float r = length(vU), w = vK < 0.0 ? max(-vK, fwidth(r) * 1.5) : (0.17 * (1.0 - vL) + 0.012) * vK, a = smoothstep(w, 0.0, abs(r - 0.82)) * (1.0 - vL); if (a < 0.01) discard; gl_FragColor = vec4(vC, a);${COLOR_OUT}}`,
     }), 12);
-    this.mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(36), 3); this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.renderOrder = 6;
+    this.mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(36), 3); this.mesh.count = 0; this.mesh.visible = this.mesh.frustumCulled = false; this.mesh.renderOrder = 6;
   }
   get busy() { return this.list.length > 0 || this.mesh.count > 0; }
-  clear() { this.list = []; this.mesh.count = 0; }
+  clear() { this.list = []; this.mesh.count = 0; this.mesh.visible = false; }
   /** line：固定的線寬（大光圈用細線）；0 為粗到細 */
   add(p: V3, dir: V3, c: Color, size: number, line = 0) { if (this.list.length >= 12) this.list.shift(); this.list.push({ p: new Vector3(...p), q: new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), new Vector3(...dir)), t: 0, size, c, line }); }
   step(dt: number) {
     const m = new Matrix4(), s = new Vector3();
     this.list = this.list.filter(r => (r.t += dt * (r.line ? 1.5 : 2.1)) < 1);
     this.list.forEach((r, i) => { const k = r.size * (0.25 + 0.75 * (1 - (1 - r.t) ** 3)); this.mesh.setMatrixAt(i, m.compose(r.p, r.q, s.set(k, k, r.line || 1))); this.mesh.setColorAt(i, r.c); this.life.setX(i, r.t); });
-    this.mesh.count = this.list.length; this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor!.needsUpdate = this.life.needsUpdate = true;
+    this.mesh.count = this.list.length; this.mesh.visible = this.mesh.count > 0; this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor!.needsUpdate = this.life.needsUpdate = true;
   }
 }
 
@@ -285,10 +290,10 @@ class Panels {
       vertexShader: 'varying vec3 vN; varying vec3 vC; void main(){ vC = instanceColor; vN = normalize(mat3(modelViewMatrix) * mat3(instanceMatrix) * normal); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
       fragmentShader: `varying vec3 vN; varying vec3 vC; void main(){ float d = dot(normalize(vN), normalize(vec3(-0.45, 0.85, 0.6))); gl_FragColor = vec4(vC * mix(0.7, 1.15, smoothstep(-0.2, 0.95, d)), 1.0);${COLOR_OUT}}`,
     }), DMAX);
-    this.mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(DMAX * 3), 3); this.mesh.count = 0; this.mesh.frustumCulled = false;
+    this.mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(DMAX * 3), 3); this.mesh.count = 0; this.mesh.visible = this.mesh.frustumCulled = false;
   }
   get busy() { return this.list.length > 0 || this.mesh.count > 0; }
-  clear() { this.list = []; this.mesh.count = 0; }
+  clear() { this.list = []; this.mesh.count = 0; this.mesh.visible = false; }
   add(at: V3, dir: V3, c: Color) {
     if (this.list.length >= DMAX) this.list.shift();
     const n = new Vector3(...dir), out = new Vector3(...at).addScaledVector(n, -new Vector3(...at).dot(n)), far = out.length();
@@ -301,7 +306,7 @@ class Panels {
       const u = Math.max(0, b.t / LIFT), e = 1 - (1 - u) ** 2;
       this.mesh.setMatrixAt(i, m.compose(p.copy(b.p).addScaledVector(b.n, e * 1.1), r.setFromAxisAngle(b.ax, e * 0.7).multiply(b.q), s.setScalar(1 - u ** 2))); this.mesh.setColorAt(i, b.c);
     });
-    this.mesh.count = this.list.length; this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor!.needsUpdate = true;
+    this.mesh.count = this.list.length; this.mesh.visible = this.mesh.count > 0; this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor!.needsUpdate = true;
   }
 }
 
@@ -394,7 +399,9 @@ export class Stage {
   /** 打擊感：定格剩幾秒、閃白、護盾目標與目前值 */
   private stopT = 0; private hitV = 0; private guardT = 0; private guardV = 0;
   private edgeT = 0; private edge = 0; private edgeHold = 0;
-  private panels = new Panels(); private gem = new Core();
+  /** 只有 Boss 戰用得到，用到才建 */
+  private panels?: Panels; private gem?: Core;
+  private bossParts() { if (!this.gem) { this.gem = new Core(); this.panels = new Panels(); this.spin.add(this.gem.group, this.panels.mesh); if (this.theme) this.dress(); } }
   private off = new Vector3(); private offV = new Vector3(); private punch = 0; private punchV = 0; private quake = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -406,7 +413,7 @@ export class Stage {
     const disc = new BufferGeometry(); disc.setAttribute('position', new BufferAttribute(new Float32Array([0, 0.16, 0, -0.15, -0.12, 0, 0, -0.05, 0, 0.15, -0.12, 0]), 3)); disc.setIndex([0, 1, 2, 0, 2, 3]);
     disc.setAttribute('aShow', new InstancedBufferAttribute(new Float32Array(64).fill(-9), 1));
     this.guide = new InstancedMesh(disc, dotMat(), 64);
-    this.guide.count = 0; this.guide.frustumCulled = false; this.guide.renderOrder = 5;
+    this.guide.count = 0; this.guide.visible = this.guide.frustumCulled = false; this.guide.renderOrder = 5;
     // 核心光：清得越多越亮，隔著外殼透出來
     this.core = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
       transparent: true, depthWrite: false, depthTest: false, uniforms: { uCol: { value: new Color() }, uA: { value: 0 } },
@@ -416,9 +423,25 @@ export class Stage {
       }` }));
     this.core.renderOrder = -1; this.core.visible = false; this.core.frustumCulled = false;
     this.root.add(this.core);
-    this.spin.add(this.guide, this.gem.group, this.panels.mesh, this.rings.mesh, this.bits.mesh, this.trails.mesh);
+    this.spin.add(this.guide, this.rings.mesh, this.bits.mesh, this.trails.mesh);
     canvas.addEventListener('webglcontextrestored', () => this.poke(1));
     this.resize();
+  }
+
+  /**
+   * 著色器在背景編譯：先編開場看得到的，編完才開始畫，主執行緒不必停下來等；
+   * 其餘的隨後補上，第一次起飛、撞擊、遇到彎道或 Boss 時才不會頓一下。
+   */
+  private cold = false; private warmed = false; private spare = new Group();
+  private async warm() {
+    this.warmed = true;
+    const r = this.renderer, wait = r.extensions.has('KHR_parallel_shader_compile'), go = (...l: Object3D[]) => Promise.all(l.map(o => (wait ? r.compileAsync(o, this.cam, this.scene) : r.compile(o, this.cam, this.scene))));
+    r.debug.checkShaderErrors = import.meta.env.DEV; // 查錯誤會逼主執行緒等
+    const pause = (ms: number) => new Promise(f => setTimeout(f, ms));
+    this.cold = true; await Promise.race([go(this.core, ...this.boxes, this.dots!, ...this.arrows.still), pause(4000)]); this.cold = false; this.poke(1); // 真的等不到就直接畫
+    await pause(500);
+    const back = this.bMat.clone(), quad = new PlaneGeometry(); back.side = BackSide; this.bossParts();
+    this.spare.add(new Mesh(quad, tileMat()), new Mesh(quad, back)); await go(this.scene, this.spare);
   }
 
   poke(s = 0.4) { this.wake = Math.max(this.wake, s); }
@@ -437,9 +460,9 @@ export class Stage {
   /** 完整解析度：普通螢幕也多取樣，箭的邊緣才平滑；總像素設上限，大螢幕才跑得動 */
   private lastFull = 0;
   private fullDpr() { if (this.quality === 'save') return 1; if (this.quality === 'max') return Math.max(1, Math.min(Math.max(devicePixelRatio || 1, 2), 3, Math.sqrt(1.2e7 / (this.W * this.H)))); return Math.max(1, Math.min(Math.max(devicePixelRatio || 1, 1.5), 2.5, Math.sqrt(6.5e6 / (this.W * this.H)))); }
+  private sized = '';
   private applySize() {
-    this.renderer.setPixelRatio(this.dpr);
-    this.renderer.setSize(this.W, this.H, false);
+    const k = [this.W, this.H, this.dpr].join(); if (k !== this.sized) { this.sized = k; this.renderer.setDrawingBufferSize(this.W, this.H, this.dpr); } // 重設尺寸會清空並重配畫布，沒變就不要動
     this.cam.aspect = this.W / this.H; this.cam.updateProjectionMatrix();
     this.poke();
   }
@@ -473,7 +496,7 @@ export class Stage {
   }
   /** 內層的外殼顏色跟外層拉開一點，越裡面越亮 */
   private dress() {
-    this.gem.tint(new Color(this.theme.accent).lerp(new Color(this.theme.bad), 0.45), new Color(this.theme.accent));
+    this.gem?.tint(new Color(this.theme.accent).lerp(new Color(this.theme.bad), 0.45), new Color(this.theme.accent));
     this.mats.forEach((m, l) => { if (!l) return; m.uniforms.uCol.value.copy(this.bMat.uniforms.uCol.value).lerp(new Color(this.theme.dot), (this.theme.dark ? 0.34 : 0.22) * l); m.uniforms.uHot.value.copy(this.bMat.uniforms.uHot.value); });
   }
   private tint() {
@@ -489,8 +512,8 @@ export class Stage {
 
   load(level: Level, gone: Set<number>, intro = true) {
     this.level = level;
-    for (const m of [...this.boxes, this.dots, this.tiles]) if (m) { this.spin.remove(m); m.geometry.dispose(); if (m instanceof InstancedMesh) m.dispose(); }
-    this.boxes = []; this.mats.slice(1).forEach(m => m.dispose()); this.mats = [this.bMat]; this.broken.clear(); this.panels.clear(); this.stopT = this.hitV = this.guardT = this.guardV = 0; this.gem.reset(!!level.spec.nest); this.crackT = this.crackV = 0; this.bMat.uniforms.uCrack.value = 0; this.edge = this.edgeT = 0; this.tiles = undefined; this.guide.count = 0; this.hold = null; this.hint = -1; this.picking = false; this.heat = 0;
+    for (const m of [...this.boxes, this.dots, this.tiles]) if (m) { this.spin.remove(m); if (!this.boxes.includes(m)) m.geometry.dispose(); if (m instanceof InstancedMesh) m.dispose(); }
+    this.boxes = []; this.mats.slice(1).forEach(m => m.dispose()); this.mats = [this.bMat]; this.broken.clear(); this.panels?.clear(); if (level.spec.nest) this.bossParts(); this.stopT = this.hitV = this.guardT = this.guardV = 0; this.gem?.reset(!!level.spec.nest); this.crackT = this.crackV = 0; this.bMat.uniforms.uCrack.value = 0; this.edge = this.edgeT = 0; this.tiles = undefined; this.guide.count = 0; this.guide.visible = false; this.hold = null; this.hint = -1; this.picking = false; this.heat = 0;
     this.bits.clear(); this.rings.clear(); this.bMat.uniforms.uSweep.value.fill(0); this.bMat.uniforms.uGone.value.fill(0); this.bMat.uniforms.uEdge.value = 0;
     const { topo } = level;
 
@@ -511,8 +534,8 @@ export class Stage {
       this.sizes.forEach((n, l) => {
         const mat = l ? this.bMat.clone() : this.bMat; if (l) this.mats.push(mat);
         mat.uniforms.uHalf.value = n / 2;
-        const geo = level.spec.nest ? new RoundedBoxGeometry(n, n, n, 6, EDGE) : new RoundedBoxGeometry(sh.a, sh.b, sh.c, 6, EDGE), box = new Mesh(geo, mat);
-        box.renderOrder = -l; this.boxes.push(box); this.spin.add(box);
+        const geo = level.spec.nest ? shell(n) : shell(sh.a, sh.b, sh.c), box = new Mesh(geo, mat);
+        box.renderOrder = -l; box.frustumCulled = false; this.boxes.push(box); this.spin.add(box);
         if (!level.spec.nest) return;
         // 內壁：打破一面之後，從洞口看得到外殼的厚度
         const back = new Mesh(geo, mat.clone()); (back.material as ShaderMaterial).uniforms = mat.uniforms; (back.material as ShaderMaterial).side = BackSide; (back.material as ShaderMaterial).depthWrite = false;
@@ -562,6 +585,7 @@ export class Stage {
     }
     this.items.forEach((it, i) => this.paint(it, i));
     this.refit(); this.poke(1.5);
+    if (!this.warmed) void this.warm();
   }
 
   setLocked(i: number, on: boolean) {
@@ -814,7 +838,7 @@ export class Stage {
     this.vanish(n); this.aim(); this.poke(1.6);
     if (this.calm) return;
     const c = col.clone().lerp(hot, 0.025);
-    t.nor.forEach((f, k) => { if (f === n % 6 && t.lay![k] === l) this.panels.add(t.pos[k], nr, c); });
+    t.nor.forEach((f, k) => { if (f === n % 6 && t.lay![k] === l) this.panels!.add(t.pos[k], nr, c); });
     this.edge = 0.8; this.slam(0.085, 0.85, 0.34, 3.4);
     this.offV.addScaledVector(new Vector3(...nr).applyQuaternion(this.spin.quaternion), -this.fit * 4.2);
   }
@@ -833,20 +857,20 @@ export class Stage {
   /** 殼全破了，核心現身 */
   wakeCore() {
     const l = this.sizes.length - 1; for (let f = 0; f < 6; f++) this.shatter(l * 6 + f);
-    this.gem.wake(); this.spanT = 3; this.poke(2); if (this.calm) return;
+    this.gem!.wake(); this.spanT = 3; this.poke(2); if (this.calm) return;
     this.halo(3); this.punchV += 2;
   }
   /** 正對鏡頭盪開一圈細細的光 */
   private halo(R: number, col = this.theme.accent) { const v = new Vector3(0, 0, 1).applyQuaternion(this.spin.quaternion.clone().invert()); this.rings.add([0, 0, 0], [v.x, v.y, v.z], new Color(col), R, 0.035); }
   /** 點到核心了嗎；範圍放寬，手指好點 */
   hitCore(x: number, y: number) {
-    if (!this.gem.awake || !this.gem.group.visible) return false;
+    if (!this.gem?.awake || !this.gem.group.visible) return false;
     const o = this.worldToScreen([0, 0, 0]), r = Math.max(44, 1.7 * this.fit * this.H / this.worldH() * this.zoom);
     return Math.hypot(x - o.x, y - o.y) < r;
   }
   /** 第 n 下：裂開一點；last 時整顆散開 */
   crackCore(n: number, last: boolean) {
-    this.gem.crack(n); if (last) this.gem.blow(); this.poke(1.5);
+    this.gem!.crack(n); if (last) this.gem!.blow(); this.poke(1.5);
     if (this.calm) return;
     this.halo(last ? 5.5 : 1.8 + n * 0.5);
     this.slam(last ? 0.2 : 0.1, 0, last ? 0.6 : 0.36, last ? 6 : -4.5); if (!last) this.velX += 1.2;
@@ -864,7 +888,7 @@ export class Stage {
     if (this.hold && this.hold.i !== h?.i) this.items[this.hold.i].dirty = true;
     this.hold = h ? { ...h, t: this.clock } : null;
     if (this.tiles) (this.tiles.material as ShaderMaterial).uniforms.uSel.value = this.selFold(h ? this.folds.findIndex(f => f.users.some(u => u.has(h.i))) : -1);
-    this.guide.count = 0; this.poke();
+    this.guide.count = 0; this.guide.visible = false; this.poke();
   }
   /** 整顆清空：六面依序掃光，五色光點向外散成一圈，方塊緩緩轉半圈 */
   celebrate() {
@@ -946,7 +970,7 @@ export class Stage {
   private fr: Frame = { p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] };
   /** 有實際畫出一幀才回傳 true；靜止時不耗電 */
   frame(dt: number): boolean {
-    if (!this.level || !this.theme) return false;
+    if (!this.level || !this.theme || this.cold) return false;
     dt = Math.min(dt, 0.05);
     if (this.stopT > 0) { this.stopT -= dt; dt *= 0.04; } // 定格：重擊的瞬間整個場景停一下
     this.clock += dt; this.wake -= dt;
@@ -1028,8 +1052,8 @@ export class Stage {
     if (this.hold && this.clock - this.hold.t > 0.07) { this.drawGuide(); busy = true; }
     if (this.bits.busy) { this.bits.step(dt); busy = true; }
     if (this.rings.busy) { this.rings.step(dt); busy = true; }
-    if (this.gem.busy) { this.gem.step(dt, this.calm); busy = true; }
-    if (this.panels.busy) { this.panels.step(dt); busy = true; }
+    if (this.gem?.busy) { this.gem.step(dt, this.calm); busy = true; }
+    if (this.panels?.busy) { this.panels.step(dt); busy = true; }
 
     if (!busy && this.wake <= 0) return false;
     this.dMat.uniforms.uTime.value = this.clock; if (this.tiles) (this.tiles.material as ShaderMaterial).uniforms.uTime.value = this.clock;
@@ -1094,7 +1118,7 @@ export class Stage {
       const nn = new Vector3(...this.fr.n), e = Math.min(1, (s - tk.body - 0.5) * 3, (end - s) * 3);
       this.guide.setMatrixAt(n++, m.compose(new Vector3(...this.fr.p).addScaledVector(nn, 0.2), q.setFromRotationMatrix(rot.makeBasis(side.crossVectors(tt.set(...this.fr.t), nn), tt, nn)), sc.setScalar(Math.max(0.01, e))));
     }
-    this.guide.count = n; this.guide.instanceMatrix.needsUpdate = true;
+    this.guide.count = n; this.guide.visible = n > 0; this.guide.instanceMatrix.needsUpdate = true;
     const u = (this.guide.material as ShaderMaterial).uniforms;
     u.uCol.value.set(h.blocked >= 0 ? this.theme.bad : this.theme.ink);
   }

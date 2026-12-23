@@ -10,7 +10,7 @@ html = html.replace(/<script type="module"[^>]*src="([^"]+)"[^>]*><\/script>/, '
 const js = readdirSync(`${dir}/assets`).filter(f => f.endsWith('.js'));
 if (js.length !== 1) throw new Error(`程式應該只有一個檔案：${js}`);
 html = html.replace('</body>', () => `<script type="module">${read(`assets/${js[0]}`).replaceAll('</script', '<\\/script')}</script>\n</body>`);
-const left = html.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').match(/(?:src|href)="(?!data:)[^"]*"/g);
+const left = html.replace(/<script[\s\S]*?<\/script>/g, '').match(/(?:src|href)="(?!data:)[^"]*"|url\((?!["']?(?:data:|#))[^)]*\)/g);
 if (left) throw new Error(`還有外部檔案：${left}`);
 rmSync(dir, { recursive: true });
 const out = `arrow-cube-v${ver}-offline.html`; writeFileSync(out, html); console.log(out, (html.length / 1e6).toFixed(1) + ' MB');
