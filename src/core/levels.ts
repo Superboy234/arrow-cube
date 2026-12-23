@@ -14,16 +14,22 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 export const MOD = { lock: 1, pair: 2, turn: 4, volley: 8, reverse: 16, boss: 32 } as const;
 export type Mod = keyof typeof MOD;
 export const MODS = Object.keys(MOD) as Mod[];
-/** 關卡內容改版時加一：舊存檔的箭編號對不上，必須作廢 */
-export const GEN = 3;
-/** 連動的配對方式後來改過，只有這種玩法的舊進度作廢 */
-export const genOf = (r: { mods: number; mode?: string }) => (r.mode === 'journey' && r.mods ? 5 : r.mods & MOD.pair ? 4 : GEN);
+/** 關卡內容改版時，下面三個數字一起換成沒用過的：舊存檔的箭編號對不上，必須作廢 */
+export const GEN = 6;
+export const genOf = (r: { mods: number; mode?: string }) => (r.mode === 'journey' && r.mods ? 8 : r.mods & MOD.pair ? 7 : GEN);
+
+/** 關卡的性格：一般四成，其餘是長蛇、直條、迴紋、短鏢。只換箭的長相，不加規則 */
+const STYLES = 5;
+const styleOf = (seed: number) => { const q = rng(seed ^ 0x57a1)(); return q < 0.4 ? 0 : 1 + Math.floor((q - 0.4) / 0.15) % (STYLES - 1); };
+const journeySeed = (n: number) => hash('journey' + n);
+/** 旅程不連著兩關同一種 */
+const journeyStyle = (n: number) => { const s = styleOf(journeySeed(n)); return n > 1 && s === styleOf(journeySeed(n - 1)) ? 0 : s; };
 
 /** x：0 入門 .. 1 極限 */
-export function makeSpec(kind: Kind, x: number, seed: number, mods = 0): Spec {
+export function makeSpec(kind: Kind, x: number, seed: number, mods = 0, style = styleOf(seed)): Spec {
   const r = rng(seed ^ 0x9e3779b9);
   const hard = Math.min(1, lerp(0.2, 1, x) + (r() - 0.5) * 0.12);
-  const bend = 0.25 + r() * 0.45;
+  let bend = 0.25 + r() * 0.45;
   let shape: Shape, len: [number, number];
   if (kind === 'flat' || kind === 'pic') {
     const w = Math.round(lerp(5, 15, x)), tall = kind === 'pic' ? 1.05 : 1.28 + r() * 0.24;
@@ -38,6 +44,13 @@ export function makeSpec(kind: Kind, x: number, seed: number, mods = 0): Spec {
     const n = Math.round(lerp(3, 8, x));
     shape = { kind: 'box', a: n, b: n, c: n };
     len = [2, Math.round(lerp(4, 11, x) + r() * 3)];
+    const hi = len[1];
+    if (kind === 'cube' && !mods && n > 3) {
+      if (style === 1) { len = [5, Math.round(hi * 1.9)]; bend = 0.3; }
+      if (style === 2) bend = 0.04;
+      if (style === 3) { len = [4, hi + 4]; bend = 0.92; }
+      if (style === 4 && n < 7) { len = [2, 4]; bend = 0.35; } // 邊長再大，箭就多到超過 Boss 了
+    }
   }
   if (mods & MOD.boss) {
     const sizes = x < 0.25 ? [4, 2] : x < 0.5 ? [5, 3] : x < 0.8 ? [6, 4] : [6, 4, 2], n = sizes[0];
@@ -71,7 +84,7 @@ export function journeyX(n: number): number {
 export function specFor(ref: Ref): Spec {
   if (ref.mode === 'journey') {
     if (ref.n === 1) return { shape: { kind: 'box', a: 2, b: 2, c: 2 }, wrap: 0, len: [2, 4], bend: 0.2, hard: 0.1, locks: 0, links: 0, turns: 0, seed: 11 };
-    return makeSpec(ref.kind, journeyX(ref.n), hash('journey' + ref.n), ref.mods);
+    return makeSpec(ref.kind, journeyX(ref.n), journeySeed(ref.n), ref.mods, journeyStyle(ref.n));
   }
   if (ref.mode === 'daily') return makeSpec(ref.kind, 0.62, ref.seed, ref.mods);
   if (ref.mode === 'rush') return makeSpec(ref.kind, Math.min(0.5, ref.n * 0.045), hash(`rush${ref.seed}-${ref.n}`), ref.mods);
