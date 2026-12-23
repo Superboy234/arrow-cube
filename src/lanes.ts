@@ -9,11 +9,11 @@ import './lanes.css';
 import { build, count, lanes, rankOf, type Fall, type Lanes, type Rank, type Style } from './core/lanes.ts';
 import { ArrowView, type Shot } from './lanes-arrow.ts';
 import { ANGLE, turnBy } from './rhythm.ts';
-import { BOSS_IDS, hasRemix, SONG_IDS, SONGS, Sound, type BossId, type SongId, type TrackId } from './audio.ts';
+import { baseOf, BOSS_IDS, hasArr, hasRemix, SONG_IDS, SONGS, Sound, type BossId, type SongId, type TrackId } from './audio.ts';
 import { better, data, LANES, persist } from './store.ts';
 import { bindable, label } from './keys.ts';
 import { haptics } from './haptics.ts';
-import { t, type Key } from './i18n.ts';
+import { songName, t, type Key } from './i18n.ts';
 import type { Theme } from './themes.ts';
 
 interface Host { ic(d: string): string; sound: Sound; theme(): Theme; /** 收掉小遊戲，回到首頁 */ leave(): void }
@@ -71,15 +71,16 @@ export class LaneGame {
   /** 正在打（螢幕不要自動變暗） */
   get busy() { return this.on && this.screen === 'play'; }
   private halt() { this.run++; cancelAnimationFrame(this.raf); this.raf = 0; this.h.sound.endDuel(); for (const s of this.held) s.clear(); this.fingers.clear(); }
-  private all(): TrackId[] { return [...SONG_IDS, ...BOSS_IDS].flatMap(x => hasRemix(x) ? [x, `${x}_r` as TrackId] : [x]); }
-  private audition() { this.h.sound.play(S.lanes.song as TrackId); this.h.sound.setIntensity(0.8); }
+  private all(): TrackId[] { return [...SONG_IDS, ...BOSS_IDS].flatMap(x => [x, ...(hasRemix(x) ? [`${x}_r` as const] : []), ...(hasArr(x) ? [`${x}_a` as const] : [])]); }
+  private audition() { this.h.sound.play(S.lanes.song as TrackId, false, true); this.h.sound.setIntensity(0.8); }
   /** 目前打的是箭頭玩法 */
   private get arrow() { return this.c?.style === 'arrow'; }
   /** 備好一張譜。每次最多算 4 毫秒就讓出，選單照樣順；已經有的直接給 */
-  private chart(): Promise<Lanes> {
-    const { song, level, style } = S.lanes, key = bestKey(song, level, style), ready = this.memo.get(key); if (ready) return Promise.resolve(ready);
+  private async chart(song = S.lanes.song): Promise<Lanes> {
+    const s = this.h.sound; if (song.endsWith('_a') && !(s.track === song && await s.settle(15000) && s.track === song)) return this.chart(baseOf(song)); // 重編版要等音檔；等不到就改打原版，成績也記在原版
+    const { level, style } = S.lanes, key = bestKey(song, level, style), ready = this.memo.get(key); if (ready) return ready;
     let p = this.making.get(key); if (!p) this.making.set(key, p = (async () => {
-      const it = build(song, SONGS[song as TrackId], Sound.prototype, level, style); let c: Lanes | undefined; while (!c) { await slot(); const t = performance.now(); do { const x = it.next(); if (x.done) c = x.value; } while (!c && performance.now() - t < 4); }
+      const it = build(song, song.endsWith('_a') ? s.tune : SONGS[song as TrackId], Sound.prototype, level, style); let c: Lanes | undefined; while (!c) { await slot(); const t = performance.now(); do { const x = it.next(); if (x.done) c = x.value; } while (!c && performance.now() - t < 4); }
       this.making.delete(key); if (this.memo.size > 11) this.memo.delete(this.memo.keys().next().value!); this.memo.set(key, c); return c;
     })()); return p;
   }
@@ -89,9 +90,9 @@ export class LaneGame {
     const [k, v] = a.split(':'), s = this.h.sound; s.ui(k === 'close' || k === 'back' ? 'close' : 'tap'); haptics.peek();
     if (k !== 'key') this.wait4 = -1;
     if (k === 'close') { if (history.state === 'lanes') history.back(); else this.close(); }
-    else if (k === 'song') { S.lanes.song = v; this.mark(); this.audition(); }
-    else if (k === 'level') { S.lanes.level = +v; this.mark(); }
-    else if (k === 'mode') { S.lanes.style = v as Style; this.mark(); }
+    else if (k === 'song') { this.run++; S.lanes.song = v; this.audition(); this.mark(); }
+    else if (k === 'level') { this.run++; S.lanes.level = +v; this.mark(); }
+    else if (k === 'mode') { this.run++; S.lanes.style = v as Style; this.mark(); }
     else if (k === 'go' || k === 'again') void this.start(0, true);
     else if (k === 'resume') void this.start(Math.max(0, Math.floor(this.stopAt / this.c.six / this.c.steps)), false);
     else if (k === 'pause') this.pause();
@@ -128,22 +129,22 @@ export class LaneGame {
   /** 選歌、換級數、換玩法：只改有變的地方。整張重畫在手機上會頓一下 */
   private mark() {
     persist(); const L = S.lanes, q = <T extends HTMLElement>(s: string) => this.box.querySelectorAll<T>(s), on = (b: HTMLElement, v: boolean) => b.setAttribute('aria-pressed', String(v));
-    for (const b of q('[data-l^="song:"]')) { const id = b.dataset.l!.slice(5), r = this.best(id), s = b.querySelector('small')!; on(b, id === L.song); b.parentElement!.classList.toggle('on', L.song.replace('_r', '') === id.replace('_r', '')); if (s.textContent !== r) s.textContent = r; }
+    for (const b of q('[data-l^="song:"]')) { const id = b.dataset.l!.slice(5), r = this.best(id), s = b.querySelector('small')!; on(b, id === L.song); b.parentElement!.classList.toggle('on', baseOf(L.song) === baseOf(id)); if (s.textContent !== r) s.textContent = r; }
     for (const b of q('[data-l^="level:"]')) on(b, +b.dataset.l!.slice(6) === L.level); for (const b of q('[data-l^="mode:"]')) on(b, b.dataset.l!.slice(5) === L.style); this.tell();
   }
   private best(id: string) { const b = data.lanes[bestKey(id, S.lanes.level, S.lanes.style)]; return b ? pct(b.acc) + (b.full ? ' ★' : '') : '–'; }
   /** 開始鍵下面那行：幾個音、多長。譜還沒算好就先只寫曲名 */
-  private tell() { const el = this.box.querySelector('.cta small'), key = bestKey(S.lanes.song, S.lanes.level, S.lanes.style); if (!el) return; el.textContent = this.title(); void this.chart().then(c => { const sec = Math.round(c.len * c.six); if (el.isConnected && key === bestKey(S.lanes.song, S.lanes.level, S.lanes.style)) el.textContent = `${this.title()} · ${t('ln_n', { n: c.notes.length })} · ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; }); }
+  private tell() { const el = this.box.querySelector('.cta small'), key = bestKey(S.lanes.song, S.lanes.level, S.lanes.style); if (!el) return; const song = S.lanes.song, slow = song.endsWith('_a'); el.textContent = this.title() + (slow && !(this.h.sound.track === song && this.h.sound.arranged) ? ` · ${t('arrLoad')}…` : ''); void this.chart().then(c => { const sec = Math.round(c.len * c.six); if (slow && c.id !== song) { if (el.isConnected && S.lanes.song === song) el.textContent = t('arrFail'); return; } if (el.isConnected && key === bestKey(S.lanes.song, S.lanes.level, S.lanes.style)) el.textContent = `${this.title()} · ${t('ln_n', { n: c.notes.length })} · ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; }); }
   private redraw() { const y = this.box.querySelector('.scroll')?.scrollTop ?? 0, a = (document.activeElement as HTMLElement)?.dataset?.l; this.show(this.screen); this.box.querySelector<HTMLElement>('.sheet')?.style.setProperty('animation', 'none'); const s = this.box.querySelector('.scroll'); if (s) s.scrollTop = y; if (a) this.box.querySelector<HTMLElement>(`[data-l="${a}"]`)?.focus({ preventScroll: true }); }
   private fill(x: HTMLInputElement) { return (+x.value - +x.min) / (+x.max - +x.min) * 100 + '%'; }
   private say(k: 'speed' | 'lag' | 'judge') { return k === 'speed' ? `${S.lanes.speed.toFixed(1)}×` : t('ln_ms', { n: S.lanes[k] }); }
   private range(k: 'speed' | 'lag' | 'judge', lo: number, hi: number, step: number, d?: Key) { const v = k === 'speed' ? Math.round(S.lanes.speed * 10) : S.lanes[k]; return `<label class="row lnr"><span>${t(`ln_${k}`)}<output>${this.say(k)}</output>${d ? `<small>${t(d)}</small>` : ''}</span><input type="range" min="${lo}" max="${hi}" step="${step}" value="${v}" style="--v:${(v - lo) / (hi - lo) * 100}%" data-v="${k}"></label>`; }
-  private title(id = S.lanes.song) { return t(id as Key); }
+  private title(id = S.lanes.song) { return songName(id); }
   private show(s: Screen) {
     this.screen = s; const { ic } = this.h, btn = (a: string, i: string, k: Key) => `<button class="round" data-l="${a}" aria-label="${t(k)}">${ic(i)}</button>`, L = S.lanes;
     const sheet = (k: string, html: string) => { this.box.innerHTML = `<section class="sheet" data-s="${k}" role="dialog" aria-modal="true" aria-labelledby="ln-h" tabindex="-1">${html}</section>`; this.box.querySelector<HTMLElement>('.sheet')!.focus({ preventScroll: true }); };
     if (s === 'pick') {
-      const rows = (ids: readonly (SongId | BossId)[]) => ids.map(x => { const me = L.song === x || L.song === `${x}_r`; const one = (id: string, w: Key) => `<button class="chip" aria-pressed="${L.song === id}" aria-label="${t(id as Key)}" data-l="song:${id}"><span>${t(w)}</span><small>${this.best(id)}</small></button>`; return `<div class="tr${me ? ' on' : ''}"><span class="ck">${t(x)}</span>${one(x, 'v_orig')}${hasRemix(x) ? one(`${x}_r`, 'p_remix') : ''}</div>`; }).join('');
+      const rows = (ids: readonly (SongId | BossId)[]) => ids.map(x => { const me = baseOf(L.song) === x; const one = (id: string, w: Key) => `<button class="chip" aria-pressed="${L.song === id}" aria-label="${songName(id)}" data-l="song:${id}"><span>${t(w)}</span><small>${this.best(id)}</small></button>`; return `<div class="tr${me ? ' on' : ''}"><span class="ck">${t(x)}</span>${one(x, 'v_orig')}${hasRemix(x) ? one(`${x}_r`, 'p_remix') : ''}${hasArr(x) ? one(`${x}_a`, 'v_arr') : ''}</div>`; }).join('');
       sheet('pick', `<header>${btn('close', I.back, 'back')}<h2 id="ln-h">${t('ln')}</h2>${btn('setup', I.gear, 'settings')}</header>
         <div class="lnmode" role="group">${(['lane', 'arrow'] as const).map(m => `<button class="chip" aria-pressed="${L.style === m}" data-l="mode:${m}">${t(`ln_${m}M`)}</button>`).join('')}</div>
         <div class="scroll"><h3>${t('ln_song')}</h3><div class="trs">${rows(SONG_IDS)}</div><h3>${t('bossSongs')}</h3><div class="trs">${rows(BOSS_IDS)}</div></div>
@@ -155,17 +156,17 @@ export class LaneGame {
         ${this.range('lag', -100, 400, 5, 'ln_lagD')}${this.range('judge', -150, 150, 5, 'ln_judgeD')}
         <div class="pair"><button class="cta alt" data-l="tap">${t('ln_tap')}</button><button class="cta alt" data-l="reset">${t('ln_keys')}${S.lang === 'zh' ? '' : ': '}${t('keyReset')}</button></div></div>`);
     } else if (s === 'tap') this.box.innerHTML = `<div class="lnbar">${btn('back', I.back, 'back')}</div><div class="lntap"><h2>${t('ln_tapD')}</h2><div class="dots">${'<i></i>'.repeat(TAPS)}</div></div>`;
-    else if (s === 'play') this.box.innerHTML = `<div class="lnbar">${btn('pause', I.pause, 'ln_paused')}<span>${this.title()}<small>${t(LEVEL[this.c.level])}</small></span><output></output></div>${this.arrow && !Object.keys(data.lanes).some(k => k.startsWith('arrow/')) ? `<p class="lnhint">${t('ln_how')}</p>` : ''}`;
+    else if (s === 'play') this.box.innerHTML = `<div class="lnbar">${btn('pause', I.pause, 'ln_paused')}<span>${this.title(this.c.id)}<small>${t(LEVEL[this.c.level])}</small></span><output></output></div>${this.arrow && !Object.keys(data.lanes).some(k => k.startsWith('arrow/')) ? `<p class="lnhint">${t('ln_how')}</p>` : ''}`;
     else if (s === 'end') { this.box.innerHTML = this.last; this.box.querySelector<HTMLElement>('.sheet')!.focus({ preventScroll: true }); }
-    else if (s === 'pause') sheet('pause', `<div class="res"><h2 id="ln-h">${t('ln_paused')}</h2><p class="note">${this.title()} · ${t(LEVEL[this.c.level])}</p></div>${this.range('speed', 5, 20, 1)}<button class="cta" data-l="resume">${t('resume')}</button><div class="pair"><button class="cta alt" data-l="again">${t('restart')}</button><button class="cta alt" data-l="pick">${t('ln_pick')}</button></div>`);
+    else if (s === 'pause') sheet('pause', `<div class="res"><h2 id="ln-h">${t('ln_paused')}</h2><p class="note">${this.title(this.c.id)} · ${t(LEVEL[this.c.level])}</p></div>${this.range('speed', 5, 20, 1)}<button class="cta" data-l="resume">${t('resume')}</button><div class="pair"><button class="cta alt" data-l="again">${t('restart')}</button><button class="cta alt" data-l="pick">${t('ln_pick')}</button></div>`);
   }
   private acc() { const n = this.perfect + this.good + this.miss; return n ? Math.floor((this.perfect + this.good * 0.5) / n * 10000) : 0; }
   private mean() { const e = [...this.errs].sort((a, b) => a - b); return e.length ? e[e.length >> 1] : 0; }
   private finish() {
     this.halt(); this.clear(); const s = this.h.sound, id = bestKey(this.c.id, this.c.level, this.c.style), was = data.lanes[id], acc = this.acc(), full = this.miss ? 0 : this.good ? 1 : 2, rec = !this.auto && acc > (was?.acc ?? 0), off = Math.round(this.mean() * 1000), num = (v: number, k: Key) => `<div>${v}<small>${t(k)}</small></div>`;
     if (!this.auto) { data.lanes[id] = better(was, { acc, combo: this.top, full }); persist(); } s.win(); haptics.win();
-    this.last = `<section class="sheet" data-s="end" role="dialog" aria-modal="true" aria-labelledby="ln-h" tabindex="-1"><div class="res${rec ? ' rec' : ''}"><h2 id="ln-h">${full ? t(full > 1 ? 'ln_ap' : 'ln_full') : rec ? t('newBest') : this.title()}</h2><div class="nums huge"><div>${pct(acc)}<small>${t('ln_acc')}</small></div></div>
-      <p class="note">${this.title()} · ${t(LEVEL[this.c.level])} · ${t('bestIs', { n: pct(Math.max(acc, was?.acc ?? 0)) })}</p><div class="nums">${num(this.perfect, 'fine')}${num(this.good, 'good')}${num(this.miss, 'ln_miss')}${num(this.top, 'ln_max')}</div>
+    this.last = `<section class="sheet" data-s="end" role="dialog" aria-modal="true" aria-labelledby="ln-h" tabindex="-1"><div class="res${rec ? ' rec' : ''}"><h2 id="ln-h">${full ? t(full > 1 ? 'ln_ap' : 'ln_full') : rec ? t('newBest') : this.title(this.c.id)}</h2><div class="nums huge"><div>${pct(acc)}<small>${t('ln_acc')}</small></div></div>
+      <p class="note">${this.title(this.c.id)} · ${t(LEVEL[this.c.level])} · ${t('bestIs', { n: pct(Math.max(acc, was?.acc ?? 0)) })}</p><div class="nums">${num(this.perfect, 'fine')}${num(this.good, 'good')}${num(this.miss, 'ln_miss')}${num(this.top, 'ln_max')}</div>
       ${Math.abs(off) >= 12 && this.errs.length > 20 ? `<p class="note lnoff">${t(off < 0 ? 'ln_avgE' : 'ln_avgL', { n: Math.abs(off) })}<button class="chip" data-l="fix">${t('ln_fix')}</button></p>` : ''}</div>
       <button class="cta" data-l="again">${t('again')}</button><div class="pair"><button class="cta alt" data-l="pick">${t('ln_pick')}</button><button class="cta alt" data-l="setup">${t('settings')}</button></div></section>`;
     this.show('end');
@@ -177,7 +178,7 @@ export class LaneGame {
   private async wake() { const live = () => (this.h.sound.ctx as AudioContext | null)?.state === 'running'; if (this.h.sound.ctx && !live()) { this.h.sound.resume(); for (let k = 0; k < 10 && !live(); k++) await wait(50); } this.clocked = live(); }
   /** 從第 bar 小節開始；fresh 是整首重來，否則接著暫停的地方，已經判定的不重算 */
   private async start(bar: number, fresh: boolean) {
-    this.halt(); const me = this.run, s = this.h.sound; if (fresh) { this.live = []; const c = await this.chart(); if (me !== this.run || !this.on) return; this.c = c; this.r = rankOf(c.level, c.style); this.reset(); this.size(); }
+    this.halt(); const me = this.run, s = this.h.sound; if (fresh) { this.live = []; s.play(S.lanes.song as TrackId, false, true); const c = await this.chart(); if (me !== this.run || !this.on) return; this.c = c; this.r = rankOf(c.level, c.style); this.reset(); this.size(); }
     const c = this.c; this.show('play'); this.still(); s.sink(false); s.play(c.id as TrackId); s.setIntensity(1);
     await this.wake(); if (me !== this.run || !this.on) return; if (document.hidden) { this.pause(); return; }
     this.from = bar * c.steps; s.duel(c.lead, c.body.slice(bar)); s.go(); this.synced = false; this.now = -9; this.count = 0; this.paint(); this.tick();

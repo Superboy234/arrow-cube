@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.25.0', date: '2026-12-24',
+    zh: ['第三個音樂包 Rearrange：二十首用真實樂器取樣重新編曲，Boss 曲是三分鐘左右的長版，在配樂選單切換', '重編包輪到才下載，一首約 2 到 4 MB；還沒下載好或沒有網路時先播原版', '音遊可以打 Rearrange 版本，成績分開記', '更新紀錄最下面可以看音色與授權'],
+    en: ['A third music pack, Rearrange: twenty songs rearranged with sampled real instruments, with boss songs extended to around three minutes. Switch to it in the Music menu', 'Rearrange songs download when they come up, about 2 to 4 MB each. The original plays until then, or when you are offline', 'The rhythm game can play Rearrange versions, with separate scores', 'Sounds and licences are listed at the bottom of the update log'] },
   { v: '1.24.0', date: '2026-12-24',
     zh: ['Boss 核心戰重畫：音符從核心射出來，箭往哪飛就往哪滑；下一個要打的是實心，後面的是空心', '核心戰用滑鼠單手就能打，不分左右，不用按著、快速劃過去也算滑', '修正按住的光帶一按下去就消失'],
     en: ['The boss core fight has a new look. Notes shoot out from the core, you swipe the way each arrow flies, and the next note to hit is solid while later ones are hollow', 'The core fight now works with one hand on the mouse: click anywhere, and flick without holding the button to swipe', 'Fixed held notes fading out as soon as you pressed them'] },

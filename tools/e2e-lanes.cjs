@@ -19,8 +19,8 @@ const shade = ([lane, s]) => { const L = game.lanes, y = L.y1 - (s - L.now) / (L
   if (run('desk')) { // ── 桌機鍵盤 ──
     const { c, p, errs, go, nap, until, L, enter, at } = await page(b, { viewport: { width: 1000, height: 640 } }), launched = () => go(() => game.g.gone.size), hist = await go(() => history.length);
     await enter(); ok('從配樂選單進得去', await go(() => game.lanes.on && !document.querySelector('#lanes').hidden && !document.querySelector('#ui .sheet')));
-    const g0 = await launched(); await nap(2500); ok('首頁方塊停住了', (await launched()) === g0 && await go(() => getComputedStyle(document.querySelector('#field')).visibility === 'hidden'));
-    ok('每首歌、每個版本、八個級數都選得到', await go(() => document.querySelectorAll('[data-l^="song:"]').length === 41 && document.querySelectorAll('[data-l^="level:"]').length === 8));
+    await until(() => getComputedStyle(document.querySelector('#field')).visibility === 'hidden'); const g0 = await launched(); await nap(2500); ok('首頁方塊停住了', (await launched()) === g0 && await go(() => getComputedStyle(document.querySelector('#field')).visibility === 'hidden'));
+    ok('每首歌、每個版本、八個級數都選得到', await go(() => document.querySelectorAll('[data-l^="song:"]').length === 61 && document.querySelectorAll('[data-l^="level:"]').length === 8));
     // 改按鍵：重複的擋下、改完立刻有效
     await L('setup'); await L('key:0'); await p.keyboard.press('j'); ok('重複的鍵會擋下來並說明', await go(() => game.data.settings.lanes.keys[0] === 'KeyD' && /第 3 軌/.test(document.querySelector('.lnsay').textContent)));
     await p.keyboard.press('a'); ok('改成別的鍵', await go(() => game.data.settings.lanes.keys[0] === 'KeyA' && JSON.parse(localStorage['arrow-cube']).settings.lanes.keys[0] === 'KeyA' && document.querySelector('[data-l="key:0"]').textContent === 'A'));
@@ -32,7 +32,7 @@ const shade = ([lane, s]) => { const L = game.lanes, y = L.y1 - (s - L.now) / (L
     // 真的按鍵：挑接下來的點與一條長條
     const keys = ['a', 's', 'j', 'k'], next = pick => go(pick => { const L = game.lanes, e = [...L.live].filter(l => !l.got && l.t > L.now + 0.35 && !L.live.some(o => o !== l && o.n.s === l.n.s)), l = e.find(l => (l.n.end !== undefined) === pick); return l && { i: L.live.indexOf(l), t: l.t, end: l.end, lane: l.n.lane }; }, pick);
     await at(first.t); await p.keyboard.down('d'); await p.keyboard.up('d'); if (first.lane === 0) ok('舊的鍵沒有作用', await go(() => game.lanes.perfect === 0));
-    await p.keyboard.press(keys[first.lane]); ok('新的鍵打得到', await go(() => game.lanes.live[0].got > 0));
+    await p.keyboard.press(keys[first.lane]); let hit = await go(() => game.lanes.live[0].got > 0); for (let k = 0; k < 4 && !hit; k++) { const n = await next(false); await at(n.t, 15); await p.keyboard.press(keys[n.lane]); hit = await go(i => game.lanes.live[i].got > 0, n.i); } ok('新的鍵打得到', hit); // 慢的機器上，前一行的舊鍵測試會讓第一顆過時
     let fine = 0; for (let k = 0; k < 5; k++) { const n = await next(false); await at(n.t, 4); await p.keyboard.press(keys[n.lane]); if (await go(i => game.lanes.live[i].got === 2, n.i)) fine++; } ok('照拍子按鍵打得到完美', fine >= 4, `${fine}/5`);
     const h = await next(true); await at(h.t, 4); await p.keyboard.down(keys[h.lane]); const mid = (h.t + h.end) / 2, up = Math.min(h.end - 0.06, h.t + 0.7); await at(h.t + 0.15); const q = await go(shade, [h.lane, up]); ok('長條中間到尾巴都有畫出來', q.diff > 40 && q.y > q.y0, Math.round(q.diff));
     ok('按著長條有反應', await go(i => game.lanes.live[i].grip && !game.lanes.live[i].tail, h.i)); await at(Math.max(mid, h.end), 4); await p.keyboard.up(keys[h.lane]); ok('準時放開，尾巴算完美', await go(i => game.lanes.live[i].tail === 2, h.i));

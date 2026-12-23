@@ -48,7 +48,7 @@ async function film(b, url, fmt, shots, log, lang) {
 /** 頭尾疊化成無縫循環，再壓到上限以內 */
 function loop(l) {
   const src = path.join(TMP, `loop-${l.file}.mp4`), out = path.join(OUT, `loop-${l.file}.webp`), X = 0.4, D = l.len;
-  for (const q of [72, 62, 52, 42, 34]) {
+  for (const q of [88, 80, 72, 62, 52, 42, 34]) {
     ff('-i', src, '-filter_complex', `[0]fps=30,split[a][b];[a]trim=${X}:${D},setpts=PTS-STARTPTS[m];[b]trim=0:${X},setpts=PTS-STARTPTS[h];[m][h]xfade=transition=fade:duration=${X}:offset=${(D - 2 * X).toFixed(3)}`, '-c:v', 'libwebp_anim', '-quality', String(q), '-compression_level', '4', '-loop', '0', '-an', out);
     if (fs.statSync(out).size < 1.95 * 1048576) { say(`${path.basename(out)}　${mb(out)}（品質 ${q}）`); return; }
   }
