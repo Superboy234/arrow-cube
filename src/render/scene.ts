@@ -447,7 +447,7 @@ class Core {
       return;
     }
     const u = this.u, goal = 1.25 * (1 - 0.62 * this.squeeze); if (this.squeeze) this.t = 0;
-    this.sizeV += ((goal - this.size) * 90 - this.sizeV * (calm ? 19 : 9)) * dt; this.size += this.sizeV * dt;
+    this.sizeV += ((goal - this.size) * 90 - this.sizeV * (calm ? 19 : 9)) * dt; if (this.awake && !this.squeeze && this.size < 0.9 && this.sizeV < 0) this.sizeV = 0; this.size += this.sizeV * dt; // 連續挨打又掉幀時，不能一路縮成一點
     this.group.scale.setScalar(this.size * (calm ? 1 : 1 + Math.sin(this.t * 3.2) * 0.025));
     if (!calm) { this.group.rotation.y += dt * (0.7 + this.gapT * 3 + this.squeeze * 16); this.group.rotation.x += dt * 0.35; }
     u.uGap.value += (this.gapT - u.uGap.value) * (1 - Math.exp(-dt * 12)); u.uFlash.value *= Math.exp(-dt * 5); u.uAwake.value += (1 - u.uAwake.value) * (1 - Math.exp(-dt * 4));
