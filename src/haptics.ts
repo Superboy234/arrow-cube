@@ -23,6 +23,11 @@ export const haptics = {
   exit() { if (performance.now() > until) this.buzz(16); },
   hit() { this.buzz([38, 34, 62]); },
   smash() { this.buzz([48, 22, 80]); },
+  /** 核心戰：每種手勢一種震法，完美的那一下比較長 */
+  strike(part: 'tap' | 'swipe' | 'hold' | 'bend' | 'twin', perfect: boolean) { this.buzz(part === 'twin' ? [34, 18, 46] : part === 'swipe' ? (perfect ? [16, 14, 34] : [14, 14, 18]) : part === 'bend' ? 20 : part === 'hold' ? 40 : perfect ? 30 : 18); },
+  miss() { this.buzz([12, 22, 12]); },
+  /** 開打前的預備拍 */
+  count() { this.buzz(24); },
   locked() { this.buzz([18, 36, 18]); },
   unlock() { this.buzz([18, 32, 18, 32, 32]); },
   star() { this.buzz(26); },

@@ -9,8 +9,8 @@ export interface Prefs {
   autoNext: boolean; autoTurn: boolean; askRestart: boolean; pace: 'slow' | 'mid' | 'fast';
 }
 export interface Settings extends Prefs { /** 上次看到的系統「減少動態」 */ sys: boolean; music: number; sfx: number; haptic: boolean; theme: string; lang: 'zh' | 'en'; calm: boolean; zen: boolean; bg: 'geo' | 'scene' | 'dots' | 'halo' | 'off'; skin: string; /** 舊版的固定單曲；新版只用 auto，歌單在 songs */ song: string; pack: 'orig' | 'remix' | 'mix'; /** 進輪播的歌 */ songs: string[]; /** 歌單對應的曲目版本，換過曲目才知道要不要補新歌 */ set?: number; keys: Record<string, string> }
-export interface Save { key: string; gone: number[]; failed: number[]; hearts: number; ms: number; hints: number; revived: boolean; gen?: number; energy?: number; tone?: number; combo?: number; gold?: number }
-export interface Stats { /** 生涯：通關數、遊玩毫秒、最快打贏 Boss 的毫秒（0 為還沒有） */ clears: number; ms: number; bossMs: number; /** 最長連擊、打贏的 Boss、其中三層的 */ hits: number; boss: number; boss3: number; flawless: number; chain: number; faces: number; volley: number; reverses: number; keys: number; pairs: number; bends: number; rush: number; cubes: number; gold: number; /** 見過的稀客，每位一個位元 */ guests: number; logo: number; dizzy: number }
+export interface Save { key: string; gone: number[]; failed: number[]; hearts: number; ms: number; hints: number; revived: boolean; gen?: number; energy?: number; tone?: number; combo?: number; gold?: number; /** 核心戰打到第幾段、被震回來幾次 */ block?: number; knocks?: number; /** 極限 Boss 復活後的那一輪、掉過幾顆心 */ round?: number; hurt?: number }
+export interface Stats { /** 生涯：通關數、遊玩毫秒、最快打贏 Boss 的毫秒（0 為還沒有） */ clears: number; ms: number; bossMs: number; /** 最長連擊、打贏的 Boss、其中三層的 */ hits: number; boss: number; boss3: number; /** 核心戰最高的完美比例 0..100 */ perfect: number; /** 最長連續完美、反擊次數、沒被核心震開、沒掉心、三層沒掉心的場數 */ fine: number; counters: number; steady: number; pure: number; pure3: number; flawless: number; chain: number; faces: number; volley: number; reverses: number; keys: number; pairs: number; bends: number; rush: number; cubes: number; gold: number; /** 見過的稀客，每位一個位元 */ guests: number; logo: number; dizzy: number }
 export type SaveMode = 'journey' | 'daily' | 'free';
 export interface Data {
   /** 看過更新紀錄的版本 */
@@ -23,7 +23,7 @@ const KEY = 'arrow-cube';
 export const PREFS: Prefs = { tune: 'each', np: true, combo: true, clock: false, fps: false, faceText: true, sense: 1, glide: true, hold: 'mid', twice: false, glass: 'mid', quality: 'auto', awake: true, autoNext: false, autoTurn: true, askRestart: true, pace: 'mid' };
 const fresh = (): Data => ({
   v: 1, next: 1, stars: {}, daily: {}, saves: {}, seen: {}, total: 0, medals: {},
-  stats: { flawless: 0, chain: 0, faces: 0, volley: 0, reverses: 0, keys: 0, pairs: 0, bends: 0, rush: 0, cubes: 0, gold: 0, guests: 0, logo: 0, dizzy: 0, hits: 0, boss: 0, boss3: 0, clears: 0, ms: 0, bossMs: 0 },
+  stats: { flawless: 0, chain: 0, faces: 0, volley: 0, reverses: 0, keys: 0, pairs: 0, bends: 0, rush: 0, cubes: 0, gold: 0, guests: 0, logo: 0, dizzy: 0, hits: 0, boss: 0, boss3: 0, perfect: 0, fine: 0, counters: 0, steady: 0, pure: 0, pure3: 0, clears: 0, ms: 0, bossMs: 0 },
   settings: {
     ...PREFS, sys: false, music: 0.7, sfx: 0.8, haptic: true, theme: 'auto', zen: false, bg: 'scene', skin: 'round', song: 'auto', pack: 'orig', songs: [...SONG_IDS], keys: {},
     lang: /^zh/i.test(navigator.language) ? 'zh' : 'en',

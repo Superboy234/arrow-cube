@@ -3,6 +3,7 @@
 // 每首歌各有自己的和聲、旋律、音色與鼓組，分層隨清盤進度疊加；另有一個 remix（代號加 _r）：原曲編曲照舊，再疊上新的聲部。
 // 每支箭飛出去的音高沿著當下的和弦音往上爬，所以連續解題時，玩家其實是在幫配樂彈主旋律。
 
+import type { Play, Tune } from './core/chart.ts';
 import { rng } from './core/rng.ts';
 
 /** 進輪播的歌，也是旅程換歌的順序 */
@@ -544,6 +545,24 @@ export class Sound {
     this.start(t + 0.1); this.pump();
   }
   setIntensity(v: number) { this.level = v; }
+  // ── 核心戰：照譜面給的小節表播，不走 form ──
+  private script: { lead: Play[]; body: Play[]; from: number; at: number; /** 沒有聲音可對時，自己數 */ own: number } | null = null;
+  /** 從下一個小節線起重複播 lead；go 之後才進 body。body 播完又回到 lead */
+  duel(lead: Play[], body: Play[]) {
+    const S = this.song.steps, live = !!this.ctx && this.opened && (this.ctx as AudioContext).state === 'running';
+    this.script = { lead, body, from: live ? Math.ceil(this.step / S) * S : 0, at: Infinity, own: live ? 0 : performance.now() }; this.leadTo(1);
+  }
+  /** 預備拍放完這一輪就開打，至少留 min 小節 */
+  go(min = 1) { const q = this.script; if (!q) return; const L = q.lead.length * this.song.steps, now = q.own ? this.place().lead : this.step - q.from; q.at = q.from + Math.max(1, Math.ceil((now + min * this.song.steps) / L)) * L; }
+  endDuel() { if (this.script) { this.script = null; this.leadTo(1); } }
+  /** 現在聽到第幾格：lead 從預備拍開頭算，body 從譜面開頭算（還沒 go 是負無限大） */
+  place() {
+    const q = this.script; if (!q) return { lead: 0, body: -Infinity };
+    const s = q.own ? (performance.now() - q.own) / 15000 * this.song.bpm : this.beats() * 4; return { lead: s - q.from, body: s - q.at };
+  }
+  /** 旋律是玩家打出來的：打中開到滿，漏掉就悶下去，直到下一次打中 */
+  leadTo(v: number) { if (!this.ctx) return; const g = this.deck.lead.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(v, t, 0.012); }
+  get tune(): Tune { return this.song; }
   private baths: [GainNode, GainNode][] = [];
   /** 沉到水裡、浮上來：愛心用完時配樂變悶，續玩時一下子變亮 */
   sink(on: boolean) {
@@ -588,7 +607,7 @@ export class Sound {
       const amp = (gain: number, cut: number, ...to: AudioNode[]) => { const ws = c.createWaveShaper(), hp = c.createBiquadFilter(), box = c.createBiquadFilter(); ws.curve = cv; ws.oversample = '2x'; hp.type = 'highpass'; hp.frequency.value = 90; box.type = 'lowpass'; box.frequency.value = cut; box.Q.value = 0.8; ws.connect(hp); hp.connect(box); for (const n of to) box.connect(n); return this.gain(gain, ws); };
       deck.amp = [amp(3, 2300, this.gain(0.2, deck.dry)), amp(4, 3200, this.gain(0.3, deck.lead))];
     }
-    this.deck = deck; this.step = 0; this.next = t;
+    this.deck = deck; this.step = 0; this.next = t; this.script = null;
     this.sfxDelay.delayTime.setTargetAtTime(Math.min(1.4, beat * 0.75), t, 0.05);
     // 舊歌還沒響的和弦作廢
     this.chords = this.chords.filter(x => x.t < t); this.chords.push({ t: this.chords.length ? t : 0, c: this.song.parts[this.song.form[0][0]][0].c });
@@ -618,8 +637,9 @@ export class Sound {
   }
 
   private tick(s: number, t: number, six: number) {
-    const { steps, parts, form, seed, vol } = this.song, k = s % steps, bars = Math.floor(s / steps), bar = bars % 8;
-    const [part, mode, up = 0] = form[Math.floor(bars / 8) % form.length], d = this.deck; let b = parts[part][bar];
+    const { steps, parts, form, seed, vol } = this.song, k = s % steps, bars = Math.floor(s / steps);
+    const q0 = this.script, plan = q0 && s >= q0.from ? (s >= q0.at ? q0.body[(s - q0.at) / steps | 0] : undefined) ?? q0.lead[((s - q0.from) / steps | 0) % q0.lead.length] : null;
+    const [part, mode, up = 0] = plan ? [plan.part, plan.mode, plan.up] : form[Math.floor(bars / 8) % form.length], bar = plan ? plan.bar : bars % 8, d = this.deck; let b = parts[part][bar];
     if (up) { const h = (c: number[]) => c.map(n => n + up); b = { c: h(b.c), b: b.b + up, m: b.m.map(([p, n]) => [p, n + up]), ...(b.half && { half: { c: h(b.half.c), b: b.half.b + up } }) }; }
     // 樂段起伏：旋律休息或降八度時，整個編曲跟著退一步；每八小節內也有呼吸
     const x = (this.id.endsWith('_r') ? 0.3 + this.intensity * 0.7 : this.intensity) * [1, 1, 0.55, 0.7][mode] * (bar < 2 ? 0.88 : 1), arc = [0.86, 0.92, 0.98, 1.02, 0.96, 1.04, 1.06, 0.84][bar];
@@ -631,7 +651,7 @@ export class Sound {
     }
     if (this.musicVol <= 0.001) return;
     const now = b.half && k >= steps / 2 ? { ...b, ...b.half } : b;
-    const i = b.m.findIndex(m => m[0] === k), hit = i >= 0 && mode !== 2;
+    const i = b.m.findIndex(m => m[0] === k), hit = i >= 0 && (mode !== 2 || !!plan); // 核心戰的休息段照樣有旋律可以打
     const q: Q = {
       s, k, bar, t, six, x, b: now, c: now.c, r: rng(seed * 977 + s * 13), part, mode,
       note: hit ? b.m[i][1] - (mode === 3 ? 12 : 0) : 0, dur: hit ? ((b.m[i + 1]?.[0] ?? steps) - k) * six : 0,
@@ -1412,6 +1432,28 @@ export class Sound {
     this.nz(t, 0.05, 0.26 * w, 'lowpass', 1800, 0.7, this.sfx); if (w > 0.6) this.nz(t + 0.01, 0.16, 0.07 * w, 'bandpass', 2600, 0.8, this.sfxWet);
     this.knock(t, 0.4 * w, 520 * (0.95 + Math.random() * 0.1), 0.17); if (w > 0.5) this.dip(t, 0.45, 0.13, 0.22);
   }
+  /**
+   * 核心戰打中的那一下：短、準、有音高，跟著曲子正在唱的那個音。
+   * 點是木琴敲擊、滑是刀出鞘、按住是撥弦、雙押多一記低頻；完美再疊一層亮光
+   */
+  strike(kind: 'tap' | 'swipe' | 'hold' | 'bend' | 'twin', perfect: boolean, pitch: number, pan = 0) {
+    if (!this.ok) return; const t = this.now, n = pitch > 30 ? pitch + (pitch < 66 ? 12 : 0) : this.tone(3, t), f = hz(n), v = perfect ? 1 : 0.62, out = this.panned(pan * 0.5, this.sfx);
+    if (kind !== 'bend') { // 共同的起音：手機喇叭聽得到的中頻「嗒」
+      this.osc('triangle', 900, t, t + 0.05, this.env(0.24 * v, t, 0.001, 0.032, out)).frequency.exponentialRampToValueAtTime(300, t + 0.03);
+      this.nz(t, 0.02, 0.2 * v, 'bandpass', 3400, 0.9, out);
+    }
+    if (kind === 'tap') { this.osc('triangle', f, t, t + 0.2, this.env(0.17 * v, t, 0.001, 0.15, this.sfxWet)); this.osc('sine', f * 3.93, t, t + 0.07, this.env(0.06 * v, t, 0.001, 0.045, out)); }
+    else if (kind === 'swipe') {
+      const b = this.nz(t, 0.05, 0.3 * v, 'bandpass', 1500, 1.6, this.sfxWet, 0.12); b.frequency.exponentialRampToValueAtTime(7800, t + 0.09);
+      for (const [r, g] of [[2, 0.1], [2.997, 0.055]]) this.osc('triangle', f * r * 0.94, t, t + 0.26, this.env(g * v, t, 0.002, 0.2, this.sfxWet)).frequency.exponentialRampToValueAtTime(f * r, t + 0.035);
+    }
+    else if (kind === 'hold') { this.chip(this.pulse, n, t, 0.13 * v, 0.22, pan * 0.3, this.sfxWet); this.osc('sine', f / 2, t, t + 0.24, this.env(0.16 * v, t, 0.004, 0.2, this.sfx)); }
+    else if (kind === 'bend') { this.chip(this.pulse, n, t, 0.09, 0.14, pan * 0.3, this.sfxWet); this.wood(t, f * 2, 0.07, this.sfx); }
+    else { this.osc('sine', 170, t, t + 0.3, this.env(0.4 * v, t, 0.001, 0.2, this.sfx)).frequency.exponentialRampToValueAtTime(46, t + 0.12); for (const k of [0, 7]) this.osc('triangle', hz(n + k), t, t + 0.3, this.env(0.12 * v, t, 0.001, 0.24, this.sfxWet)); this.knock(t, 0.2 * v, 640, 0.1); }
+    if (perfect && kind !== 'bend') this.glass(n + 12, t + 0.004, 0.075, 0.28, pan * 0.4, this.sfxWet);
+  }
+  /** 漏掉：悶悶的一下，不搶拍 */
+  slip() { if (!this.ok) return; const t = this.now; this.osc('sine', 130, t, t + 0.14, this.env(0.2, t, 0.002, 0.1, this.sfx)).frequency.exponentialRampToValueAtTime(64, t + 0.09); this.nz(t, 0.05, 0.1, 'lowpass', 700, 0.7, this.sfx); }
   /** Boss 鎖定：兩聲往上的短哨，聽到就要搶快 */
   warn() { if (!this.ok) return; const t = this.now; [0, 0.1].forEach((d, i) => this.chip(this.pulse, this.tone(4 + i * 2, t) + 12, t + d, 0.06, 0.18, 0, this.sfxWet)); }
   /** Boss 張盾：音往下關起來，聽到就停手 */
@@ -1421,6 +1463,27 @@ export class Sound {
     this.osc('triangle', hz(this.tone(1, t)), t, t + 0.55, this.env(0.26 * 0.6, t, 0.005, 0.5, this.sfxWet)).frequency.exponentialRampToValueAtTime(lo / 2, t + 0.2);
     this.nz(t, 0.28, 0.26 * 0.7, 'bandpass', 3200, 1, this.sfxWet, 0.006).frequency.exponentialRampToValueAtTime(500, t + 0.28);
   }
+  /** 血條碎一段：玻璃炸開，底下墊一記重低音 */
+  shatter(w = 1) {
+    if (!this.ok) return; const t = this.now;
+    this.osc('sine', 110, t, t + 0.6, this.env(0.5 * w, t, 0.002, 0.5, this.sfx)).frequency.exponentialRampToValueAtTime(30, t + 0.3);
+    this.nz(t, 0.07, 0.42 * w, 'highpass', 2600, 0.6, this.sfx); this.nz(t + 0.03, 0.42, 0.13 * w, 'highpass', 5200, 0.5, this.sfxWet, 0.004);
+    for (let k = 0; k < 9; k++) { const d = 0.012 + k * 0.026 + Math.random() * 0.03, f = 1700 + Math.random() * 4200; this.osc('triangle', f, t + d, t + d + 0.2, this.env(0.085 * w * (1 - k * 0.07), t + d, 0.001, 0.07 + Math.random() * 0.1, this.sfxWet)); }
+    this.knock(t, 0.5 * w, 420, 0.2); this.dip(t, 0.5, 0.2, 0.3); this.yield(t);
+  }
+  /** 心跳：咚、咚 */
+  heart() { if (!this.ok) return; const t = this.now; [[0, 1], [0.2, 0.72]].forEach(([d, g]) => { this.osc('sine', 78, t + d, t + d + 0.34, this.env(0.62 * g, t + d, 0.004, 0.26, this.sfx)).frequency.exponentialRampToValueAtTime(34, t + d + 0.16); this.knock(t + d, 0.18 * g, 190, 0.09); }); }
+  /** 被核心震開：先往內吸，再一聲悶爆 */
+  repel() {
+    if (!this.ok) return; const t = this.now;
+    this.nz(t, 0.16, 0.26, 'bandpass', 500, 0.9, this.sfx, 0.14).frequency.exponentialRampToValueAtTime(5200, t + 0.15);
+    this.osc('sine', 190, t + 0.13, t + 0.95, this.env(0.62, t + 0.13, 0.002, 0.75, this.sfx)).frequency.exponentialRampToValueAtTime(27, t + 0.55);
+    this.nz(t + 0.13, 0.5, 0.3, 'lowpass', 900, 0.7, this.sfxWet); this.dip(t, 0.7, 0.35, 0.6);
+  }
+  /** 箭長回來：一串往上接回去的木聲 */
+  regrow(n = 3) { if (!this.ok) return; const t = this.now; for (let k = 0; k < Math.min(8, n + 1); k++) this.wood(t + 0.05 + k * 0.045, hz(this.tone(k, t)), 0.16, this.sfxWet); this.nz(t, 0.4, 0.08, 'bandpass', 700, 1.2, this.sfxWet, 0.2).frequency.exponentialRampToValueAtTime(2600, t + 0.36); }
+  /** 改路：齒輪喀噠轉過去 */
+  reroute() { if (!this.ok) return; const t = this.now; [0, 0.07, 0.14].forEach((d, k) => this.knock(t + d, 0.3, 700 + k * 260, 0.05)); this.osc('triangle', hz(this.tone(1, t)), t + 0.14, t + 0.5, this.env(0.2, t + 0.14, 0.002, 0.3, this.sfxWet)).frequency.exponentialRampToValueAtTime(hz(this.tone(4, t)), t + 0.24); }
   /** 打在護盾上：一聲金屬 */
   clang() {
     if (!this.ok) return; const t = this.now, f = hz(this.tone(2, t) + 12);
