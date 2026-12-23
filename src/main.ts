@@ -82,6 +82,10 @@ interface Game {
   hits: number; topHits: number;
   /** Boss 核心還要打幾下；0 表示還沒現身 */
   core: number;
+  /** Boss 反擊：火環燒了多少（0..1）、壓制剩幾秒；-1 為還沒開打 */
+  charge: number; stun: number;
+  /** 核心階段的拍位，每四拍光圈貼上一次 */
+  pos: number;
   tone: number; combo: number; best: number; over: boolean;
 }
 type Skill = 'volley' | 'reverse';
@@ -105,7 +109,7 @@ function setup(ref: Ref, level: Level, demo: boolean): Game {
   level.arrows.forEach((a, i) => a.cells.forEach(c => (occ[c] = i)));
   const faces: number[] = new Array(6 * (level.spec.nest?.length ?? 1)).fill(0);
   if (level.topo.shape.kind === 'box') level.arrows.forEach((_, i) => facesOf(level, i).forEach(n => faces[n]++));
-  return { ref, level, demo, occ, faces, gold: -1, energy: 0, quick: 0, lastFly: -9e9, hits: 0, topHits: 0, core: 0, skill: null, pick: [], tone: -1,
+  return { ref, level, demo, occ, faces, gold: -1, energy: 0, quick: 0, lastFly: -9e9, hits: 0, topHits: 0, core: 0, charge: -1, stun: 0, pos: 0, skill: null, pick: [], tone: -1,
     backs: level.arrows.map(a => ({ dir: tailDir(level.topo, a.cells), ray: backRay(level.topo, a.cells, level.spec.wrap) })), gone: new Set(), failed: new Set(), hearts: 3, ms: 0, hints: 0, revived: false, combo: 0, best: 0, over: false };
 }
 /** 箭壓著哪些面；巢狀方塊以 層*6+面 編號 */
@@ -191,11 +195,11 @@ function goHome() {
   const label = mainRef.mode === 'journey' ? t('level', { n: mainRef.n }) : mainRef.mode === 'daily' ? t('daily') : t(mainRef.kind);
   ui.innerHTML = `<main class="home"><header><div><h1 class="logo">箭頭方塊${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t('tagline')}</p><button class="ver" data-a="log" aria-label="${t('log')} v${VERSION}">v${VERSION}${data.ver === VERSION ? '' : '<i></i>'}</button></div>
     <div class="acts"><button class="round" data-a="music" aria-label="${t('musicMenu')}">${ic(Music.icon)}</button><button class="round" data-a="settings" aria-label="${t('settings')}">${ic(I.gear)}</button></div></header>
-    <nav><button class="go" data-a="play"><span>${label}<small>${s ? t('resume') : t(mainRef.kind)}</small></span>${ic(I.go)}</button>
+    <nav><button class="go" data-a="play"><span>${label}<small>${s ? t('resume') : t(mainRef.mods ? modKey(mainRef.mods) : mainRef.kind)}</small></span>${ic(I.go)}</button>
     <div class="tri"><button data-a="daily">${t('daily')}<small>${today ? t('done') : k ? t('streak', { n: k }) : t(dailyRef().kind)}</small></button>
     <button data-a="rush">${t('rush')}<small>${data.stats.rush ? t('rushD', { n: data.stats.rush }) : t('rush0')}</small></button><button data-a="free">${t('free')}<small>${t('freeD')}</small></button>
     <button data-a="levels">${t('levels')}<small>★ ${starSum()}</small></button><button data-a="look">${t('look')}<small>${t(S.skin as Key)}</small></button>
-    <button data-a="medals">${t('medals')}<small>${MEDALS.filter(m => data.medals[m.id]).length}/${MEDALS.length}</small></button></div></nav></main>`;
+    <button data-a="medals">${t('career')}<small>${t('medals')} ${MEDALS.filter(m => data.medals[m.id]).length}/${MEDALS.length}</small></button></div></nav></main>`;
   applyTheme(Math.floor((data.next - 1) / CHAPTER), false); // 這時 g 還是上一局
   void swap(loadDemo);
 }
@@ -206,7 +210,7 @@ const modKey = (m: number) => (m ? 'm' + (MODS.find(k => MOD[k] === m) ?? '0') :
 function start(ref: Ref, fresh = false) {
   closeSheet(); setCoach(null); fx.innerHTML = '';
   if (ref.mode !== 'rush') rush = null;
-  const level = generate(specFor(ref)), save = saved();
+  result = ''; const level = generate(specFor(ref)), save = saved();
   const wasHome = !g || g.demo;
   g = setup(ref, level, false); g.energy = ref.mods === MOD.reverse ? MAX_EN : ref.mods === MOD.volley ? 1 : 0; sel = -1;
   if (!fresh && save && save.key === refKey(ref)) {
@@ -219,7 +223,7 @@ function start(ref: Ref, fresh = false) {
     if (!ref.mods && Math.random() < GOLD_ODDS) g.gold = (Math.random() * level.arrows.length) | 0;
   }
   if (wasHome && history.state !== 'game') history.pushState('game', '');
-  const title = ref.mode === 'journey' ? t('level', { n: ref.n }) : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}・${t(('d' + ref.diff) as Key)}`;
+  const title = ref.mode === 'journey' ? t('level', { n: ref.n }) + (ref.mods ? `・${t(modKey(ref.mods))}` : '') : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}・${t(('d' + ref.diff) as Key)}`;
   const tool = (a: string, i: string, k: Key) => `<button data-a="${a}"><span class="round">${ic(i)}</span>${t(k)}</button>`;
   ui.innerHTML = `<div class="hud"><div class="top"><button class="round" data-a="home" aria-label="${t('home')}">${ic(I.back)}</button><div class="mid">${title}<small id="left"></small></div><div class="hearts" id="hearts" role="img"></div></div>
     ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${level.spec.nest.map(() => '<b><i></i></b>').join('')}<b class="core"><i></i></b></div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${t(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
@@ -277,8 +281,8 @@ const tier = (n: number) => TIERS.filter(x => n >= x).length;
 function hitCombo(n: number) {
   const was = tier(g.hits); g.hits += n; g.topHits = Math.max(g.topHits, g.hits); data.stats.hits = Math.max(data.stats.hits, g.hits);
   const k = tier(g.hits), up = k > was, el = $('#cb', ui);
-  stage.combo(k, COMBO_S, up);
-  if (up) { for (let m = 0; m < Math.min(3, k); m++) setTimeout(() => sound.star(m), m * 70); haptics.face(); back.pulse('face', 0.35 + k * 0.15); }
+  stage.combo(g.hits < 2 ? 0 : Math.min(1, 0.12 + g.hits / 35), COMBO_S, up);
+  if (up) { for (let m = 0; m < Math.min(3, k); m++) setTimeout(() => sound.star(m), m * 70); haptics.face(); }
   if (el) el.innerHTML = g.hits > 1 ? `<span class="t${k} ${up ? 'up' : ''}"><b>${g.hits}</b>${t('hits')}<i style="animation-duration:${COMBO_S}s"></i></span>` : '';
 }
 function breakCombo() { if (g.demo) return; g.hits = 0; stage.combo(0, 0, false); const el = $('#cb span', ui); if (el) el.className = 'cut'; }
@@ -406,7 +410,7 @@ function tap(i: number) {
   }
   // 連動：任一邊被擋，就由被擋的那支去撞
   const j = !blocker(i) && mate(i) >= 0 && blocker(mate(i)) ? mate(i) : i, b = blocker(j);
-  if (b) { breakCombo(); stage.bump(j, b.k, b.by); if (b.k >= (g.level.own?.[j] ?? 1e9)) toast(t('wallT'), true); if (j !== i) { stage.wiggle(i); toast(t('pairStuck'), true); } chainMark(i, 'bad'); if (!g.demo) { g.combo = 0; g.tone = -1; paintRun(); } return; }
+  if (b) { breakCombo(); if (g.charge >= 0) g.charge = Math.min(0.97, g.charge + 0.1); stage.bump(j, b.k, b.by); if (b.k >= (g.level.own?.[j] ?? 1e9)) toast(t('wallT'), true); if (j !== i) { stage.wiggle(i); toast(t('pairStuck'), true); } chainMark(i, 'bad'); if (!g.demo) { g.combo = 0; g.tone = -1; paintRun(); } return; }
   fire(i);
 }
 /** 選技能：亮起可以選的箭；再按一次取消 */
@@ -453,6 +457,10 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   back.pulse('launch', Math.min(0.8, 0.3 + n * 0.08), at.x, at.y);
   if (g.demo) return;
   hitCombo(n);
+  if (level.layer) {
+    g.charge = Math.max(0, g.charge - 0.26 * n); if (cleared.length) { g.charge = 0; g.stun = 2; }
+    const k = level.spec.nest!.length - 1; if (level.layer[i] === k) { const all = level.layer.filter(x => x === k).length; stage.crackShell(level.layer.filter((x, j) => x === k && g.gone.has(j)).length / all); }
+  }
   data.total += n; if (g.ref.mods === MOD.volley) data.stats.chain = Math.max(data.stats.chain, g.combo);
   paintRun(true); paintEnergy();
   if (rush) { rush.score += n; rush.left += 700 * n; }
@@ -465,21 +473,51 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   }
   if (stage.isBox) data.stats.faces += cleared.length;
   // Boss：整層打完，換下一層登場
-  if (clear && !done) { const me = g; setTimeout(() => { if (g === me) showCore(); }, 760); }
+  if (clear && !done) { const me = g; setTimeout(() => { if (g === me) showCore(); }, 700 + cleared.length * 180); }
   else if (g.level.layer && !done) { const L = g.level.layer, l = L[i], me = g; if (!L.some((x, k) => x === l && !g.gone.has(k))) setTimeout(() => { if (g === me) { toast(t(L.includes(l + 2) ? 'layerNext' : 'layerLast'), true); sound.pierceReady(); haptics.unlock(); back.pulse('win', 0.6); } }, 700); }
   paintHud(); award();
   if (done) { g.over = true; badges.innerHTML = ''; badgeEls = []; chains = []; store(); if (rush) nextCube(); else void win(how === 'volley' ? n * 70 : 0); return; }
   store();
   if (stage.isBox) { const me = g; setTimeout(() => { if (g === me && !g.over && !stage.anyVisible()) { const k = bestFree(); if (k >= 0) stage.focus(k); } }, 420); }
 }
+// ── Boss 的反擊：火環燒滿一圈就扣心。放走箭壓回去一點，打破一面歸零並停兩秒 ──
+const ring = document.querySelector<SVGSVGElement>('#ring')!, [track, burn] = [...ring.children] as SVGCircleElement[];
+const chargeSec = () => ({ 4: 24, 5: 20, 6: 16 } as Record<number, number>)[g.level.spec.nest![0]] - (g.level.spec.nest!.length > 2 ? 2 : 0);
+function put(c: SVGCircleElement, x: number, y: number, r: number) { c.setAttribute('cx', x.toFixed(1)); c.setAttribute('cy', y.toFixed(1)); c.setAttribute('r', Math.max(0, r).toFixed(1)); }
+let lastBeat = 0;
+function bossLoop(dt: number) {
+  const on = !!g.level.layer && !g.demo && !g.over; ring.classList.toggle('on', on && (g.core > 0 || !S.zen)); if (!on) return;
+  const W = innerWidth, H = innerHeight, live = !sheetOpen && !document.hidden;
+  if (g.core) {
+    // 光圈每四拍縮到核心邊上一次；沒有聲音時自己數拍
+    const b = sound.beat(), d = b - lastBeat, step = b === lastBeat ? dt / 0.35 : d > 0 ? d : d < -0.5 ? d + 1 : 0; lastBeat = b;
+    if (live) g.pos += Math.min(step, 0.5);
+    const o = stage.coreSpot(), u = (g.pos % 4) / 4, near = onBeat();
+    put(track, o.x, o.y, o.r * 1.08); put(burn, o.x, o.y, o.r * (1.08 + 1.7 * (1 - u))); burn.style.strokeDasharray = ''; burn.style.opacity = String(Math.min(1, u * 2.5)); ring.classList.toggle('hot', near); return;
+  }
+  const r = Math.min(W * 0.47, H * (W > H ? 0.455 : 0.35)); for (const c of [track, burn]) put(c, W / 2, H * 0.495, r);
+  if (live && g.charge >= 0 && !S.zen && g.gone.size < g.level.arrows.length) {
+    if (g.stun > 0) g.stun -= dt; else {
+      const sec = chargeSec(), was = Math.ceil((1 - g.charge) * sec); g.charge += Math.min(dt, 0.25) / sec; const now = Math.ceil((1 - g.charge) * sec);
+      if (now < was && now > 0 && now <= 3) sound.fuse(now);
+      if (g.charge >= 1) lashOut();
+    }
+  }
+  const k = Math.max(0, g.charge); burn.style.opacity = ''; burn.style.strokeDasharray = `${(k * 6.2832 * r).toFixed(1)} 9999`; ring.classList.toggle('hot', k > 0.75);
+}
+function lashOut() { g.charge = 0; g.stun = 1.5; breakCombo(); stage.lash(); sound.burn(); haptics.hit(); back.pulse('hit', 1); penalty(); if (g.hearts > 0) toast(t('lash'), true); }
+/** 光圈貼在核心上的前後 0.8 拍都算準；安靜與禪模式不用對拍 */
+const onBeat = () => S.calm || S.zen || Math.abs(g.pos - Math.round(g.pos / 4) * 4) <= 0.8 && g.pos > 2;
 /** Boss 的核心：殼全破之後現身，點 CORE 下打爆 */
 const CORE = 3;
 function showCore() { if (g.core || g.over) return; g.core = CORE; stage.wakeCore(); sound.pierceReady(); haptics.unlock(); back.pulse('win', 0.8); toast(t('coreUp'), true); paintHud(); }
 function strike() {
   if (!g.core || g.over) return;
+  if (!onBeat()) { breakCombo(); sound.locked(); haptics.locked(); toast(t('coreMiss'), true); return; }
+  g.pos = 0;
   g.core--; const n = CORE - g.core, last = !g.core;
   g.over = last;
-  hitCombo(1); g.lastFly = performance.now(); stage.crackCore(n, last); sound.pierce(); sound.star(n * 2); haptics.hit(); back.pulse('face', 0.6 + n * 0.2); paintHud();
+  hitCombo(1); g.lastFly = performance.now(); stage.crackCore(n, last); sound.pierce(); sound.star(n * 2); haptics.hit(); paintHud();
   if (last) { store(); void win(120); }
 }
 let medalQ = 0;
@@ -525,14 +563,17 @@ function toast(s: string, up = false) {
   clearTimeout(toastTimer); toastTimer = window.setTimeout(() => ui.querySelectorAll('.coach').forEach(e => e.remove()), 1900);
 }
 
+/** 結算畫面：從生涯紀錄關回來時還原 */
+let result = '';
 async function win(extra = 0) {
   const me = g;
   const stars = S.zen || g.revived ? 1 : Math.max(1, Math.min(g.hearts, g.hints ? 2 : 3));
   const { ref } = g;
   if (ref.mode === 'journey') { data.stars[ref.n] = Math.max(data.stars[ref.n] ?? 0, stars); if (ref.n >= data.next) data.next = ref.n + 1; }
   if (ref.mode === 'daily') { const k = String(ref.n).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3'), o = data.daily[k]; data.daily[k] = { stars: Math.max(o?.stars ?? 0, stars), ms: o ? Math.min(o.ms, g.ms) : g.ms }; }
+  data.stats.clears++;
   if (stars === 3) data.stats.flawless++;
-  if (ref.mods === MOD.boss) { data.stats.boss++; if (g.level.spec.nest!.length > 2) data.stats.boss3++; }
+  if (ref.mods === MOD.boss) { data.stats.boss++; data.stats.bossMs = Math.min(data.stats.bossMs || Infinity, Math.round(g.ms)); if (g.level.spec.nest!.length > 2) data.stats.boss3++; }
   data.save = null; award(); persist(); setCoach(null);
   await wait(430 + extra); if (g !== me) return;
   stage.celebrate(); back.pulse('win', 1); sound.win(); haptics.win();
@@ -540,7 +581,8 @@ async function win(extra = 0) {
   const nextA = ref.mode === 'journey' ? ['next', t('next')] : ref.mode === 'free' ? ['another', t('another')] : ['home', t('home')];
   sheet(`<div class="res"><div class="stars" role="img" aria-label="${stars}/3">${[0, 1, 2].map(i => star(i < stars, i)).join('')}</div><h2>${t(('win' + stars) as Key)}</h2>
     <div class="nums"><div>${clock(g.ms)}<small>${t('time')}</small></div><div>${g.level.arrows.length}<small>${t('arrows')}</small></div>${ref.mods === MOD.volley ? `<div>×${g.best}<small>${t('combo')}</small></div>` : g.topHits > 1 ? `<div>${g.topHits}<small>${t('topHits')}</small></div>` : ''}</div>
-    <button class="cta" data-a="${nextA[0]}">${nextA[1]}</button><div class="pair"><button class="cta alt" data-a="retry">${t('again')}</button><button class="cta alt" data-a="share">${t('share')}</button></div></div>`, false);
+    <button class="cta" data-a="${nextA[0]}">${nextA[1]}</button><div class="pair"><button class="cta alt" data-a="retry">${t('again')}</button><button class="cta alt" data-a="share">${t('share')}</button>${nextA[0] === 'home' ? '' : `<button class="cta alt" data-a="home">${t('home')}</button>`}<button class="cta alt ${nextA[0] === 'home' ? 'wide' : ''}" data-a="medals">${t('career')}</button></div></div>`, false);
+  result = $('.sheet', ui).innerHTML;
   for (let i = 0; i < stars; i++) setTimeout(() => { if (g === me) { sound.star(i); haptics.star(); } }, 330 + i * 220);
 }
 function lose() {
@@ -581,7 +623,10 @@ function lookSheet() {
 }
 function medalSheet() {
   const d = { ...data, streak: streak() };
-  sheet(`${head('medals')}<div class="scroll">${MEDALS.map(m => { const v = Math.min(m.goal, m.now(d)), ok = data.medals[m.id]; if (m.secret && !ok) return `<div class="md"><span class="round">${ic(I.cup)}</span><div>？？？<small>${t('secretD')}</small></div><em></em></div>`; return `<div class="md ${ok ? 'got' : ''}"><span class="round">${ic(I.cup)}</span><div>${t(('a_' + m.id) as Key)}<small>${t(('a_' + m.id + 'D') as Key)}</small>${ok ? '' : `<div class="mb"><i style="width:${(v / m.goal) * 100}%"></i></div>`}</div><em>${ok ? '' : `${v}/${m.goal}`}</em></div>`; }).join('')}</div>`);
+  const st = data.stats, min = Math.floor(st.ms / 60000), won = MEDALS.filter(m => data.medals[m.id]).length;
+  const nums: [Key, string | number][] = [['c_arrows', data.total], ['c_clears', st.clears], ['c_stars', starSum()], ['c_time', min < 60 ? t('c_min', { n: min }) : t('c_hour', { n: (min / 60).toFixed(1) })],
+    ['c_hits', st.hits], ['c_clean', st.flawless], ['c_faces', st.faces], ['c_day', d.streak], ['c_rush', st.rush], ['c_boss', st.boss], ['c_fast', st.bossMs ? clock(st.bossMs) : '–'], ['c_next', data.next]];
+  sheet(`${head('career')}<div class="scroll"><div class="car">${nums.map(([k, v]) => `<div>${v}<small>${t(k)}</small></div>`).join('')}</div><h3>${t('medals')} ${won}/${MEDALS.length}</h3>${MEDALS.map(m => { const v = Math.min(m.goal, m.now(d)), ok = data.medals[m.id]; if (m.secret && !ok) return `<div class="md"><span class="round">${ic(I.cup)}</span><div>？？？<small>${t('secretD')}</small></div><em></em></div>`; return `<div class="md ${ok ? 'got' : ''}"><span class="round">${ic(I.cup)}</span><div>${t(('a_' + m.id) as Key)}<small>${t(('a_' + m.id + 'D') as Key)}</small>${ok ? '' : `<div class="mb"><i style="width:${(v / m.goal) * 100}%"></i></div>`}</div><em>${ok ? '' : `${v}/${m.goal}`}</em></div>`; }).join('')}</div>`);
 }
 const music = new Music(sound, { ic, head, sheet, redraw, toast, bars: () => BARS });
 let waiting: Action | null = null;
@@ -649,7 +694,7 @@ function act(a: string) {
     case 'free': freeSheet(); break;
     case 'levels': levelSheet(); break;
     case 'settings': settingsSheet(); break;
-    case 'close': closeSheet(); break;
+    case 'close': closeSheet(); if (g.over && !g.demo && result) sheet(result, false); break;
     case 'log': logSheet(); break;
     case 'home': if (history.state === 'game') history.back(); else goHome(); break;
     case 'fk': fk = v as Kind; redraw(freeSheet); break;
@@ -826,7 +871,7 @@ function loop(now: number) {
   requestAnimationFrame(loop);
   const dt = (now - last) / 1000; last = now;
   if (!g) return;
-  if (!g.demo && !g.over && !sheetOpen && !document.hidden && dt < 1) g.ms += dt * 1000;
+  if (!g.demo && !g.over && !sheetOpen && !document.hidden && dt < 1) { g.ms += dt * 1000; data.stats.ms += dt * 1000; }
   if (g.demo && !sheetOpen && now > demoAt && !down) {
     const f = g.level.arrows.map((_, i) => i).filter(isFree);
     if (f.length) { const i = f[(Math.random() * f.length) | 0]; const cs = g.level.arrows[i].cells; g.gone.add(i); cs.forEach(c => (g.occ[c] = -1)); stage.launch(i); { const p = stage.project(cs[cs.length - 1]); back.pulse('launch', 0.4, p.x, p.y); } demoAt = now + 950; }
@@ -837,7 +882,7 @@ function loop(now: number) {
     const s = Math.ceil(rush.left / 1000); if (s <= 10 && s < rush.tick && s > 0) sound.rushTick(s); rush.tick = s;
     if (rush.left <= 0) endRush();
   }
-  paintBars();
+  paintBars(); bossLoop(dt);
   if (stage.frame(dt)) {
     placeBadges(); const v = stage.view;
     if (!g.demo && !g.over && !rush && stage.isBox && dizzy.turn(v.yaw, dt)) {

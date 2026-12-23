@@ -10,14 +10,14 @@ export const CHAPTER = 10;
 const SHAPES = Object.keys(MASKS);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-/** 玩法變化。一局只開一種，每種只有一條規則；旅程、每日與衝刺都是經典玩法 */
+/** 玩法變化。一局只開一種，每種只有一條規則；每日與衝刺都是經典玩法，旅程第二章起偶爾抽到一種 */
 export const MOD = { lock: 1, pair: 2, turn: 4, volley: 8, reverse: 16, boss: 32 } as const;
 export type Mod = keyof typeof MOD;
 export const MODS = Object.keys(MOD) as Mod[];
 /** 關卡內容改版時加一：舊存檔的箭編號對不上，必須作廢 */
 export const GEN = 3;
 /** 連動的配對方式後來改過，只有這種玩法的舊進度作廢 */
-export const genOf = (r: { mods: number }) => (r.mods & MOD.pair ? 4 : GEN);
+export const genOf = (r: { mods: number; mode?: string }) => (r.mode === 'journey' && r.mods ? 5 : r.mods & MOD.pair ? 4 : GEN);
 
 /** x：0 入門 .. 1 極限 */
 export function makeSpec(kind: Kind, x: number, seed: number, mods = 0): Spec {
@@ -78,7 +78,14 @@ export function specFor(ref: Ref): Spec {
   return makeSpec(ref.kind, [0.12, 0.38, 0.68, 1][ref.diff], ref.seed, ref.mods);
 }
 
-export const journeyRef = (n: number): Ref => ({ mode: 'journey', n, kind: journeyKind(n), diff: 0, seed: 0, mods: 0 });
+/** 旅程第 n 關的玩法：由關卡編號抽，同一關每次都一樣。第一章全是經典；之後約四分之一有變化，大關一半是 Boss */
+export function journeyMods(n: number): number {
+  if (n <= CHAPTER) return 0;
+  const roll = rng(hash('mode' + n)), a = roll();
+  if (n % CHAPTER === 0) return a < 0.5 ? MOD.boss : 0;
+  return a < 0.27 ? [MOD.lock, MOD.pair, MOD.turn, MOD.volley, MOD.reverse][(roll() * 5) | 0] : 0;
+}
+export const journeyRef = (n: number): Ref => { const mods = journeyMods(n); return { mode: 'journey', n, kind: mods === MOD.boss ? 'cube' : journeyKind(n), diff: 0, seed: 0, mods }; };
 /** 限時衝刺的第 n 顆方塊（0 起算） */
 export const rushRef = (seed: number, n: number): Ref => ({ mode: 'rush', n, seed, diff: 0, kind: n > 3 && n % 3 === 0 ? 'fold' : 'cube', mods: 0 });
 
