@@ -1,0 +1,52 @@
+# 推 v 開頭的標籤就發行離線版；手動執行只建置與測試，不發行。
+name: Release
+on:
+  push: { tags: ['v*'] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  html:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - name: 標籤要跟版本一致
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: npm run check && npm run build:offline
+      - uses: actions/upload-artifact@v4
+        with: { name: html, path: 'arrow-cube-v*.html' }
+  ios:
+    needs: html
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: html }
+      - run: |
+          V=$(node -p "require('./package.json').version")
+          ios/build.sh arrow-cube-v$V-offline.html $V
+          ios/build.sh arrow-cube-v$V-offline.html $V sim
+      - run: ios/test.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: ios-test, path: 'ios/build/*.png' }
+      - uses: actions/upload-artifact@v4
+        with: { name: ipa, path: 'arrow-cube-v*.ipa' }
+  release:
+    if: github.ref_type == 'tag'
+    needs: [html, ios]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { pattern: '{html,ipa}', merge-multiple: true }
+      - run: node --experimental-strip-types tools/notes.ts > notes.md && gh release create "$GITHUB_REF_NAME" arrow-cube-v*.html arrow-cube-v*.ipa --title "箭頭方塊 $GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+        env: { GH_TOKEN: '${{ github.token }}' }

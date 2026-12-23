@@ -44,6 +44,9 @@
 - **Boss 戰** 每層各自生成再疊起來，格子帶 `topo.lay`，面的編號是 `層*6+面`。`level.need` 是露出來之前要先離開的箭，`level.wall` 是起飛後要穿過的外牆，`level.own` 之後的路線都是牆。內層的箭不跨稜線。箭全清掉後 `g.core` 才開始算，點三下打爆核心才過關。場景 `lair` 與戰鬥曲 `boss` 只在這裡用，不進外觀與配樂選單，也不受玩家選的主題影響。
 - **Boss 反擊** 在 `main.ts` 的 `bossLoop`：`g.charge` 是火環（`#ring` 的 SVG，跟背景的火環柔光同一個圓），第一支箭之後才開始燒，一圈 24 到 14 秒，放走一支退 0.26，撞到加 0.1，打破一面歸零並停兩秒，燒滿呼叫 `lashOut` 扣心。開面板或切到背景會暫停，禪模式關閉。核心階段 `g.pos` 用 `sound.beat()` 數拍，每四拍光圈貼上一次，前後 0.31 秒內點才算（`onBeat`，依曲速換算成拍）；安靜與禪模式不用對拍。
 - **最後一層** 不會一面一面開：`crackShell` 依剩下的箭加裂痕（`uCrack`），全清掉才由 `wakeCore` 一起揭開。
+- **離線版**：`npm run build:offline` 用 vite 的 `offline` 模式把音色與字型塞進程式，再由 `tools/offline.mjs` 併成一個 HTML。這個模式不註冊 service worker，分享連結指向線上版。
+- **iOS 外殼** 在 `ios/`：一個 Swift 檔，載入同一份 HTML，提供 `haptic` 與 `share` 兩個訊息通道。`build.sh` 直接呼叫 swiftc，不用 Xcode 專案；`test.sh` 在模擬器開兩次驗證。`.ipa` 沒有簽章。
+- **發行**：版本推上 `main` 後打 `v版本號` 標籤，`release.yml` 會建置、測 iOS、建立 Release；說明文字由 `tools/notes.ts` 產生。
 - **旅程抽玩法** 在 `levels.ts` 的 `journeyMods`，由關卡編號決定，同一關固定。改機率或順序要把 `genOf` 裡旅程那個數字加一，不然舊存檔會對不上。
 - **Boss 與連擊的特效要簡潔**：格片原地揭開、一圈細光、核心的面往外滑。彩色碎片、翻滾的大板子、粗光環都拿掉了，別加回來。
 - **連擊** 在 `main.ts` 的 `hitCombo`，3 秒內接著放走才算，到 5、10、20、35 升級。數字固定在進度條旁，不要做成浮動字。

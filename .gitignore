@@ -1,3 +1,6 @@
 node_modules
 dist
 shots
+dist-offline
+arrow-cube-v*
+ios/build

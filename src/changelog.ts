@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.11.1', date: '2026-12-23',
+    zh: ['可以下載離線版：一個 HTML 檔，不連網也能玩；另有 iPhone 與 iPad 的 App 檔'],
+    en: ['Offline downloads: a single HTML file that needs no network, plus an app file for iPhone and iPad'] },
   { v: '1.11.0', date: '2026-12-23',
     zh: ['四首古典改編換成四首原創新曲：汽水、紙飛機、麥田、潮汐', 'Boss 戰有三首戰鬥曲：破殼、白夜、過載，配樂選單可以試聽'],
     en: ['Four original tunes replace the classical arrangements: Soda, Paper Plane, Wheat Field and Tides', 'Three Boss battle themes: Shellbreaker, White Night and Overload, all previewable in the music menu'] },
