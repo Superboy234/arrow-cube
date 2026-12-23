@@ -11,7 +11,7 @@ const { chromium } = require('playwright'), fs = require('fs'), D = process.argv
       let png; if (pic) { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = ca.width * 3; c.height = ca.height; g.fillStyle = '#17414d'; g.fillRect(0, 0, c.width, c.height); g.drawImage(ca, 0, 0); g.drawImage(cb, ca.width, 0); g.putImageData(d, ca.width * 2, 0); png = c.toDataURL('image/jpeg', 0.9).split(',')[1]; }
       return { max, n2: n2 / Math.max(1, any), n8: n8 / Math.max(1, any), any, png };
     }, [url(`${D}/0/${f}`), url(`${D}/1/${f}`), !!OUT]);
-    const [name, , kind] = f.replace('.png', '').split('-'), k = `${name}　${{ b: '背景', c: '方塊', d: '核心戰畫布' }[kind]}`; if (r.size) { console.log(k, '尺寸不同', r.size); continue; } if (!r.any) continue;
+    const [name, , kind] = f.replace('.png', '').split('-'), k = `${name}　${{ b: '背景', c: '方塊', d: '核心戰畫布', e: '音遊' }[kind]}`; if (r.size) { console.log(k, '尺寸不同', r.size); continue; } if (!r.any) continue;
     const s = (sum[k] ??= { 張: 0, 最大差: 0, '差>2': 0, '差>8': 0 }); s.張++; s.最大差 = Math.max(s.最大差, r.max); s['差>2'] = Math.max(s['差>2'], r.n2); s['差>8'] = Math.max(s['差>8'], r.n8); if (OUT) { fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(`${OUT}/${f.replace('.png', '.jpg')}`, Buffer.from(r.png, 'base64')); }
   }
   for (const v of Object.values(sum)) for (const k of ['差>2', '差>8']) v[k] = (v[k] * 100).toFixed(4) + '%'; console.table(sum); await b.close();
