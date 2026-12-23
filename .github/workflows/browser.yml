@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix: { suite: [e2e, e2e-boss, e2e-settings, e2e-safe] }
+      matrix: { suite: [e2e, e2e-boss, e2e-settings, e2e-safe, e2e-lanes] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
