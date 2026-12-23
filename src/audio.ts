@@ -489,6 +489,7 @@ export class Sound {
   setIntensity(v: number) { this.level = v; }
   /** 正在播的曲子 */
   get track() { return this.id; }
+  get bpm() { return this.song.bpm; }
   /** 目前拍子內的相位 0..1，已扣掉輸出延遲，給畫面跟拍 */
   beat() {
     if (!this.ctx) return 0;

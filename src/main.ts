@@ -506,8 +506,8 @@ function bossLoop(dt: number) {
   const k = Math.max(0, g.charge); burn.style.opacity = ''; burn.style.strokeDasharray = `${(k * 6.2832 * r).toFixed(1)} 9999`; ring.classList.toggle('hot', k > 0.75);
 }
 function lashOut() { g.charge = 0; g.stun = 1.5; breakCombo(); stage.lash(); sound.burn(); haptics.hit(); back.pulse('hit', 1); penalty(); if (g.hearts > 0) toast(t('lash'), true); }
-/** 光圈貼在核心上的前後 0.8 拍都算準；安靜與禪模式不用對拍 */
-const onBeat = () => S.calm || S.zen || Math.abs(g.pos - Math.round(g.pos / 4) * 4) <= 0.8 && g.pos > 2;
+/** 光圈貼在核心上的前後 0.31 秒都算準，換算成拍數，快歌不會比較難；安靜與禪模式不用對拍 */
+const onBeat = () => S.calm || S.zen || Math.abs(g.pos - Math.round(g.pos / 4) * 4) <= 0.31 * sound.bpm / 60 && g.pos > 2;
 /** Boss 的核心：殼全破之後現身，點 CORE 下打爆 */
 const CORE = 3;
 function showCore() { if (g.core || g.over) return; g.core = CORE; stage.wakeCore(); sound.pierceReady(); haptics.unlock(); back.pulse('win', 0.8); toast(t('coreUp'), true); paintHud(); }
