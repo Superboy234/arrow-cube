@@ -453,12 +453,12 @@ function paintHud(pop = false) {
 }
 /** 血條一段：變短就震一下，歸零那一刻整段炸開 */
 const hpWas = new WeakMap<Element, number>();
-/** 血條一抖。用 animate 重播，不必像換 class 那樣逼瀏覽器當場排版：連放時每支箭都會扣一次。從首頁進場的那一局不抖（以前被進場動畫的樣式蓋住），維持原樣 */
+/** 血條一抖。用 animate 重播，不必像換 class 那樣逼瀏覽器當場排版：連放時每支箭都會扣一次。換 class 還會被進場動畫的樣式蓋住，從首頁進來的那一局就不抖 */
 const SHAKE = ['none', '-5px 2px', '5px -2px', '-3px 1px', 'none'].map((translate, i) => ({ translate, offset: [0, 0.2, 0.45, 0.7, 1][i] })); let shaken: Animation | null = null;
 function segment(e: HTMLElement, v: number, l: number, at: number, core: boolean) {
   const was = hpWas.get(e); hpWas.set(e, v); e.classList.toggle('broke', !v); e.classList.toggle('now', core ? g.core > 0 : l === at); e.classList.toggle('low', !!v && v < 0.3 && !core);
   if (was === undefined || was === v) return; if (!v && !core) { sound.shatter(1); stage.quakeBy(0.7); haptics.smash(); } if (S.calm) return;
-  const hp = e.parentElement!, kick = (ms: number, n: number) => { shaken?.cancel(); shaken = hp.closest('.in') ? null : hp.animate(SHAKE, { duration: ms, iterations: n }); };
+  const hp = e.parentElement!, kick = (ms: number, n: number) => { shaken?.cancel(); shaken = hp.animate(SHAKE, { duration: ms, iterations: n }); };
   if (v > was) { e.classList.remove('grow'); void e.offsetWidth; e.classList.add('grow'); return; }
   if (v) { kick(260, 1); return; }
   kick(130, 4); burst(e.getBoundingClientRect(), core ? theme.accent : theme.bad, fx, core ? 34 : 24);

@@ -16,7 +16,8 @@ ok('Boss：專屬配樂與場景', await p.evaluate(BOSS => { const lair = () =>
 ok('Boss：第一支箭之後才開始集氣', await p.evaluate(() => game.g.charge < 0));
 // 困難的外層依序出：0 連著三支、1 翻稜、2 火球、3 護盾、4 連鎖、5 補箭、6 兩處
 const arm = turn => p.evaluate(t => { game.g.stun = 0; game.g.atk = null; game.g.turn = t; game.g.charge = 0.999; }, turn), atk = () => p.waitForFunction(() => game.g.atk, null, { timeout: 8000 }), late = () => p.evaluate(() => { const a = game.g.atk; a.t = 99; }), done = () => p.waitForFunction(() => !game.g.atk, null, { timeout: 8000 });
-await p.evaluate(() => game.tap(game.bestFree())); await arm(0); await atk();
+// 從首頁進來的那一局帶著 .in 進場動畫，以前會把血條的抖動蓋掉
+ok('Boss：扣血時血條會抖，剛從首頁進來也一樣', await p.evaluate(() => { const hp = document.querySelector('#hp'), hud = hp.closest('.hud'), had = hud.classList.contains('in'); hud.classList.add('in'); game.tap(game.bestFree()); const a = hp.getAnimations().find(a => !(a instanceof CSSAnimation)); if (a) a.currentTime = 52; const r = getComputedStyle(hp).translate; if (!had) hud.classList.remove('in'); return r === '-5px 2px'; })); await arm(0); await atk();
 ok('Boss：鎖定的箭都排得出先後，照順序放得完', await p.evaluate(() => { const g = game.g, q = game.before(g.level, g.gone, g.atk.ids[0], 9); return g.atk.ids.length > 0 && !!q && q.at(-1) === g.atk.ids[0] && game.isFree(q[0]) && g.atk.due[0] > 1.5 * q.length * 0.8; }));
 const n0 = await p.evaluate(() => { const g = game.g, q = game.before(g.level, g.gone, g.atk.ids[0], 9), n = g.gone.size + q.length; for (const i of q) game.tap(i); return n; }); await p.waitForFunction(n => !game.g.atk && game.g.gone.size > n, n0, { timeout: 9000 }).catch(async () => console.log('  當下', n0, await p.evaluate(() => JSON.stringify([game.g.gone.size, game.g.hearts, game.data.stats.counters, game.g.atk && [game.g.atk.kind, game.g.atk.t, game.g.atk.ids]]))));
 ok('Boss：搶先放走就反擊，再震飛幾支', await p.evaluate(n => !game.g.atk && game.g.gone.size > n && game.g.hearts === 3 && game.data.stats.counters === 1, n0));
