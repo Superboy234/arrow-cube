@@ -55,9 +55,10 @@ def tfill(b,s0=8,v=.8):
     for i,s in enumerate(np.arange(s0,16,4/3)): # 三連過門
         f=300*2**(-i/5); n=int(.17*SR); t=np.arange(n)/SR; y=np.tanh(1.8*np.sin(2*np.pi*np.cumsum(f*(1+.6*np.exp(-t/.02)))/SR)*np.exp(-t/.07)); put('perc',np.repeat(y[:,None],2,1),at(b,s),v*.6,-.5+i*.17); put('snare',SN[i%3],at(b,s),v*.55)
 # ── 樂器 ──
+LEAD=[]; HIT={}
 def lead(b,mel,up=0,v=1.,octv=True,harm=None,bright=1.):
     for i,(s,m) in enumerate(mel):
-        e=mel[i+1][0] if i+1<len(mel) else 16; m+=up; m-=12 if m>98 else 0; d=(e-s)*six*.93; p=at(b,s)
+        e=mel[i+1][0] if i+1<len(mel) else 16; m+=up; m-=12 if m>98 else 0; d=(e-s)*six*.93; p=at(b,s); LEAD.append((b*16+s,m,e-s))
         put('lead',saw7(m,d,v,.15,.8,.95,(15000*bright,7000*bright,.12),.9,glide=2**(-2/12) if d>.22 else 1.),p); put('lead',saw7(m-12,d,v*.55,.12,.7,.7,(9000*bright,3500*bright,.15)),p)
         n=int((d+.05)*SR); t=np.arange(n)/SR; vb=1+.004*np.sin(2*np.pi*5.8*t)*np.clip((t-.12)/.15,0,1); y=np.sign(np.sin(2*np.pi*np.cumsum(hz(m)*vb)/SR)-.35); y=filt(y,'low',7500)*np.minimum(1,t/.003)*np.clip((d+.05-t)/.05,0,1); put('lead2',np.repeat(y[:,None],2,1),p,.16*v)
         if octv: put('lead2',samp(PIANO,min(m,105),d+.15,.8*v),p,.55)
@@ -108,6 +109,13 @@ def riser(b0,b1,v=.5,f0=300,f1=9000):
 def impact(b,s=0,v=.8):
     n=int(2.2*SR); t=np.arange(n)/SR; y=np.sin(2*np.pi*np.cumsum(32+90*np.exp(-t/.09))/SR)*np.exp(-t/.55); put('fx',np.repeat(np.tanh(y*1.6)[:,None],2,1),at(b,s),v*.7); put('fx',BD[:int(1.6*SR)]*np.exp(-np.arange(int(1.6*SR))/SR/.5)[:,None],at(b,s),v*.7); w=rng.standard_normal((n,2)); put('fx',filt(w,'low',2200)*np.exp(-t/.28)[:,None],at(b,s),v*.28)
 def revcrash(b,s=0,v=.5): x=CR[0][:int(1.5*SR)][::-1]; put('fx',x*np.linspace(0,1,len(x))[:,None]**2,at(b,s)-len(x),v)
+def tap(name,fn,vi):  # 記下鼓點給遊戲排音符：每格取最大力道
+    def f(b,s=0,*a,**k):
+        v=k.get('v',a[vi] if len(a)>vi else 1.); i=b*16+s
+        if i==int(i): h=HIT.setdefault(int(i),{}); h[name]=round(max(h.get(name,0),float(v)),2)
+        return fn(b,s,*a,**k)
+    return f
+kick,punch,snare,crash=tap('kick',kick,1),tap('punch',punch,0),tap('snare',snare,0),tap('crash',crash,0)
 # ── 樂譜 ──
 TC='Eb F Gm BbD Cm D7 Gm D7 Eb F Gm BbD Cm D7 Gm Gm'.split()
 TH=[[(0,86),(3,87),(6,86),(8,82),(11,79),(14,82)],[(0,84),(3,86),(6,84),(8,81),(11,77),(14,81)],[(0,82),(3,86),(6,91),(10,89),(12,86)],[(0,89),(4,86),(6,84),(8,82),(12,84),(14,86)],[(0,87),(3,89),(6,87),(8,84),(11,82),(14,84)],[(0,86),(4,84),(8,90),(12,93)],[(0,94),(4,93),(6,91),(8,86),(12,91)],[(0,90),(4,86),(6,84),(8,81),(10,84),(12,81),(14,78)],
@@ -119,7 +127,7 @@ pcs=lambda ch:{z%12 for z in CH[ch][0]}
 for b in range(8):
     ch=TC[b]
     for i,(s,m) in enumerate(TH[b]):
-        e=TH[b][i+1][0] if i+1<len(TH[b]) else 16; put('piano',samp(PIANO,m,(e-s)*six*1.3,.95),at(b,s),1.,.1); put('piano',samp(PIANO,m-12,(e-s)*six*1.2,.7),at(b,s),1.,-.1)
+        e=TH[b][i+1][0] if i+1<len(TH[b]) else 16; LEAD.append((b*16+s,m,e-s)); put('piano',samp(PIANO,m,(e-s)*six*1.3,.95),at(b,s),1.,.1); put('piano',samp(PIANO,m-12,(e-s)*six*1.2,.7),at(b,s),1.,-.1)
     # 開場一定要有東西數正拍，不然切分的旋律會被聽成正拍
     for s in (0,4,8,12): put('piano',samp(PIANO,CH[ch][1]-(12 if CH[ch][1]>=40 else 0)+(12 if s%8 else 0),six*3.6,.95 if s==0 else .75),at(b,s),1.,-.25)
     for m in CH[ch][0][:3]: strings(b,0,16,m+(0 if b<4 else 12),.32+.04*b)
@@ -188,7 +196,7 @@ DM=[[(0,82),(8,79),(12,82)],[(0,84),(8,81)],[(0,86),(8,81),(12,84)],[(0,82),(12,
 for q in range(16):
     b=48+q; ch=DC[q]; r=CH[ch][1]
     for i,(s,m) in enumerate(DM[q]):
-        e=DM[q][i+1][0] if i+1<len(DM[q]) else 16; put('piano',samp(PIANO,m,(e-s)*six+.4,.95),at(b,s),1.1,.1)
+        e=DM[q][i+1][0] if i+1<len(DM[q]) else 16; LEAD.append((b*16+s,m,e-s)); put('piano',samp(PIANO,m,(e-s)*six+.4,.95),at(b,s),1.1,.1)
         if q>=4: strings(b,s,e-s,m-(12 if q<8 else 0),.55+.03*q)
         if q>=8: strings(b,s,e-s,m-12,.6,False); lead(b,[(s,m-12)]+([(e,m-12)] if e<16 else []),0,.0) if False else None
     c=CH[ch][0]
@@ -249,10 +257,12 @@ echo=pingpong(B['lead']*.5+B['lead2']*.4+B['chop']*.8+B['arp']*.5,3*six);
 music=B['wall']*dk+(B['lead']+B['lead2'])*dl+B['piano']*dl+(B['str']+B['brass'])*dm+B['arp']*dm+B['chop']*dl+(plate*1.0+echo*.55)*dm
 low=B['sub']*dk+B['bass']*dk; drums=B['kick']+B['snare']+B['hat']+B['brk']*duck(.35,.08)+B['perc']+short*.9
 drums=.7*drums+.45*np.tanh(comp(drums,-22,4,.003,.08,6)); mix=music+low+drums+B['fx']
+# 主奏＝鋸齒主奏與它的殘響、回音；開場與中段的鋼琴旋律留在伴奏
+solo=(B['lead']+B['lead2'])*dl+(verb(B['lead']*.55+B['lead2']*.5,2.1,.022,6500,320,7)+pingpong(B['lead']*.5+B['lead2']*.4,3*six)*.55)*dm
 # 中段本來就要小聲，段落之間留對比
 au=np.ones(N); 
 for a,z,g in((0,8,.82),(8,24,.9),(24,32,.86),(48,56,.62),(56,64,.78),(64,72,.92)): au[at(a):at(z)]=g
-au=sg.fftconvolve(au,np.ones(1500)/1500,'same'); mix*=au[:,None]
+au=sg.fftconvolve(au,np.ones(1500)/1500,'same'); mix*=au[:,None]; solo=solo*au[:,None]
 def master(x,drive):
     x=filt(x,'high',28); m=x.mean(1,keepdims=True); s=x-m; s=filt(s,'high',130); s=shelf(s,3500,2.2)*1.18; x=m+s; x=comp(x,-16,1.8,.03,.12,1); x=ott(x,.16); x=peak(x,3200,-1,1.4); x=shelf(x,9000,2.2)
     x=x*drive; x=.8*x+.2*np.tanh(x*1.4); a=np.abs(x); x=np.where(a<.75,x,np.sign(x)*(.75+.35*np.tanh((a-.75)/.35))); return limit(limit(x,.80),.80)
@@ -262,6 +272,12 @@ base=mix/np.abs(mix).max(); drv=1.
 for _ in range(5): out=master(base,drv); L=lufs(out); drv*=10**((-9.0-L)/20)
 out=master(base,drv); out[-int(1.2*SR):]*=np.linspace(1,0,int(1.2*SR))[:,None]**1.5; sf.write(OUT+'critical.wav',out.astype(np.float32),SR,subtype='FLOAT')
 print('drive',round(drv,2),'LUFS',round(lufs(out),1),'peak',round(np.abs(out).max(),3),'len',round(N/SR,1))
+if '--stems' in sys.argv:  # 伴奏用同一組母帶設定；主奏＝成品減伴奏，兩軌相加就是成品
+    back=master((mix-solo)/np.abs(mix).max(),drv); back[-int(1.2*SR):]*=np.linspace(1,0,int(1.2*SR))[:,None]**1.5; sf.write(OUT+'critical-back.wav',back.astype(np.float32),SR,subtype='FLOAT'); sf.write(OUT+'critical-lead.wav',(out-back).astype(np.float32),SR,subtype='FLOAT')
+    import json; bars=[]
+    for a,z,seq,up in((0,8,TC,0),(8,24,RC*2,0),(24,32,BC,0),(32,48,TC,0),(48,64,DC,0),(64,72,'Gm Gm Ab D7 Cm Dm Eb D7'.split(),None),(72,88,TC,3),(88,98,FC,3)):
+        for q in range(z-a): c,r=CH[seq[q]]; u=up if up is not None else max(0,q-4); bars.append(dict(c=[m+u for m in c],b=r+u))
+    json.dump(dict(id='critical',bpm=BPM,steps=16,bars=bars,lead=sorted(set((int(s),int(m),int(d)) for s,m,d in LEAD)),hits={str(k):HIT[k] for k in sorted(HIT)},sections=[{'id':i,'from':a,'to':z} for i,a,z in(('intro',0,8),('verse',8,24),('build',24,32),('theme',32,48),('break',48,64),('build2',64,72),('climax',72,88),('finale',88,98))],seconds=round(N/SR,3)),open(OUT+'critical.json','w'),separators=(',',':'))
 SEG=[('開場',0,8),('主歌',8,24),('堆疊',24,32),('主題',32,48),('中段',48,64),('二堆',64,72),('升調',72,88),('衝線',88,98)]
 for n,a,z in SEG:
     y=out[at(a):at(z)]; m=y.mean(1); s=(y[:,0]-y[:,1])/2; F=np.abs(np.fft.rfft(m*np.hanning(len(m))))**2; fr=np.fft.rfftfreq(len(m),1/SR); T=F.sum(); print(n,f"{a*16*six:5.1f}s LUFS {lufs(y):6.1f} 側中 {10*np.log10((s**2).mean()/(m**2).mean()):5.1f}",' '.join(f"{10*np.log10(F[(fr>=p)&(fr<q)].sum()/T):.0f}" for p,q in((20,60),(60,150),(150,400),(400,1500),(1500,5000),(5000,10000),(10000,18000))),'crest',round(20*np.log10(np.abs(y).max()/np.sqrt((y**2).mean())),1))
