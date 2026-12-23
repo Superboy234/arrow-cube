@@ -16,10 +16,12 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:type" content="website">
 <style>
-/* 開場的線框草稿：位置、大小、透視都照 Stage 的 insets、refit 與鏡頭算，兩邊要一起改 */
+/* 開場線框：照 insets、refit、鏡頭算，要一起改（HANDOFF）。.link 分享連結，.flat 沒有立方體 */
 #boot{position:fixed;inset:0;container-type:size;color:var(--accent,#ffd267);transition:opacity .35s}
 #boot.off{opacity:0}
-#boot div{--u:min((min(100cqw,760px) - 28px)/8.1406,max(120px,100cqh - 390px - var(--st) - var(--sb))/8.4004,76px);--x:0px;--y:calc((var(--st) - var(--sb))/2 - 49px);position:absolute;left:50%;top:50%;transform-style:preserve-3d;transform:perspective(216.574cqh) translate(var(--x),var(--y)) rotateX(-.56rad) rotateY(-.68rad)}
+#boot div{--p:390px;--u:min((min(100cqw,760px) - 28px)/8.1406,max(120px,100cqh - var(--p) - var(--st) - var(--sb))/8.4004,var(--cap,76px));--x:0px;--y:calc((var(--st) - var(--sb))/2 - 49px);position:absolute;left:50%;top:50%;transform-style:preserve-3d;transform:perspective(216.574cqh) translate(var(--x),var(--y)) rotateX(-.56rad) rotateY(-.68rad)}
+.link #boot div{--p:204px;--y:calc((var(--st) - var(--sb))/2 - 10px)}
+.flat #boot p{box-shadow:none}
 #boot p{--f:0;--h:calc(var(--u)*2.5);position:absolute;width:calc(var(--h)*2);height:calc(var(--h)*2);margin:calc(var(--h)*-1);display:grid;grid:repeat(5,1fr)/repeat(5,1fr);place-items:center;border-radius:calc(var(--u)*.2);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,currentColor 45%,transparent);transform:translateZ(var(--h))}
 #boot p+p{--f:5;transform:rotateY(90deg) translateZ(var(--h)) rotate(-90deg)}
 #boot p+p+p{--f:10;transform:rotateX(90deg) translateZ(var(--h)) rotate(90deg)}
@@ -29,10 +31,12 @@
 #boot i+i+i+i{--n:3;--r:90deg;grid-area:3/4}
 #boot i+i+i+i+i{--n:4;grid-area:3/5}
 @keyframes boot{0%{opacity:1}45%{opacity:.2}}
-@media (max-height:480px) and (orientation:landscape){#boot div{--w:calc(min(380px,44cqw) + 24px);--u:min((min(83cqw - var(--w),760px) - 28px)/8.1406,max(120px,100cqh - 32px)/8.4004,76px);--x:calc((17cqw - var(--w))/2);--y:0px}}
+@media (max-height:480px) and (orientation:landscape){.link #boot div{--p:82px;--y:calc((var(--st) - var(--sb))/2 + 25px)}:not(.link)>body #boot div{--w:calc(min(380px,44cqw) + 24px);--u:min((min(83cqw - var(--w),760px) - 28px)/8.1406,max(120px,100cqh - 32px)/8.4004,76px);--x:calc((17cqw - var(--w))/2);--y:0px}}
 @media (prefers-reduced-motion:reduce){#boot i{animation:none}}
 </style>
-<script>var k;try{k=JSON.parse(localStorage['arrow-cube-look']);for(var n in k.v)document.documentElement.style.setProperty(n,k.v[n]);document.querySelector('meta[name=theme-color]').content=k.v['--bg0']}catch(e){}</script>
+<script>var k;try{k=JSON.parse(localStorage['arrow-cube-look']);for(var n in k.v)document.documentElement.style.setProperty(n,k.v[n]);document.querySelector('meta[name=theme-color]').content=k.v['--bg0']}catch(e){}
+// 分享連結：線框排到關卡的位置，--cap 是大小上限，格數照 levels.ts
+var m=/^#(?:free-(\w+)-([0-3])-|daily-\d|journey-([1-9]\d*))/.exec(location.hash),j,c,x;if(m){j=m[3]-1;c=j/10|0;j%=10;x=[0,5,9,5,13,8,17,12,20,30][j]/100;x=c?(1-Math.exp(-c*.3))*.74+x:x*.9;document.documentElement.className='link'+(/^(flat|pic)$/.test(m[1])||c&&j==5?' flat':'');document.documentElement.style.setProperty('--cap',15.2*(m[1]?[4,5,6,8][m[2]]:!m[3]?6:m[3]==1?2:Math.round(3+5*x))+'px')}</script>
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/huninn-home.woff2">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">

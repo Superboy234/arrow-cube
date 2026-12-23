@@ -199,21 +199,23 @@ async function swap(fn: (turn: number) => void, box = true, turn = 1, sec = 0.15
 }
 
 // ── 退場 ──
+/** 等動畫真的播完再刪：畫面卡住時動畫會晚點才開始，照時間刪會被切掉。最多留一秒 */
+const gone = (box: Element, l: Animation[]) => { const off = () => box.remove(); void Promise.all(l.map(a => a.finished)).then(off, off); setTimeout(off, 1000); };
 /** 要離開的元素搬到介面外的圖層播完再刪；流程與焦點當下就算離開了 */
 function bye(...els: (Element | null)[]) {
   const l = els.filter(e => !!e) as HTMLElement[]; if (S.calm) for (const e of l) e.remove(); if (S.calm || !l.length) return;
   const at = l.flatMap(e => [e, ...e.querySelectorAll('.scroll')]).map(e => [e, e.scrollTop] as const), box = document.createElement('div');
   box.className = 'bye'; box.inert = true; box.setAttribute('aria-hidden', 'true'); box.append(...l);
-  l.forEach(e => { e.style.animation = ''; e.classList.remove('in', 're'); }); box.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
-  document.body.append(box); at.forEach(([e, y]) => (e.scrollTop = y)); setTimeout(() => box.remove(), 220);
+  l.forEach(e => { e.style.animation = ''; e.classList.remove('in', 're', 'swap'); }); box.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+  document.body.append(box); at.forEach(([e, y]) => (e.scrollTop = y)); gone(box, l.flatMap(e => e.getAnimations()));
 }
 /** 按鈕上的箭真的飛出去：往後縮一點，再往右衝出畫面，方塊接著往同一邊翻 */
 function shoot(a: string) {
   const s = ui.querySelector<SVGElement>(`[data-a="${a}"] .ic`); if (!s || S.calm) return;
   const q = s.getBoundingClientRect(), e = s.cloneNode(true) as SVGElement, box = document.createElement('div'), c = getComputedStyle(document.documentElement).getPropertyValue('--accent'), x = innerWidth - q.left + 20;
   box.className = 'bye shot'; box.setAttribute('aria-hidden', 'true'); e.style.cssText = `position:absolute;left:${q.left}px;top:${q.top}px;width:${q.width}px;height:${q.height}px;color:${getComputedStyle(s).color}`; box.append(e); document.body.append(box); s.style.visibility = 'hidden';
-  e.animate([{ transform: 'none', easing: 'ease-out' }, { transform: 'translateX(-9px)', offset: 0.2, easing: 'cubic-bezier(.5,0,.9,.6)' }, { offset: 0.35 }, { color: c, offset: 0.55 }, { transform: `translateX(${x}px) scaleX(1.7)`, color: c }], { duration: 360, fill: 'forwards' });
-  sound.fly(1, 4, 0.5); setTimeout(() => box.remove(), 380);
+  const fly = e.animate([{ transform: 'none', easing: 'ease-out' }, { transform: 'translateX(-9px)', offset: 0.2, easing: 'cubic-bezier(.5,0,.9,.6)' }, { offset: 0.35 }, { color: c, offset: 0.55 }, { transform: `translateX(${x}px) scaleX(1.7)`, color: c }], { duration: 360, fill: 'forwards' });
+  sound.fly(1, 4, 0.5); gone(box, [fly]);
 }
 
 function insets() {
