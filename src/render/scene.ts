@@ -648,7 +648,7 @@ export class Stage {
   }
   /** 完整解析度：普通螢幕也多取樣，箭的邊緣才平滑；總像素設上限，大螢幕才跑得動 */
   private lastFull = 0;
-  private fullDpr() { return Math.max(1, Math.min(Math.max(devicePixelRatio || 1, 1.5), 2.5, Math.sqrt(6.5e6 / (this.W * this.H)))); }
+  private fullDpr() { if (this.quality === 'save') return 1; if (this.quality === 'max') return Math.max(1, Math.min(Math.max(devicePixelRatio || 1, 2), 3, Math.sqrt(1.2e7 / (this.W * this.H)))); return Math.max(1, Math.min(Math.max(devicePixelRatio || 1, 1.5), 2.5, Math.sqrt(6.5e6 / (this.W * this.H)))); }
   private applySize() {
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.W, this.H, false);
@@ -835,10 +835,15 @@ export class Stage {
   }
 
   // ── 手勢 ──
+  /** 設定：轉動靈敏度、放手後的滑行 */
+  sense = 1; glide = true;
+  private quality: 'auto' | 'save' | 'max' = 'auto';
+  setGlass(a: number) { for (const m of [this.bMat, ...this.mats]) m.uniforms.uAlpha.value = a; this.poke(); }
+  setQuality(q: 'auto' | 'save' | 'max') { if (q === this.quality) return; this.quality = q; this.keepRes = false; this.trial = 0; this.slow = 0; if (this.W) this.resize(); }
   drag(dx: number, dy: number) {
     this.viewT = null; this.autoSpin = 0;
     if (this.isBox) {
-      const k = 2.6 / (this.unit * this.zoom * Math.hypot(...this.dims()) * 0.5);
+      const k = this.sense * 2.6 / (this.unit * this.zoom * Math.hypot(...this.dims()) * 0.5);
       this.turn(dx * k, dy * k);
       this.velX = 0; this.velY = 0;
     } else if (this.zoomT > 1.02) {
@@ -852,8 +857,9 @@ export class Stage {
   }
   release(vx: number, vy: number) {
     this.tiltTX = this.tiltTY = 0;
+    if (!this.glide) { this.velX = this.velY = 0; this.poke(); return; }
     if (this.isBox) {
-      const k = 2.6 / (this.unit * this.zoom * Math.hypot(...this.dims()) * 0.5), c = (v: number) => Math.max(-14, Math.min(14, v * k));
+      const k = this.sense * 2.6 / (this.unit * this.zoom * Math.hypot(...this.dims()) * 0.5), c = (v: number) => Math.max(-14, Math.min(14, v * k));
       this.velX = c(vx); this.velY = c(vy);
     }
     this.poke();
@@ -1358,7 +1364,7 @@ export class Stage {
 
   /** 連續掉幀就降解析度，不犧牲流暢度 */
   private adapt(dt: number) {
-    if (++this.frames < 40) return;
+    if (this.quality !== 'auto' || ++this.frames < 40) return;
     this.dtAvg += (dt - this.dtAvg) * 0.05;
     if (this.trial > 0) {
       // 省電模式或 30 Hz 螢幕降了也不會變快，那就把畫質還回去

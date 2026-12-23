@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.15.0', date: '2026-12-23',
+    zh: ['每一關換一首歌，也可以改成每三關、隨機或不換', '設定頁重新分區，新增十多個選項：轉動靈敏度、點兩下才放箭、背面箭的清楚程度、Boss 出招節奏、畫質、計時等等', '走了一段後按重來會先確認，遊玩時螢幕不會自動變暗，都可以關掉', '進度可以備份成一串文字，換裝置貼上就能還原'],
+    en: ['Each level now plays a new song. You can switch to every three levels, shuffle or off', 'Settings are grouped, with over ten new options: turn sensitivity, tap twice to launch, far-side arrow visibility, boss attack speed, quality, a timer and more', 'Restarting partway asks first and the screen stays on while you play. Both can be turned off', 'Back up your progress as text and restore it on another device'] },
   { v: '1.14.0', date: '2026-12-23',
     zh: ['翻稜有路標了：稜上的記號指向箭要去的那一面，用完就收掉', '彎道路標重畫，跟箭實際走的彎線完全一致，背面的也不再干擾', '按住箭的路線預覽改成一串小箭號，看得出方向', '清空一面的文字回來了，直接印在那一面上', '連擊移到進度條正下方，也放大了'],
     en: ['Edges now have signposts: marks point to the side an arrow will cross to, and vanish once used', 'Bend signs are redrawn to match the exact curve arrows take, and those on the far side no longer distract', 'Holding an arrow previews its path as small chevrons, so the direction is clear', 'The side-cleared text is back, printed right on that side', 'The combo count moved under the progress bar and got bigger'] },
