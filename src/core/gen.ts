@@ -52,6 +52,8 @@ export interface Level {
   own?: number[]; layer?: number[]; need?: number[][];
   /** 起飛後依序要穿過的外牆，以 層*6+面 編號；牆上還有箭就還沒打破 */
   wall?: number[][];
+  /** Boss 開過的翻稜，「面:面」兩個方向各一筆 */
+  folds?: string[];
   stats: Solve & { fill: number };
 }
 

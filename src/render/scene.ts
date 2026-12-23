@@ -153,9 +153,9 @@ const FOLD_L = 1, FOLD_W = 0.8;
 interface Fold { a: number; b: number; users: [Set<number>, Set<number>] }
 function foldsOf(level: Level, gone: Set<number>): Map<string, Fold> {
   const t = level.topo, m = new Map<string, Fold>();
-  if (level.spec.wrap) level.arrows.forEach((ar, i) => {
+  if (level.spec.wrap || level.folds) level.arrows.forEach((ar, i) => {
     if (gone.has(i)) return;
-    [ar.cells[ar.cells.length - 1], ...level.rays[i]].forEach((c, k, all) => {
+    [ar.cells[ar.cells.length - 1], ...level.rays[i].slice(0, level.own?.[i])].forEach((c, k, all) => {
       const q = all[k - 1]; if (!k || t.nor[q] === t.nor[c]) return;
       const a = Math.min(q, c), b = Math.max(q, c), key = `${a}:${b}`;
       if (!m.has(key)) m.set(key, { a, b, users: [new Set(), new Set()] }); m.get(key)!.users[q === a ? 0 : 1].add(i);
@@ -167,30 +167,40 @@ function foldsOf(level: Level, gone: Set<number>): Map<string, Fold> {
  * 路標磚：彎道畫出箭實際會走的兩條彎線；翻稜的跨在稜上，箭號指向要翻過去的那一面。
  * 頂點貼著方塊的圓角走，稜邊上的磚才不會翹起來。
  */
-function tileMesh(t: Topo, folds: Fold[]): Mesh {
-  const pos: number[] = [], uv: number[] = [], out: number[] = [], id: number[] = [], nrm: number[] = [], idx: number[] = [], N = 8;
-  const half = t.shape.kind === 'box' ? [t.shape.a / 2, t.shape.b / 2, t.shape.c / 2] : null;
-  const grid = (nu: number, nv: number, at: (u: number, v: number) => number[], n: V3 | null, w: (u: number, v: number) => [number, number], o: [number, number], k: number) => {
-    const base = pos.length / 3;
+function tileMesh(t: Topo, folds: Fold[], sizes?: number[]): Mesh {
+  const pos: number[] = [], uv: number[] = [], out: number[] = [], id: number[] = [], nrm: number[] = [], idx: number[] = [];
+  let half = t.shape.kind === 'box' ? [t.shape.a / 2, t.shape.b / 2, t.shape.c / 2] : null;
+  /** Boss 的裡層比較小，磚要貼著自己那層的圓角 */
+  const on = (c: number) => { if (sizes && t.lay) half = new Array(3).fill(sizes[t.lay[c]] / 2) as number[]; };
+  /** 一個方向的取樣：平的地方幾格就夠，圓角上每 6 度一格。取樣太疏，兩點之間的直線會陷進圓角裡，磚就被方塊啃掉一塊 */
+  const cuts = (len: number, corners: number[]) => {
+    const v = new Set<number>(); for (let i = 0; i <= 8; i++) v.add(i / 8 - 0.5);
+    for (const c of corners) for (let a = 0; a <= 45; a += 6) { const d = EDGE * (1 - Math.tan(a * Math.PI / 180)); for (const x of [(c - d) / len, (c + d) / len]) if (Math.abs(x) < 0.5) v.add(x); }
+    return [...v].sort((a, b) => a - b).filter((x, i, l) => !i || x - l[i - 1] > 1e-4);
+  };
+  const grid = (us: number[], vs: number[], at: (u: number, v: number) => number[], n: V3 | null, w: (u: number, v: number) => [number, number], o: [number, number], k: number) => {
+    const base = pos.length / 3, nu = us.length - 1, nv = vs.length - 1;
     for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
-      const p = at(i / nu - 0.5, j / nv - 0.5);
+      const p = at(us[i], vs[j]);
       if (half) {
-        const inn = p.map((q, a) => Math.max(EDGE - half[a], Math.min(half[a] - EDGE, q))), dl = p.map((q, a) => q - inn[a]), l = Math.hypot(...dl) || 1;
+        const inn = p.map((q, a) => Math.max(EDGE - half![a], Math.min(half![a] - EDGE, q))), dl = p.map((q, a) => q - inn[a]), l = Math.hypot(...dl) || 1;
         for (let a = 0; a < 3; a++) p[a] = inn[a] + dl[a] / l * (EDGE + 0.004);
         nrm.push(...dl.map(q => q / l));
       } else { for (let a = 0; a < 3; a++) p[a] += n![a] * 0.004; nrm.push(...n!); }
-      pos.push(...p); uv.push(...w(i / nu - 0.5, j / nv - 0.5)); out.push(...o); id.push(k);
+      pos.push(...p); uv.push(...w(us[i], vs[j])); out.push(...o); id.push(k);
     }
     for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = base + i * (nv + 1) + j, b = a + nv + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
   };
   for (let c = 0; c < t.count; c++) {
-    const k = t.bend[c]; if (k < 0) continue;
+    const k = t.bend[c]; if (k < 0) continue; on(c);
     const ax = t.nor[c] >> 1, ua = (ax + 1) % 3, va = (ua + 1) % 3;
-    grid(N, N, (u, v) => { const p = [...t.pos[c]]; p[ua] += u; p[va] += v; return p; }, DIRS[t.nor[c]], (u, v) => [k ? u : -u, v], [1e9, 1e9], -1); // 磚 0 是磚 1 的鏡像
+    const rim = (a: number) => (half ? [half[a] - t.pos[c][a], -half[a] - t.pos[c][a]] : []);
+    grid(cuts(1, rim(ua)), cuts(1, rim(va)), (u, v) => { const p = [...t.pos[c]]; p[ua] += u; p[va] += v; return p; }, DIRS[t.nor[c]], (u, v) => [k ? u : -u, v], [1e9, 1e9], -1); // 磚 0 是磚 1 的鏡像
   }
   folds.forEach((f, k) => {
-    const na = DIRS[t.nor[f.a]], nb = DIRS[t.nor[f.b]], w = [na[1] * nb[2] - na[2] * nb[1], na[2] * nb[0] - na[0] * nb[2], na[0] * nb[1] - na[1] * nb[0]];
-    grid(2, 20, (u, v) => { const y = v * FOLD_L; return [0, 1, 2].map(a => t.pos[f.a][a] + nb[a] * (0.5 + Math.min(y, 0)) - na[a] * Math.max(y, 0) + w[a] * u * FOLD_W); }, null, (u, v) => [u * FOLD_W, v * FOLD_L], [f.users[0].size ? 1e9 : -9, f.users[1].size ? 1e9 : -9], k);
+    on(f.a); const na = DIRS[t.nor[f.a]], nb = DIRS[t.nor[f.b]], w = [na[1] * nb[2] - na[2] * nb[1], na[2] * nb[0] - na[0] * nb[2], na[0] * nb[1] - na[1] * nb[0]];
+    const wa = w.findIndex(x => x), side = half ? [half[wa] - t.pos[f.a][wa], -half[wa] - t.pos[f.a][wa]].map(x => x * w[wa]) : [];
+    grid(cuts(FOLD_W, side), cuts(FOLD_L, [0]), (u, v) => { const y = v * FOLD_L; return [0, 1, 2].map(a => t.pos[f.a][a] + nb[a] * (0.5 + Math.min(y, 0)) - na[a] * Math.max(y, 0) + w[a] * u * FOLD_W); }, null, (u, v) => [u * FOLD_W, v * FOLD_L], [f.users[0].size ? 1e9 : -9, f.users[1].size ? 1e9 : -9], k);
   });
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
   g.setAttribute('aOut', new BufferAttribute(new Float32Array(out), 2)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3)); g.setAttribute('aId', new BufferAttribute(new Float32Array(id), 1)); g.setIndex(idx);
@@ -347,6 +357,8 @@ class Core {
   reset(on: boolean) { this.burst = -1; this.u.uBurst.value = 0; this.group.children[1].scale.setScalar(1); this.group.visible = on; this.awake = false; this.t = this.gapT = this.sizeV = 0; this.size = 0.5; this.group.scale.setScalar(0.5); this.u.uGap.value = this.u.uFlash.value = this.u.uAwake.value = 0; }
   wake() { this.awake = true; this.t = 0; }
   crack(n: number) { this.gapT = n * 0.16; this.u.uFlash.value = 1; this.sizeV += 3.4; this.t = 0; }
+  hit(w: number) { this.u.uFlash.value = Math.max(this.u.uFlash.value, Math.min(1, 0.45 + 0.4 * w)); this.sizeV -= 1.7 * w; this.t = 0; }
+  beat(w: number) { this.sizeV += 0.75 * w; this.t = 0; }
   /** 最後一下：外殼的每一片往外滑開、縮到不見，裡面的光收掉 */
   blow() { this.awake = false; this.burst = 0; this.u.uFlash.value = 1; }
   get bursting() { return this.burst >= 0; }
@@ -551,7 +563,19 @@ export class Stage {
   /** 一格在螢幕上約幾 px */
   get cellPx() { return this.unit * this.zoom; }
 
-  setInsets(top: number, bottom: number, left = 0, right = 0) { this.insets = { top, bottom, left, right }; this.resize(); }
+  setInsets(top: number, bottom: number, left = 0, right = 0) { this.glideTo = null; this.insets = { top, bottom, left, right }; this.resize(); }
+  private glideTo: { top: number; bottom: number; left: number; right: number } | null = null;
+  /** 同上，但方塊是滑過去的 */
+  slideTo(top: number, bottom: number, left = 0, right = 0) { if (this.calm) this.setInsets(top, bottom, left, right); else { this.glideTo = { top, bottom, left, right }; this.poke(); } }
+  /** 核心戰：打回去的箭碰到核心，亮一下、縮一下、噴幾片碎光；w 為力道 */
+  struck(w: number) {
+    if (!this.gem?.awake) return; this.gem.hit(w); this.poke(0.5); if (this.calm) return;
+    this.punchV -= 1.5 * w; if (w > 1.1) { this.quakeDir.set(1, 0, 0); this.quake = Math.max(this.quake, 0.16 * w); }
+    const n = Math.round(4 + w * 5), c = new Color(this.theme.accent).lerp(WHITE, 0.35), q = this.spin.quaternion.clone().invert();
+    for (let k = 0; k < n; k++) { const a = Math.random() * 6.2832, d = new Vector3(Math.cos(a), Math.sin(a), 0.3).applyQuaternion(q); this.bits.add({ p: d.clone().multiplyScalar(1.2), v: d.multiplyScalar(5 + Math.random() * 5 * w), t: 0, c, max: 0.34 + Math.random() * 0.2, size: 0.1 + 0.05 * w, long: 2.2, a: 0.95, drag: 4 }); }
+  }
+  /** 核心跟著拍子縮放 */
+  thump(w = 1) { if (this.calm || !this.gem?.awake) return; this.gem.beat(w); this.poke(0.3); }
 
   resize() {
     this.W = this.canvas.clientWidth || innerWidth; this.H = this.canvas.clientHeight || innerHeight;
@@ -657,7 +681,7 @@ export class Stage {
     this.sweep = new Array(6 * Math.max(1, this.sizes.length)).fill(0); this.openT = [...this.sweep];
     this.core.visible = sh.kind === 'box'; this.core.scale.setScalar(sh.kind === 'box' ? sh.a * 0.62 : 1);
     this.folds = [...foldsOf(level, gone).values()];
-    if (this.folds.length || topo.bend.some(b => b >= 0)) { this.tiles = tileMesh(topo, this.folds); if (this.theme) this.tint(); if (intro && !this.calm) (this.tiles.material as ShaderMaterial).uniforms.uBorn.value = this.clock; this.spin.add(this.tiles); }
+    if (this.folds.length || topo.bend.some(b => b >= 0)) { this.tiles = tileMesh(topo, this.folds, level.spec.nest); if (this.theme) this.tint(); if (intro && !this.calm) (this.tiles.material as ShaderMaterial).uniforms.uBorn.value = this.clock; this.spin.add(this.tiles); }
     const solid = [...topo.solid.keys()].filter(c => topo.solid[c]);
     this.dots = new InstancedMesh(new CircleGeometry(0.075, 18), this.dMat, solid.length);
     this.dots.frustumCulled = false;
@@ -698,6 +722,19 @@ export class Stage {
     this.refit(); this.poke(1.5);
     if (!this.warmed) void this.warm();
   }
+
+  /** 同一局裡換盤面（Boss 改路、補箭、長回外殼）：鏡頭留在原位，只有 grown 那幾支重新長出來 */
+  remake(level: Level, gone: Set<number>, grown: number[] = []) {
+    const { yaw, pitch, viewT, zoom, zoomT, panX, panY, panTX, panTY, span, side } = this, bad = this.items.map(it => it.failed), same = this.items.length === level.arrows.length;
+    this.load(level, gone, false);
+    Object.assign(this, { yaw, pitch, viewT, zoom, zoomT, panX, panY, panTX, panTY, span, side }); this.orient(); this.refit();
+    if (same) bad.forEach((b, i) => { this.items[i].failed = b; });
+    if (this.calm) return;
+    grown.forEach((i, k) => { const it = this.items[i]; it.mode = 'intro'; it.t = 0; it.delay = 0.05 + k * 0.045; });
+    this.hitV = 0.5; this.edge = 0.8; this.punchV += 2.4; this.poke(2);
+  }
+  /** 這幾支箭的路變了：抖一下、亮一下 */
+  stir(ids: number[]) { for (const i of ids) { this.items[i].shake = 1; this.items[i].flash = 1; this.items[i].dirty = true; } this.poke(1.2); }
 
   setLocked(i: number, on: boolean) {
     const it = this.items[i];
@@ -997,6 +1034,10 @@ export class Stage {
   private slam(stop: number, hit: number, quake: number, punch: number) { this.stopT = stop; this.hitV = Math.max(this.hitV, hit); this.quakeDir.set(1, 0, 0); this.quake = Math.max(this.quake, quake); this.punchV += punch; }
   /** 反擊成功：Boss 整顆被打得一縮，盪開一圈光 */
   counter() { this.poke(1.2); if (this.calm) return; this.halo(this.spanT * 1.2); this.edge = 0.85; this.slam(0.11, 1, 0.4, -5); }
+  /** 只震動 */
+  quakeBy(w: number) { if (this.calm) return; this.quakeDir.set(1, 0, 0); this.quake = Math.max(this.quake, w); this.stopT = Math.max(this.stopT, 0.05 + w * 0.05); this.poke(1); }
+  /** 改路：整顆喀地一扭 */
+  counterless() { this.poke(1); if (this.calm) return; this.halo(this.spanT * 1.1); this.edge = 0.8; this.slam(0.06, 0.4, 0.25, 2.6); }
   /** Boss 張開護盾 */
   guard(on: boolean) { this.guardT = on ? 1 : 0; this.poke(1); if (on && !this.calm) this.punchV += 1.8; }
   /** 殼全破了，核心現身 */
@@ -1253,6 +1294,7 @@ export class Stage {
       for (const m of this.mats) { m.uniforms.uHit.value = this.hitV; m.uniforms.uGuard.value = this.guardV; m.uniforms.uBad.value.set(this.theme.bad); } on = true;
     }
     if (this.crackV !== this.crackT) { this.crackV += (this.crackT - this.crackV) * (1 - Math.exp(-dt * 9)); if (Math.abs(this.crackV - this.crackT) < 0.002) this.crackV = this.crackT; this.mats[this.mats.length - 1].uniforms.uCrack.value = this.crackV; on = true; }
+    if (this.glideTo) { const a = this.insets, b = this.glideTo, k = 1 - Math.exp(-dt * 6); let far = 0; for (const s of ['top', 'bottom', 'left', 'right'] as const) { a[s] += (b[s] - a[s]) * k; far = Math.max(far, Math.abs(b[s] - a[s])); } if (far < 0.5) { this.insets = b; this.glideTo = null; } this.refit(); on = true; }
     if (this.edgeHold > 0) this.edgeHold -= dt; else this.edgeT = 0;
     if (this.edge !== this.edgeT) { this.edge += (this.edgeT - this.edge) * (1 - Math.exp(-dt * (this.edgeT > this.edge ? 14 : 4))); if (Math.abs(this.edge - this.edgeT) < 0.005) this.edge = this.edgeT; for (const m of this.mats) m.uniforms.uEdge.value = this.edge; on = true; }
     for (let k = 0; k < this.sweep.length; k++) {
