@@ -18,7 +18,7 @@ export interface Io {
   miss(): void; lash(): void; /** 過場開始（secs 秒）與結束；skip 是玩家點掉 */ scene(on: boolean, secs: number, skip: boolean): void;
   block(k: number): void; finish(): void; taught(): void; beat(k: number): void;
 }
-export interface Opt { /** 從第幾段開始 */ from: number; teach: boolean; zen: boolean; calm: boolean }
+export interface Opt { /** 從第幾段開始 */ from: number; teach: boolean; zen: boolean; calm: boolean; /** 用滑鼠：示範的是游標，滑的時候不用按著 */ mouse?: boolean }
 
 interface Live { n: Note; t: number; end: number; /** 判定範圍，兩個音靠得很近時各分一半 */ w: number; /** 0 還沒、1 不錯、2 完美、-1 漏 */ got: number; /** 雙押還差幾下；先按的是哪一邊 */ need: number; side: number; path?: { t: number; lane: number; dir: number }[]; k: number; /** 按著它的手指 */ id: number; ax: number; far: number; dead: number }
 interface Finger { x: number; y: number; t: number; /** 沒校正過的時刻 */ raw: number; hist: { x: number; y: number; t: number }[]; /** 剛滑過，停下來或轉向才能再滑 */ used: number | null }
@@ -229,14 +229,16 @@ export class Duel {
   private hand0: { x: number; y: number } | null = null; private mouse: Mouse | null = null;
   private seatUp(calm: boolean) {
     const o = this.io.core(), { W, H } = this, land = W > H; if (this.cx < 0) { this.cx = o.x; this.cy = o.y; this.R = Math.max(34, o.r * 1.28); } const k = calm ? 1 : 0.08; this.cx += (o.x - this.cx) * k; this.cy += (o.y - this.cy) * k; this.R += (Math.max(34, o.r * 1.28) - this.R) * k;
-    this.ry = land ? Math.min(H * (H < 480 ? 0.31 : 0.26), 270) : Math.min(H * 0.21, W * 0.47); this.rx = land ? Math.min(W * 0.3, this.ry * 1.5) : W * 0.38; this.S = Math.max(42, Math.min(70, Math.min(this.rx, this.ry) * 0.37));
+    this.ry = land ? Math.min(H * (H < 480 ? 0.31 : 0.26), 270) : Math.min(H * 0.21, W * 0.47); this.rx = land ? Math.min(W * 0.3, this.ry * 1.5) : W * 0.37;
+    if (H > 480) this.ry = Math.max(90, Math.min(this.ry, this.cy - 166)); // 上面的箭不碰到連擊數
+    this.S = Math.max(38, Math.min(70, Math.min(this.rx, this.ry) * 0.345));
     // 墊一塊往外淡掉的暗面，音符跟背景分得開；交給樣式畫，不佔每一格的時間
     const a = Math.round((1 - this.cutV) * Math.min(1, (this.perf - this.birth) / 450) * 8) / 8 * 0.62, s = `radial-gradient(${Math.round(this.rx * 1.6)}px ${Math.round(this.ry * 1.5)}px at ${Math.round(this.cx / 4) * 4}px ${Math.round(this.cy / 4) * 4}px, #0000 18%, rgb(0 0 0 / ${a}) 34%, rgb(0 0 0 / ${a}) 55%, #0000)`; if (s !== this.shade) this.el.style.background = this.shade = s;
   }
   private u(t: number) { return 1 - (t - this.now) / this.c.level.fall; }
   private seat(lane: number, n: Note): Seat { return n.kind === 'swipe' ? EDGE[n.dir!] : CORNER[lane]; }
   /** 從核心往位子的路上：u 0 剛離開核心外圈、1 正好在位子上；k 是大小 */
-  private spot(q: Seat, u: number) { const X = q.x * this.rx, Y = q.y * this.ry, a = Math.min(0.6, this.R / Math.hypot(X, Y)), v = u <= 0 ? 0 : u < 1 ? u ** 1.18 : u, f = a + (1 - a) * v; return { x: this.cx + X * f, y: this.cy + Y * f, k: 0.42 + 0.58 * Math.min(1.1, v) }; }
+  private spot(q: Seat, u: number) { const X = q.x * this.rx, Y = q.y * this.ry, a = Math.min(0.6, this.R / Math.hypot(X, Y)), v = u <= 0 ? 0 : u < 1 ? u ** 1.18 : u, f = a + (1 - a) * v; return { x: this.cx + X * f, y: this.cy + Y * f, k: 0.36 + 0.64 * Math.min(1.1, v) ** 1.35 }; }
   /** 這一首的圈是什麼形狀：72 個方向各離中心多遠 */
   private shape(form: number, perf: number) {
     const spin = this.o.calm ? 0 : Math.sin(perf / 2600) * 0.16, poly = (a: number, n: number) => { const s = TAU / n, x = ((a % s) + s) % s - s / 2; return 1 / Math.cos(x); };
@@ -274,9 +276,10 @@ export class Duel {
     const c = q.x, d = q.y, h = s * 0.6, p = (a: number, b: number, first = false) => { const X = x + a * h * c - b * h * d, Y = y + a * h * d + b * h * c; if (first) g.moveTo(X, Y); else g.lineTo(X, Y); };
     p(-0.5, -0.4, true); p(0, -0.4); p(0, -0.92); p(1, 0); p(0, 0.92); p(0, 0.4); p(-0.5, 0.4); g.closePath();
   }
-  /** 一個音：實心、白邊，深淺背景都看得清楚 */
-  private chip(q: Seat, x: number, y: number, s: number, col: string) {
-    const g = this.g; this.form(q, x, y, s); g.strokeStyle = '#fff'; g.lineWidth = s * 0.17; g.stroke(); g.fillStyle = col; g.strokeStyle = col; g.lineWidth = s * 0.05; g.stroke(); g.fill();
+  /** 一個音：實心、白邊，深淺背景都看得清楚。dim 是還沒輪到的：顏色壓暗、邊變細，跟下一個要打的分得開 */
+  private chip(q: Seat, x: number, y: number, s: number, col: string, dim = false) {
+    const g = this.g; this.form(q, x, y, s); if (dim) { g.strokeStyle = '#000'; g.lineWidth = s * 0.26; g.stroke(); g.strokeStyle = col; g.lineWidth = s * 0.15; g.stroke(); g.fillStyle = '#1b0b0d'; g.fill(); if (!q.dir) { g.fillStyle = col; g.beginPath(); g.arc(x, y, s * 0.15, 0, TAU); g.fill(); } return; }
+    g.strokeStyle = '#fff'; g.lineWidth = s * 0.17; g.stroke(); g.fillStyle = col; g.strokeStyle = col; g.lineWidth = s * 0.05; g.stroke(); g.fill();
     if (!q.dir) { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, s * 0.13, 0, TAU); g.fill(); }
   }
   private draw(perf: number) {
@@ -296,9 +299,9 @@ export class Duel {
       const l = this.live[i], u = this.u(l.t); if (u < 0 || (l.got && !(l.path && !l.dead && l.k < l.path.length)) || (l.got < 0 && !l.path) || this.u(l.end) > 1.4) continue;
       const v = l.n.last ? Math.min(1, u) : u, col = this.tint(l.n.kind); g.globalAlpha = Math.min(1, u * 7) * (v > 1 && !l.path ? Math.max(0, 1 - (v - 1) * 4) : 1) * (l.n.extra ? 0.7 : 1) * see;
       if (l.path) { this.road(l, col); continue; }
-      const qs = this.seats(l), beat = l.n.last ? (u >= 1 && !calm ? 1.35 + 0.1 * Math.sin(perf / 90) : 1.35) : l.n.extra ? 0.74 : l.n.heavy ? 1.12 : 1;
+      const wait = !!next && l.t > next + 0.01, qs = this.seats(l), beat = l.n.last ? (u >= 1 && !calm ? 1.35 + 0.1 * Math.sin(perf / 90) : 1.35) : l.n.extra ? 0.74 : l.n.heavy ? 1.12 : 1;
       if (qs.length > 1) { const a = this.spot(qs[0], v), b = this.spot(qs[1], v); g.strokeStyle = L.accent; g.lineWidth = 6 * a.k; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
-      for (const q of qs) { const p = this.spot(q, v), s = S * p.k * beat; if (q.dir && l.n.twin !== undefined) for (const d of [-0.62, 0.62]) this.chip(q, p.x + d * s * Math.abs(q.y), p.y + d * s * Math.abs(q.x), s * 0.8, col); else if (l.need > 1 || l.n.twin === undefined || (q.x < 0) !== (l.side === 0)) this.chip(q, p.x, p.y, s, col); }
+      for (const q of qs) { const p = this.spot(q, v), s = S * p.k * beat; if (q.dir && l.n.twin !== undefined) for (const d of [-0.62, 0.62]) this.chip(q, p.x + d * s * Math.abs(q.y), p.y + d * s * Math.abs(q.x), s * 0.8, col, wait); else if (l.need > 1 || l.n.twin === undefined || (q.x < 0) !== (l.side === 0)) this.chip(q, p.x, p.y, s, col, wait); }
     }
     this.sparks(perf, see); this.trace(perf, see); if (this.teach >= 0 && this.live[0]) this.hand(this.live[0], perf); g.globalAlpha = 1;
   }
@@ -364,8 +367,16 @@ export class Duel {
     if (l.n.kind === 'tap') down = t > -0.04 && t < 0.14 ? 1 : 0;
     else if (l.n.kind === 'swipe') { down = t > -0.1 && t < 0.16 ? 1 : 0; const k = Math.max(0, Math.min(1, (t + 0.06) / 0.2)); x += -40 + 90 * k; }
     else { const b = l.path![1], k = Math.max(0, Math.min(1, (this.now - b.t + 0.1) / 0.2)); x += (b.dir * reach * 1.1) * k * k * (3 - 2 * k); down = t > -0.04 && this.now < l.end ? 1 : 0; }
+    if (this.o.mouse) { this.cursor(l, x, y, down, t); return; }
     const r = down ? 23 : 29 + (this.o.calm ? 0 : Math.sin(perf / 130) * 1.5); g.globalAlpha = Math.min(1, (t + 1) * 4) * 0.95; g.fillStyle = down ? '#ffffffcc' : '#ffffff55'; g.strokeStyle = this.look.ink; g.lineWidth = 3; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.stroke();
     if (!down) return; g.globalAlpha = 0.5; g.beginPath(); g.arc(x, y, r + 11, 0, TAU); g.stroke();
     const p = this.spot(l.path && this.now > l.path[1].t ? CORNER[l.path[1].lane] : this.seat(l.n.lane, l.n), 1); g.globalAlpha = 0.4; g.lineWidth = 3; g.setLineDash([1, 10]); g.beginPath(); g.moveTo(x, y - r - 14); g.lineTo(p.x, p.y); g.stroke(); g.setLineDash([]); // 手指在下面、位子在上面，連起來才看得懂是同一件事
+  }
+  /** 滑鼠版的示範：一支游標。點與按住有按下的圈，滑只留下劃過去的軌跡，看得出不必按著 */
+  private cursor(l: Live, x: number, y: number, down: number, t: number) {
+    const g = this.g, flick = l.n.kind === 'swipe', cx = this.W / 2, by = Math.min(this.H - 60, this.cy + this.ry * 0.72); y = by; x = cx + (x - cx) * 0.55; let x0 = x;
+    if (flick) { const d = EDGE[l.n.dir!], k = Math.max(0, Math.min(1, (t + 0.07) / 0.16)), e = k * k * (3 - 2 * k), w = this.rx * 0.95; x0 = cx - d.x * w / 2; x = x0 + d.x * w * e; g.globalAlpha = 0.85 * Math.min(1, k * 3) * Math.max(0, 1 - Math.max(0, t - 0.12) * 3); if (k > 0) { g.strokeStyle = this.tint('swipe'); g.lineWidth = 7; g.beginPath(); g.moveTo(x0, y); g.lineTo(x, y); g.stroke(); } }
+    else if (down) { g.globalAlpha = 0.9; g.strokeStyle = this.look.accent; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 19, 0, TAU); g.stroke(); }
+    const z = down && !flick ? 0.86 : 1; g.globalAlpha = Math.min(1, (t + 1) * 4); g.beginPath(); [[0, 0], [0, 27], [6.5, 21], [11, 31], [16, 29], [11.5, 19], [20, 19]].forEach(([a, b], i) => (i ? g.lineTo(x + a * z, y + b * z) : g.moveTo(x, y))); g.closePath(); g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 3; g.stroke(); g.fill();
   }
 }
