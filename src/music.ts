@@ -1,16 +1,17 @@
 // 配樂選單：音樂包（原版／remix／混合）、輪播歌單與試聽。哪一局播哪首也由這裡決定。
-import { BOSS_IDS, REMIX_IDS, SONG_IDS, type BossId, type RemixId, type SongId, type Sound, type TrackId } from './audio.ts';
+import { BOSS_IDS, PLAIN_IDS, SONG_IDS, type BossId, type RemixId, type SongId, type Sound, type TrackId } from './audio.ts';
 import { data, persist } from './store.ts';
 import { t, type Key } from './i18n.ts';
 
 const S = data.settings, PACKS = ['orig', 'remix', 'mix'] as const;
 const isSong = (x: string): x is SongId => (SONG_IDS as readonly string[]).includes(x);
-const hasRemix = (id: SongId): id is RemixId => (REMIX_IDS as readonly string[]).includes(id);
+const hasRemix = (id: SongId): id is RemixId => !(PLAIN_IDS as readonly string[]).includes(id);
 /** 沒有 remix 的歌就播原版 */
 const remix = (id: SongId): TrackId => hasRemix(id) ? `${id}_r` : id;
 /** 這個版本是哪首歌；Boss 曲不在歌單裡，回傳 null */
 const songOf = (id: TrackId) => { const s = id.replace('_r', ''); return isSong(s) ? s : null; };
-const SET = 2;
+/** 曲目版本，以及每一版新加的歌 */
+const SET = 3, ADDED: Record<number, readonly SongId[]> = { 2: ['soda', 'plane', 'wheat', 'shore'], 3: ['prism', 'skyline'] };
 /** 選單需要的主程式零件 */
 interface Host { ic(d: string): string; head(k: Key): string; sheet(html: string): void; redraw(fn: () => void): void; toast(s: string): void; bars(): number }
 
@@ -24,8 +25,8 @@ export class Music {
     const old = isSong(S.song) ? [S.song] : Array.isArray(S.songs) ? S.songs : [];
     S.song = 'auto';
     // 換過曲目的舊歌單：拿掉不在的歌；原本勾了好幾首的，順便補上新歌
-    const grow = S.set !== SET && old.length > 1; S.set = SET;
-    S.songs = SONG_IDS.filter(x => old.includes(x) || (grow && !hasRemix(x)));
+    const was = S.set ?? 1, fresh = old.length > 1 ? Object.entries(ADDED).flatMap(([v, ids]) => (+v > was ? ids : [])) : []; S.set = SET;
+    S.songs = SONG_IDS.filter(x => old.includes(x) || fresh.includes(x));
     if (!S.songs.length) S.songs = [...SONG_IDS];
     if (!PACKS.includes(S.pack)) S.pack = 'orig';
   }
