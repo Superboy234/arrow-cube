@@ -96,7 +96,7 @@ let g: Game;
 let rush: { seed: number; left: number; score: number; cubes: number; hold: number; tick: number } | null = null;
 const starSum = () => Object.values(data.stars).reduce((a, b) => a + b, 0);
 /** 配樂：旅程每三關換一首 */
-const songFor = (r: Ref): TrackId => r.mods === MOD.boss ? 'boss' : music.pick(r.mode === 'free' ? r.seed : r.mode === 'journey' ? Math.floor((r.n - 1) / 3) : r.n);
+const songFor = (r: Ref): TrackId => r.mods === MOD.boss ? music.boss(r.seed + r.diff) : music.pick(r.mode === 'free' ? r.seed : r.mode === 'journey' ? Math.floor((r.n - 1) / 3) : r.n);
 function floater(text: string, x: number, y: number, cls = '') {
   const e = document.createElement('b'); e.textContent = text; e.className = cls; e.style.left = Math.max(50, Math.min(innerWidth - 50, x)) + 'px'; e.style.top = Math.max(110, y) + 'px';
   fx.append(e); setTimeout(() => e.remove(), 1000);

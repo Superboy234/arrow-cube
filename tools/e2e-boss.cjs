@@ -9,7 +9,7 @@ await p.evaluate(() => { game.data.seen.mboss = 1; game.start(game.freeRef('cube
 ok('連擊累加，撞到歸零', await p.evaluate(() => { const g = game.g; for (let k = 0; k < 6; k++) game.tap(game.bestFree()); const n = g.hits, shown = document.querySelector('#cb b')?.textContent; const i = g.level.arrows.findIndex((a, i) => !g.gone.has(i) && !game.isFree(i)); game.tap(i); return n === 6 && shown === '6' && g.hits === 0 && g.topHits === 6 && game.data.stats.hits >= 6; }));
 await p.evaluate(() => game.start(game.freeRef('cube', 2, 32, 5), true)); await p.waitForTimeout(2200);
 ok('Boss：內層蓋著點不到，血條分層', await p.evaluate(() => { const L = game.g.level, i = L.layer.indexOf(1); return document.querySelectorAll('.hp b').length === 3 && game.stage.covered(i) && !game.isFree(i) && L.arrows.every((a, k) => { const q = game.stage.project(a.cells.at(-1)), h = q.front ? game.stage.pick(q.x, q.y) : -1; return h < 0 || L.layer[h] === 0; }); }));
-ok('Boss：專屬配樂與場景', await p.evaluate(() => { const lair = () => getComputedStyle(document.documentElement).getPropertyValue('--bg0').trim() === '#2a0d12'; return game.sound.track === 'boss' && lair(); }));
+ok('Boss：專屬配樂與場景', await p.evaluate(() => { const lair = () => getComputedStyle(document.documentElement).getPropertyValue('--bg0').trim() === '#2a0d12'; return ['boss', 'whitenight', 'overload'].includes(game.sound.track) && lair(); }));
 ok('Boss：火環第一支箭之後才開始燒', await p.evaluate(() => game.g.charge < 0)); await p.evaluate(() => { game.tap(game.bestFree()); game.g.charge = 0.99; }); await p.waitForTimeout(700);
 ok('Boss：火環燒滿扣一顆心並歸零', await p.evaluate(() => game.g.hearts === 2 && game.g.charge < 0.1 && game.g.stun > 0));
 ok('Boss：放走箭壓回火環', await p.evaluate(() => { game.g.charge = 0.8; game.tap(game.bestFree()); return game.g.charge < 0.6; })); await p.evaluate(() => { game.g.hearts = 3; game.g.charge = 0; game.g.stun = 30; });
@@ -35,5 +35,5 @@ await p.waitForTimeout(3500);
 ok('Boss：點三下打爆核心過關', await p.evaluate(() => game.data.stats.boss === 1 && !!document.querySelector('.sheet .res')));
 await p.tap('.res [data-a=medals]'); await p.waitForTimeout(400); ok('結算可以看生涯紀錄', await p.locator('.car > div').count() === 12); await p.tap('.sheet [data-a=close]'); await p.waitForTimeout(300); ok('關掉後回到結算，有回首頁', await p.locator('.res [data-a=home]').count() === 1);
 await p.evaluate(() => { game.act('retry'); }); await p.waitForTimeout(600); await p.evaluate(() => game.act('home')); await p.waitForTimeout(900);
-ok('離開 Boss 戰換回平常的配樂與場景', await p.evaluate(() => game.sound.track !== 'boss' && getComputedStyle(document.documentElement).getPropertyValue('--bg0').trim() !== '#2a0d12'));
+ok('離開 Boss 戰換回平常的配樂與場景', await p.evaluate(() => !['boss', 'whitenight', 'overload'].includes(game.sound.track) && getComputedStyle(document.documentElement).getPropertyValue('--bg0').trim() !== '#2a0d12'));
 ok('沒有例外 ' + errs.join('\n'), !errs.length); await b.close(); process.exit(bad ? 1 : 0); })();

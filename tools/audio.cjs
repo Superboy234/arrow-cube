@@ -1,6 +1,6 @@
 // 配樂離線量測：響度、削波、同時發聲數、旋律對和弦，以及換歌殘音。
 // 先開 vite（預設 5311，可用 PORT 改），再 node tools/audio.cjs
-// SET=orig、SET=remix、SET=sfx 只跑其中一組，可以分開平行跑；ONLY=home,rain 只量這幾首；LV=0.3,0.5 換層次；FULL=1 加跑完整曲式；WAV=資料夾 另存音檔
+// SET=orig、remix、new、boss、sfx 只跑其中一組，可以分開平行跑；ONLY=home,rain 只量這幾首；LV=0.3,0.5 換層次；FULL=1 加跑完整曲式（FULL=only 只跑這個）；WAV=資料夾 另存音檔
 const { chromium } = require('playwright'), { writeFileSync } = require('node:fs');
 const URL = `http://127.0.0.1:${process.env.PORT ?? 5311}/`;
 
@@ -61,16 +61,17 @@ async function theory() {
 
 (async () => {
   const only = process.env.ONLY, set = process.env.SET, wav = process.env.WAV;
-  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), base = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit', 'joy', 'canon', 'gymno', 'minuet'], ids = [...base, ...base.map(x => x + '_r'), 'boss'];
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), olds = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit'], fresh = ['soda', 'plane', 'wheat', 'shore'], bosses = ['boss', 'whitenight', 'overload'], ids = [...olds, ...olds.map(x => x + '_r'), ...fresh, ...bosses];
   const T = +(process.env.T ?? 24), jobs = [{ id: 'home', lv: 0, T }];
   for (const id of ids) if (process.env.LV) jobs.push(...process.env.LV.split(',').map(v => ({ id, lv: +v, T }))); else jobs.push({ id, lv: 0.1, T }, { id, lv: 1, T }, { id, lv: 0.1, T, spam: 1 }, { id, lv: 1, T, spam: 1 });
   ids.forEach((id, i) => jobs.push({ id, lv: 1, T: 8, swap: [ids[(i + 1) % ids.length], 4] }));
   const sfx = [['fly', 1, 8], ['fly', 7, 8], ['pair', 3], ['face'], ['fuse', 5], ['fuse', 1], ['burn'], ['pierceReady'], ['pierce'], ['rushTick', 9], ['rushTick', 1], ['rushNext'], ['medal'], ['win'], ['hit'], ['locked']];
   for (const solo of sfx) jobs.push({ id: 'noon', lv: 0, T: 4, solo });
   // 整個曲式跑完一輪，涵蓋每種旋律處理與過門
-  const FULL = { boss: 78, noon: 134, edge: 123, pixel: 114, drive: 116, rain: 120, bazaar: 125, orbit: 180, joy: 100, canon: 130, gymno: 100, minuet: 109, noon_r: 134, edge_r: 123, pixel_r: 98, drive_r: 116, rain_r: 120, bazaar_r: 107, orbit_r: 150, joy_r: 98, canon_r: 128, gymno_r: 82, minuet_r: 107 };
+  const FULL = { noon: 134, edge: 123, pixel: 114, drive: 116, rain: 120, bazaar: 125, orbit: 180, noon_r: 134, edge_r: 123, pixel_r: 98, drive_r: 116, rain_r: 120, bazaar_r: 107, orbit_r: 150, soda: 103, plane: 86, wheat: 87, shore: 95, boss: 67, whitenight: 63, overload: 68 };
+  if (process.env.FULL === 'only') jobs.length = 0;
   if (process.env.FULL) for (const id of ids) jobs.push({ id, lv: 1, T: FULL[id] });
-  if (set) { const keep = jobs.filter(j => (j.solo ? 'sfx' : j.id.endsWith('_r') ? 'remix' : 'orig') === set); jobs.length = 0; jobs.push(...keep); }
+  if (set) { const keep = jobs.filter(j => (j.solo ? 'sfx' : j.id.endsWith('_r') ? 'remix' : fresh.includes(j.id) ? 'new' : bosses.includes(j.id) ? 'boss' : 'orig') === set); jobs.length = 0; jobs.push(...keep); }
   if (only) { const keep = jobs.filter(j => !j.solo && !j.swap && !j.spam && only.split(',').includes(j.id)); jobs.length = 0; jobs.push(...keep); }
   const res = [], errors = []; let i = 0;
   await Promise.all([0, 1, 2, 3].map(async w => {
