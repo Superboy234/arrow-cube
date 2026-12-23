@@ -7,7 +7,7 @@ import { before, crosses, MOST, plan, ROWS, type Kind } from '../src/core/assaul
 import { clears } from '../src/core/twist.ts';
 import { rng } from '../src/core/rng.ts';
 import { chart, endOf, fit, LEVELS, mirror, type Tune } from '../src/core/chart.ts';
-import { BOSS_IDS, SONGS, Sound } from '../src/audio.ts';
+import { BOSS_IDS, SONGS, Sound, hasRemix, type TrackId } from '../src/audio.ts';
 
 test('出招：鎖定的箭照順序放得完，補箭與改路之後都還解得完', () => {
   const met = new Set<Kind>();
@@ -27,8 +27,33 @@ test('出招：鎖定的箭照順序放得完，補箭與改路之後都還解�
   assert.equal(met.size, 9, [...met].join());
 });
 
+test('平衡：大量種子、只看得到三面，每次鎖定最多三支、都看得到、解得開；復活那一輪也一樣', () => {
+  const cams = [[2, 4, 0], [2, 4, 1], [2, 5, 0], [2, 5, 1], [3, 4, 0], [3, 5, 1]]; let locks = 0;
+  for (let diff = 0; diff < 5; diff++) for (let s = 1; s <= 40; s++) {
+    const spec = specFor(freeRef('cube', Math.min(3, diff), MOD.boss, s * 104729)), row = ROWS[Math.min(3, diff)], r = rng(s * 17 + diff), gone = new Set<number>(), id = `${diff}/${s}`; let l = generate(diff < 4 ? spec : { ...spec, nest: [5], seed: spec.seed + 777 });
+    for (let turn = 0; gone.size < l.arrows.length; turn++) {
+      const layer = Math.min(...l.arrows.map((_, i) => (gone.has(i) ? 99 : l.layer![i]))), cam = cams[Math.floor(r() * cams.length)], seq = layer ? row.inside : row.outer;
+      const faces = cam.filter(f => l.arrows.some((a, i) => !gone.has(i) && l.layer![i] === layer && a.cells.some(c => l.topo.nor[c] === f))), seen = (i: number) => !l.need![i].some(k => !gone.has(k)) && l.arrows[i].cells.some(c => cam.includes(l.topo.nor[c]));
+      const a = plan(l, gone, layer, seq[turn % seq.length], row, 1, seen, faces, r);
+      if (a?.ids.length) {
+        const all = new Set(a.ids.flatMap(i => before(l, gone, i, 99)!)); locks++;
+        assert.ok(all.size <= ([...all].some(i => crosses(l, i)) ? 2 : MOST), `${id} 要拆 ${all.size} 支`); assert.ok([...all].every(seen), `${id} 要拆的有看不到的`); assert.ok(!a.shield && !a.level, `${id} 限時又不能碰`);
+        for (const i of a.ids) for (const j of before(l, gone, i, 99)!) { assert.ok(clears(l, gone).free.has(j), `${id} 順序走不通`); gone.add(j); }
+      }
+      if (a?.level) l = a.level; for (let k = 0; k < 4; k++) { const f = [...clears(l, gone).free]; if (f.length) gone.add(f[Math.floor(r() * f.length)]); else assert.equal(gone.size, l.arrows.length, `${id} 卡死`); }
+    }
+  }
+  assert.ok(locks > 700, String(locks));
+});
+
+test('難度曲線：每一級都比上一級緊，但沒有突然的牆', () => {
+  for (let k = 1; k < ROWS.length; k++) for (const [what, of] of [['時限', (n: number) => (x: typeof ROWS[0]) => x.see + x.per * n], ['出招間隔', () => (x: typeof ROWS[0]) => x.rest]] as const) for (const n of [1, 2, 3]) {
+    const q = of(n)(ROWS[k]) / of(n)(ROWS[k - 1]); assert.ok(q < 1 && q >= 0.7, `${what} 第 ${k} 級放 ${n} 支只剩 ${q.toFixed(2)}`);
+  }
+});
+
 test('核心戰的譜：間隔按得到、打在有聲音的地方、結果固定', () => {
-  for (const id of BOSS_IDS.flatMap(x => [x, `${x}_r`] as const)) for (let lv = 0; lv < LEVELS.length; lv++) {
+  for (const id of BOSS_IDS.flatMap((x): TrackId[] => (hasRemix(x) ? [x, `${x}_r`] : [x]))) for (let lv = 0; lv < LEVELS.length; lv++) {
     const make = () => chart(id, SONGS[id] as unknown as Tune, Sound.prototype, lv, lv > 3 ? 3 : 2), c = make(), T = c.level, main = c.notes.filter(n => !n.extra), sec = c.len * c.six;
     assert.deepEqual(make().notes, c.notes); assert.ok(sec > 45 && sec < 70, `${id} ${sec}`);
     main.forEach((n, i) => {

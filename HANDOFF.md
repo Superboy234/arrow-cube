@@ -37,6 +37,7 @@
 | `src/maker.ts`、`src/maker.worker.ts` | 在背景執行緒先備好接下來的關卡，備不到就當場出題 |
 | `src/render/backdrop.ts` | 場景背景的著色器 |
 | `src/render/geo.ts` | 線框幾何與極簡背景，純 SVG 與 CSS |
+| `src/tracks/`、`tools/score.py` | 離線製作的成品曲：伴奏與主奏兩個 mp3 加一份樂譜。`score.py` 把 `score.json` 轉成 `<代號>.ts`。引擎照樣數拍子，`roll` 在小節線檢查音檔是不是播到對的地方，不是才跳接；`cut` 指定核心戰取哪幾小節。打到那首 Boss 才下載，沒下載好之前由 `critical()` 用合成器頂著。目前沒有 remix（`hasRemix`） |
 | `src/audio.ts`、`src/samples/` | 配樂引擎、音效、取樣。`SONG_IDS` 進輪播，每首都有 remix（代號加 `_r`），`BOSS_IDS` 只在 Boss 戰播，同樣有 remix，另分三個階段：`setPhase` 等到小節線才換，拍子不能斷，核心對拍靠它。玩家嫌過核心戰重複，新的 Boss 曲寫六段不同旋律（主題、主歌、加壓、換氣、副歌、終曲），`chart.ts` 的 `arrange` 會自動用上沒出場的段落 |
 | `src/music.ts` | 配樂選單、音樂包、輪播歌單，決定每一局播哪首。增減歌曲時把 `SET` 加一並補 `ADDED`，舊歌單才會補上新歌 |
 | `src/eggs.ts` | 彩蛋：稀客、下雪、轉暈、選單後面躲著誰（`Den`）。標題方塊解完裡面還有兩顆，在 `main.ts` 的 `demoClear` |
@@ -81,6 +82,10 @@
 - **核心的幾何不能有索引**，因為著色器用 `gl_VertexID % 3` 當重心座標畫稜線。
 - **背景解析度** 有五檔（`backdrop.ts` 的 `STEPS`），從一半起跳，跑得順就升、變慢就退，降了沒變快就還回去。降到底還是慢會停成靜止畫面，半分鐘後再試。方塊本身掉幀時先降背景（`stage.relief`），還不夠才降方塊。省電畫質不超過一半。改場景內容時，那些「提早略過」的範圍條件要一起改，不然圖案會被切掉。
 - **開場順序**：HTML 裡的 `#boot` 圖案先出來（樣式由 `vite.config.ts` 寫進 HTML，底色讀上次存在 `arrow-cube-look` 的），接著首頁文字，方塊的著色器編好才畫第一格，然後才啟動背景（`Backdrop.start`）、下載音色（`Sound.preload`）、註冊 service worker。新的工作請排在 `unveil` 之後，不要塞進開場。
+- **開場線框**（`index.html` 的 `#boot`）：純 CSS 的立體方塊，跟首頁的方塊完全重疊。它自己照 `insets()`、`refit()` 與鏡頭（視角 26 度）算位置，改了那兩處就要一起改，e2e「線框疊在方塊上」會擋。用分享連結直接進關卡時，HTML 的小腳本先認出連結、加上 `.link`，位置照關卡的 `insets()`，大小上限照 `levels.ts` 的格數；改難度曲線要一起改；桌機首頁、直式、橫式各有一條規則。裡面的變數別取名 `--h`，那個被按鈕用 `@property` 登記走了。平面與圖形（`.flat`）只留那圈箭號。
+- **換場**（`swap` → `Stage.leave` → `Stage.load(…, turn)`）：舊箭先縮回去、視角轉到最近的等價姿態，載入後新方塊從差 90 度的地方轉到定位；正方體轉 90 度輪廓不變，所以看不出換了一顆，出題與建模的停頓也藏在靜止的那一刻。平面、圖形、打破過的 Boss 走淡出淡入。視角被玩家接手，轉場就讓開。這段期間 `ready()` 是 false，出手、提示、鍵盤都不收。方塊滑到新位置一律走 `setInsets`，`slideTo` 只是滑得慢一點，兩者共用同一組目標，不會互相拉扯。
+- **退場**（`bye`）：要離開的元素搬到 `#ui` 外的 `.bye` 播完就刪，焦點、`sheetOpen` 當下就換好，選 `.sheet`、`.hud` 時記得限定在 `ui` 裡找。面板換面板只換內容。
+- **換主題**：`setTheme` 記下舊值、設好新值，再把 `dyes()` 列出的東西從舊滑到新；新增會隨主題變的 uniform 要加進去。介面的顏色靠 `@property` 滑，新增的底色變數也要登記並列進 `body` 的 `transition`，不然文字還在滑、底色先到，圖示會消失幾格。所以 `getComputedStyle` 讀到的主題色會是 rgb() 而且可能在半路。
 - **著色器一律在 `Stage.warm` 先編好。** 新增材質時要讓它也被編到，不然玩家第一次看到時會頓一下，`e2e.cjs` 會擋。
 - **建置時會拿掉 three 內建材質的著色器文字**（`slim` 外掛），因為這裡全是自寫的 `ShaderMaterial`。要用內建材質得先把它拿掉。
 - 靜止時停止繪製，持續播放的裝飾請用 CSS，不要讓 3D 場景一直醒著。
@@ -124,7 +129,7 @@ URL='http://127.0.0.1:5200/?debug' node tools/e2e-settings.cjs # 設定頁
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-safe.cjs     # 存檔、返回鍵、鍵盤與朗讀、畫面中斷
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-lanes.cjs    # 四軌音遊；會用真的按鍵對拍，機器太忙會誤判。ONLY=desk、touch、mute 可分開跑
 URL='http://127.0.0.1:5200/?debug' node tools/play.cjs     # 用觸控把幾關玩到底
-URL='http://127.0.0.1:5200/?debug' node tools/promo.cjs    # 重拍 README 與分享圖
+node tools/film.cjs                                        # 重拍影片、動圖、主視覺與分享圖，不用先建置；見 tools/film/README.md
 npx vite --port 5311 --strictPort --host 127.0.0.1         # 音訊檢查要連開發伺服器
 node tools/audio.cjs                                       # 音量、破音、沒停的聲音；SET=orig、remix、new、boss、sfx 可分開平行跑
 node tools/balance.ts                                      # 齊發玩法平衡

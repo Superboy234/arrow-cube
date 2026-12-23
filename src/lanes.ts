@@ -6,7 +6,7 @@
 
 import './lanes.css';
 import { count, lanes, RANKS, type Fall, type Lanes, type Rank } from './core/lanes.ts';
-import { BOSS_IDS, SONG_IDS, SONGS, Sound, type BossId, type SongId, type TrackId } from './audio.ts';
+import { BOSS_IDS, hasRemix, SONG_IDS, SONGS, Sound, type BossId, type SongId, type TrackId } from './audio.ts';
 import { better, data, LANES, persist } from './store.ts';
 import { bindable, label } from './keys.ts';
 import { haptics } from './haptics.ts';
@@ -60,7 +60,7 @@ export class LaneGame {
   /** 正在打（螢幕不要自動變暗） */
   get busy() { return this.on && this.screen === 'play'; }
   private halt() { this.run++; cancelAnimationFrame(this.raf); this.raf = 0; this.h.sound.endDuel(); for (const s of this.held) s.clear(); }
-  private all(): TrackId[] { return [...SONG_IDS, ...BOSS_IDS].flatMap(x => [x, `${x}_r` as TrackId]); }
+  private all(): TrackId[] { return [...SONG_IDS, ...BOSS_IDS].flatMap(x => hasRemix(x) ? [x, `${x}_r` as TrackId] : [x]); }
   private audition() { this.h.sound.play(S.lanes.song as TrackId); this.h.sound.setIntensity(0.8); }
   private chart(): Lanes { const { song, level } = S.lanes, key = `${song}:${level}`; if (this.memo?.key !== key) this.memo = { key, c: lanes(song, SONGS[song as TrackId], Sound.prototype, level) }; return this.memo.c; }
 
@@ -110,7 +110,7 @@ export class LaneGame {
     this.screen = s; const { ic } = this.h, btn = (a: string, i: string, k: Key) => `<button class="round" data-l="${a}" aria-label="${t(k)}">${ic(i)}</button>`, L = S.lanes;
     const sheet = (k: string, html: string) => { this.box.innerHTML = `<section class="sheet" data-s="${k}" role="dialog" aria-modal="true" aria-labelledby="ln-h" tabindex="-1">${html}</section>`; this.box.querySelector<HTMLElement>('.sheet')!.focus({ preventScroll: true }); };
     if (s === 'pick') {
-      const c = this.chart(), rows = (ids: readonly (SongId | BossId)[]) => ids.map(x => { const me = L.song === x || L.song === `${x}_r`; const one = (id: string, w: Key) => { const b = data.lanes[`${id}:${L.level}`]; return `<button class="chip" aria-pressed="${L.song === id}" aria-label="${t(id as Key)}" data-l="song:${id}"><span>${t(w)}</span><small>${b ? pct(b.acc) + (b.full ? ' ★' : '') : '–'}</small></button>`; }; return `<div class="tr${me ? ' on' : ''}"><span class="ck">${t(x)}</span>${one(x, 'v_orig')}${one(`${x}_r`, 'p_remix')}</div>`; }).join('');
+      const c = this.chart(), rows = (ids: readonly (SongId | BossId)[]) => ids.map(x => { const me = L.song === x || L.song === `${x}_r`; const one = (id: string, w: Key) => { const b = data.lanes[`${id}:${L.level}`]; return `<button class="chip" aria-pressed="${L.song === id}" aria-label="${t(id as Key)}" data-l="song:${id}"><span>${t(w)}</span><small>${b ? pct(b.acc) + (b.full ? ' ★' : '') : '–'}</small></button>`; }; return `<div class="tr${me ? ' on' : ''}"><span class="ck">${t(x)}</span>${one(x, 'v_orig')}${hasRemix(x) ? one(`${x}_r`, 'p_remix') : ''}</div>`; }).join('');
       sheet('pick', `<header>${btn('close', I.back, 'back')}<h2 id="ln-h">${t('ln')}</h2>${btn('setup', I.gear, 'settings')}</header>
         <div class="scroll"><h3>${t('ln_song')}</h3><div class="trs">${rows(SONG_IDS)}</div><h3>${t('bossSongs')}</h3><div class="trs">${rows(BOSS_IDS)}</div></div>
         <footer><div class="lnlv" role="group">${LEVEL.map((k, i) => `<button class="chip" aria-pressed="${L.level === i}" data-l="level:${i}">${t(k)}</button>`).join('')}</div>

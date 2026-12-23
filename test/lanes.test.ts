@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fits, lanes, RANKS, type Fall, type Lanes } from '../src/core/lanes.ts';
 import type { Tune } from '../src/core/chart.ts';
-import { BOSS_IDS, SONG_IDS, SONGS, Sound, type TrackId } from '../src/audio.ts';
+import { BOSS_IDS, hasRemix, SONG_IDS, SONGS, Sound, type TrackId } from '../src/audio.ts';
 
-const ids = [...SONG_IDS, ...BOSS_IDS].flatMap(x => [x, `${x}_r` as TrackId]), make = (id: TrackId, l: number) => lanes(id, SONGS[id] as unknown as Tune, Sound.prototype, l);
+const ids = [...SONG_IDS, ...BOSS_IDS].flatMap(x => hasRemix(x) ? [x, `${x}_r` as TrackId] : [x]), make = (id: TrackId, l: number) => lanes(id, SONGS[id] as unknown as Tune, Sound.prototype, l);
 const all = ids.map(id => RANKS.map((_, l) => make(id, l)));
 const each = (f: (c: Lanes, l: number, at: string) => void) => all.forEach(x => x.forEach((c, l) => f(c, l, `${c.id} ${l}`)));
 /** 每一格按下哪幾軌 */

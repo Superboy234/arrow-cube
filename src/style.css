@@ -4,6 +4,13 @@
   --out: cubic-bezier(.2,.9,.25,1); }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; position: fixed; inset: 0; width: 100%; }
+/* 換主題時介面的顏色跟方塊一起滑過去；不支援的瀏覽器就直接換 */
+@property --bg0 { syntax: '<color>'; inherits: true; initial-value: #17414d; } @property --bg1 { syntax: '<color>'; inherits: true; initial-value: #0b252e; }
+@property --face { syntax: '<color>'; inherits: true; initial-value: #1f5361; } @property --dot { syntax: '<color>'; inherits: true; initial-value: #4d8997; }
+@property --ink { syntax: '<color>'; inherits: true; initial-value: #eef7f5; } @property --soft { syntax: '<color>'; inherits: true; initial-value: #9cc3c8; }
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #ffd267; } @property --on { syntax: '<color>'; inherits: true; initial-value: #17323a; }
+@property --disc { syntax: '<color>'; inherits: true; initial-value: #1f5361; }
+body:not(.boot, .calm) { transition: --disc .4s, --bg0 .4s, --bg1 .4s, --face .4s, --dot .4s, --ink .4s, --soft .4s, --accent .4s, --on .4s; }
 body { font-family: "Huninn", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; font-synthesis: none; color: var(--ink); background: var(--bg1);
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; line-height: 1.4; }
 #bg { position: fixed; inset: 0; background: radial-gradient(120% 80% at 50% 38%, var(--bg0), var(--bg1)); transition: opacity .5s; }
@@ -145,6 +152,18 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; bord
 .note { color: var(--soft); font-size: 15px; margin-bottom: 14px; }
 .danger { color: var(--danger); }
 
+/* ── 進場與退場 ── 退場的元素搬到 .bye 播完就刪，不擋點擊 */
+.bye { position: fixed; inset: 0; } .bye, .bye * { pointer-events: none !important; } .shot { z-index: 9; }
+.bye .veil, .bye .home, .bye .hud { animation: off .18s ease-in both; } .bye .sheet { animation: down .18s cubic-bezier(.4,0,.9,.6) both; }
+.bye :is(.home > header, .top) { animation: off-up .18s ease-in both; } .bye :is(.home > nav, .tools) { animation: off-down .18s ease-in both; }
+.bye .sheet *, .bye .sheet *::after { animation: none !important; }
+@keyframes off { to { opacity: 0; } } @keyframes down { to { opacity: 0; transform: translateY(64px); } } @keyframes off-up { to { transform: translateY(-14px); } } @keyframes off-down { to { transform: translateY(18px); } }
+.home.in > header, .hud.in .top { animation: in-top .32s var(--out) backwards; } .home.in > nav, .hud.in .tools { animation: in-bot .32s var(--out) backwards; } .hud.in .bar, .hud.in .np, .hud.re .mid { animation: fade .3s backwards; }
+@keyframes in-top { from { opacity: 0; transform: translateY(-14px); } } @keyframes in-bot { from { opacity: 0; transform: translateY(18px); } }
+.sheet.swap { animation: none; } .sheet.swap > * { animation: swap .18s; } @keyframes swap { from { opacity: .3; } }
+#badges i, #chains { animation: fade .25s .15s backwards; }
+.cta .ic { display: inline-block; width: 1.15em; height: 1.15em; margin-left: .35em; vertical-align: -.2em; stroke-width: 2.8; }
+
 /* 橫向手機：工具列移到右側，面板走捲動 */
 @media (max-height: 480px) and (orientation: landscape) {
   .home { max-width: none; flex-direction: row; align-items: stretch; }
@@ -279,7 +298,9 @@ body.calm .stamp span { animation: stcalm 1.25s both; letter-spacing: .1em; } bo
 .hp b.broke { border-color: color-mix(in srgb, var(--ink) 26%, transparent); opacity: .55; } .hp b.now { box-shadow: 0 0 0 1px var(--bg1), 0 0 12px var(--bad); } .hp b.low:not(.broke) i { animation: hplow .5s ease-in-out infinite alternate; } @keyframes hplow { to { filter: brightness(1.7); } }
 .hp.hit { animation: hphit .26s linear; } .hp.crash { animation: hphit .13s linear 4; } @keyframes hphit { 20% { translate: -5px 2px; } 45% { translate: 5px -2px; } 70% { translate: -3px 1px; } } body.calm .hp { animation: none !important; } body.calm .hp b i { animation: none !important; }
 .hp .grow { animation: hpgrow .6s; } @keyframes hpgrow { 30% { filter: brightness(2) hue-rotate(110deg); } }
-.hud:has(.hp) .cb { top: calc(var(--st) + 88px); } .hud:has(.hp) .np { top: calc(var(--st) + 92px); }
+.hud:has(.hp) .cb { top: calc(var(--st) + 88px); } .hud:has(.hp) .np { top: calc(var(--st) + 92px); } @media (max-height: 480px) and (orientation: landscape) { .hud:has(.hp) .np { top: auto; } }
+.hpm { display: flex; gap: 5px; height: 14px; margin: 12px 0 8px; } .hpm b { flex: 1; transform: skewX(-16deg); overflow: hidden; border-radius: 3px; background: rgb(0 0 0 / .45); } .hpm b.now { outline: 2px solid var(--ink); outline-offset: 1px; } .hpm i { display: block; height: 100%; background: var(--bad); } .hpm .core { flex: 0 0 20%; } .hpm .core i { background: var(--accent); }
+.res .note { margin: 0; text-wrap: balance; } .res .hpm ~ .nums { margin: 10px 0 14px; }
 .kinds[hidden] { display: none; }
 /* 配樂選單 */
 .bossh { margin-top: 14px; } .phs { display: flex; gap: 6px; margin: 0 0 8px; } .phs .chip { flex: 1; justify-content: center; padding: 0 8px; font-size: 15px; }
@@ -300,8 +321,8 @@ body.calm .stamp span { animation: stcalm 1.25s both; letter-spacing: .1em; } bo
 /* 文字特效：fx0 起跳，疊越多次越強 */
 #calls { position: fixed; inset: 0; pointer-events: none; z-index: 6; }
 .notes { position: absolute; left: 0; right: 0; bottom: calc(var(--sb) + 112px); display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.note { position: relative; display: flex; align-items: baseline; gap: 7px; max-width: calc(100vw - 48px); padding: 3px 2px 7px; font-size: 17px; line-height: 1.35; color: var(--ink); text-align: center; text-wrap: balance; animation: noteIn .32s var(--out); }
-.note, .big { text-shadow: 0 0 3px var(--bg1), 0 0 3px var(--bg1), 0 0 7px var(--bg1), 0 0 12px var(--bg1); }
+.notes .note { position: relative; display: flex; align-items: baseline; gap: 7px; max-width: calc(100vw - 48px); padding: 3px 2px 7px; font-size: 17px; line-height: 1.35; color: var(--ink); text-align: center; text-wrap: balance; animation: noteIn .32s var(--out); }
+.notes .note, .big { text-shadow: 0 0 3px var(--bg1), 0 0 3px var(--bg1), 0 0 7px var(--bg1), 0 0 12px var(--bg1); }
 .note .ic { width: 20px; height: 20px; align-self: center; color: var(--accent); flex: none; } .note b { font-weight: 400; font-size: 21px; color: var(--accent); font-variant-numeric: tabular-nums; }
 .note i { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--accent); transform-origin: 0 50%; animation: cbtime 15s linear forwards; }
 .note.again { animation: noteHit .3s var(--out); } .note.out { opacity: 0; transition: opacity .24s; }
@@ -314,7 +335,7 @@ body:has(.home) .notes { bottom: auto; top: calc(var(--st) + 150px); } body:has(
 @media (max-height: 480px) and (orientation: landscape) {
   .notes { bottom: calc(var(--sb) + 10px); } body:has(.sheet .res) .notes { top: calc(var(--st) + 14px); right: calc(46vw + var(--sr) + 14px); }
   /* 核心戰：兩側空著，通知放左邊連擊底下，完美放右邊愛心底下，都不壓到跑道 */
-  body.duel .notes { bottom: auto; top: calc(var(--st) + 146px); left: calc(var(--sl) + 18px); right: auto; align-items: flex-start; } body.duel .big:not([data-k=knock]) { top: calc(var(--st) + 84px); left: auto; right: calc(var(--sr) + 18px); translate: 0 -50%; font-size: 24px; }
+  body.duel .notes { bottom: auto; top: calc(var(--st) + 146px); left: calc(var(--sl) + 18px); right: auto; align-items: flex-start; } body.duel .big:not([data-k=knock]) { top: calc(var(--st) + 84px); left: auto; right: calc(var(--sr) + 30px); translate: 0 -50%; font-size: 24px; }
 }
 @keyframes noteIn { from { opacity: 0; transform: translateY(10px); } } @keyframes noteHit { 0% { transform: scale(1.16); } }
 .big { position: absolute; left: 50%; top: var(--big, 150px); translate: -50% -50%; display: flex; align-items: baseline; gap: .22em; white-space: nowrap; font-size: 30px; line-height: 1.1; color: var(--ink); animation: big 1.1s var(--out) both; } .big b { font-weight: 400; font-size: 1.18em; font-variant-numeric: tabular-nums; }
