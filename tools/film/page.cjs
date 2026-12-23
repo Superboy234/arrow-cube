@@ -1,6 +1,6 @@
 // 在遊戲頁面裡演出一個鏡頭：載入關卡、佈置構圖、逐格執行動作與鏡頭。
 (() => {
-  const SFX = ['press', 'ui', 'fly', 'pair', 'hit', 'thud', 'locked', 'unlockChime', 'face', 'fuse', 'burn', 'pierceReady', 'pierce', 'rushTick', 'rushNext', 'medal', 'win', 'star', 'lose', 'strike', 'slip', 'warn', 'shield', 'shatter', 'heart', 'repel', 'regrow', 'reroute', 'clang', 'leadTo'];
+  const SFX = ['press', 'ui', 'fly', 'pair', 'hit', 'thud', 'locked', 'unlockChime', 'face', 'fuse', 'burn', 'pierceReady', 'pierce', 'rushTick', 'rushNext', 'medal', 'win', 'star', 'lose', 'strike', 'slip', 'warn', 'shield', 'shatter', 'heart', 'repel', 'regrow', 'reroute', 'clang', 'leadTo', 'ignite', 'rank', 'snap'];
   // 只影響配樂，錄影時不必理會；配樂的起伏由 shots.cjs 的 MUSIC 決定
   const SKIP = ['hush', 'sink', 'clear', 'volumes'];
   const CSS = `
@@ -39,7 +39,7 @@
       const all = '箭頭方塊superboy234.github.io/arrow-cube';
       await Promise.race([document.fonts.load('40px Huninn', all), __film.real(8000)]);
       snd.unlock = () => {}; snd.beat = () => film.beat(); snd.play = () => {}; for (const k of SKIP) snd[k] = () => {};
-      const { SONGS } = await import('/src/audio.ts'); Object.defineProperty(snd, 'track', { get: () => 'boss' }); Object.defineProperty(snd, 'tune', { get: () => SONGS.boss }); snd.toBeat = () => null; snd.go = () => {}; snd.place = () => ({ lead: film.place?.() ?? 0, body: film.place?.() ?? -Infinity });
+      const { SONGS } = await import('/src/audio.ts'); Object.defineProperty(snd, 'track', { get: () => FILM.SONGS.b.id }); Object.defineProperty(snd, 'tune', { get: () => SONGS[FILM.SONGS.b.id] }); snd.toBeat = () => null; snd.go = () => {}; snd.place = () => ({ lead: film.place?.() ?? 0, body: film.place?.() ?? -Infinity });
       Object.defineProperty(snd, 'bpm', { get: () => film.shot.loop ? FILM.SONGS.b.bpm : FILM.beatAt(film.t).bpm });
       for (const k of SFX) if (typeof snd[k] === 'function') snd[k] = (...a) => { if (!film.mute) film.log.push([film.t, k, a]); };
       const { MEDALS } = await import('/src/medals.ts'); for (const m of MEDALS) d.medals[m.id] = 1; Object.assign(d.seen, { mboss: 1, duel: 1, marks: 9, twist: 1 });

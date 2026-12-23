@@ -41,9 +41,9 @@
 
 <div align="center">
 
-<a href="docs/trailer.mp4?raw=true"><img src="docs/trailer-poster.jpg" width="100%" alt="播放預告片：核心戰打到一半，箭沿著四條軌道飛下來"></a>
+<a href="https://superboy234.github.io/arrow-cube/film/trailer.mp4"><img src="docs/trailer-poster.jpg" width="100%" alt="播放預告片：核心戰打到一半，光圈從四周收向核心"></a>
 
-**[▶ 預告片](docs/trailer.mp4?raw=true)** · [直式版](docs/trailer-vertical.mp4?raw=true) · [English](docs/trailer-en.mp4?raw=true)（33 秒，有聲音，點了會下載）
+**[▶ 預告片](https://superboy234.github.io/arrow-cube/film/trailer.mp4)** · [直式版](https://superboy234.github.io/arrow-cube/film/trailer-vertical.mp4) · [English](https://superboy234.github.io/arrow-cube/film/trailer-en.mp4)（35 秒，有聲音）
 
 <sub>預告片和動圖都是遊戲實際畫面，預告片另外加了黑邊與景深，配樂是遊戲裡的曲子。橫幅是拿其中一關重新打光算的。</sub>
 
@@ -101,7 +101,7 @@ Boss 戰固定用立方，其他玩法都能換盤面。
 <table>
   <tr>
     <td width="50%"><img src="docs/loop-counter.webp" width="100%" alt="Boss 用紅圈鎖定一支箭，搶先放走它就能反擊"></td>
-    <td width="50%"><img src="docs/loop-core.webp" width="100%" alt="核心戰：跟著曲子，把四條軌道上的箭打回去"></td>
+    <td width="50%"><img src="docs/loop-core.webp" width="100%" alt="核心戰：光圈從四周收向核心，跟著曲子打回去"></td>
   </tr>
   <tr>
     <td align="center">反擊</td>
@@ -112,7 +112,7 @@ Boss 戰固定用立方，其他玩法都能換盤面。
 1. 清空一面就打破那面外牆。內層的箭會撞上還沒打破的外牆，所以先拆哪一面有差。
 2. 外圈集滿氣，Boss 就出招。**鎖定**：期限內放走被圈住的箭就能反擊，前面有擋路的要先搬開；來不及扣一顆心。**護盾**：張開時先停手，硬放會被彈回來扣心。它還會放彎道、打開稜線、把箭補回來。
 3. 最後一層不會一面一面開，而是隨著箭變少，整顆越裂越多。
-4. 箭全部清空後打核心戰，大約一分鐘：跟著曲子點、滑、按住轉彎、兩手一起按，把四條軌道上的箭打回去，越後面越快。漏太多會被震開，外殼長回一部分，打過的段落不用重來。
+4. 箭全部清空後打核心戰，大約一分鐘：光圈從四周收向核心，跟著曲子點、滑、按住，左右拇指各管一邊，越後面越快。打到一半核心會變形，光圈跟著換樣子。漏太多會被震開，外殼長回一部分，打過的段落不用重來。
 
 難度越高、打得越深、破的面越多，出招越勤。自選的極限難度有三層，其他難度兩層；極限的核心打爆一次還不算完。
 

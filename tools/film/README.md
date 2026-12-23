@@ -8,7 +8,9 @@ node tools/film.cjs art            # 只做主視覺與分享圖
 DRAFT=1 node tools/film.cjs wide   # 低格率試片，放在 node_modules/.cache/film，不動 docs/
 ```
 
-不用先建置，也不用另外開伺服器，工具會自己處理。
+不用先建置，也不用另外開伺服器，工具會自己處理。分鏡照 1.20.0 的核心戰與 Boss 曲寫，更舊的版本拍不了。
+
+暫存的鏡頭在 `node_modules/.cache/film`，`npm ci` 會一起清掉；想留著就用 `TMP_DIR` 指到別處。
 
 **需要**：Playwright 與 Chromium、ffmpeg（沒裝就 `pip install imageio-ffmpeg`，再用 `FFMPEG=` 指到它的執行檔）。
 
@@ -22,6 +24,7 @@ DRAFT=1 node tools/film.cjs wide   # 低格率試片，放在 node_modules/.cach
 | `ART` | 只做其中幾張：`banner`、`banner-en`、`og` |
 | `BASE` | `1` 會重算橫幅的底圖。底圖已經定案，平常只重算片名 |
 | `OUT` | 成品放到別的資料夾，不動 `docs/` |
+| `TMP_DIR` | 暫存鏡頭放哪裡 |
 | `SHOTS` | 只補拍這幾個鏡頭，其他沿用上次的；填 `none` 就只重剪、重混音 |
 
 ## 檔案
@@ -57,4 +60,4 @@ DRAFT=1 node tools/film.cjs wide   # 低格率試片，放在 node_modules/.cach
 ## GitHub 的限制（2026/12 實測）
 
 - README 裡的動態 WebP 用相對路徑就能顯示。
-- 倉庫裡的 mp4 沒有預覽，檔案再小也一樣，點了只會下載。想在網頁上直接播，要放到 GitHub Pages，而且不能放進 `public/`，那裡的檔案會被 service worker 全部預先下載。
+- 倉庫裡的 mp4 沒有預覽，檔案再小也一樣，點了只會下載。README 的影片連結因此指向 GitHub Pages：`pages.yml` 在建置之後才把 `docs/trailer*.mp4` 複製到 `dist/film/`。不要放進 `public/`，那裡的檔案會被 service worker 全部預先下載。
