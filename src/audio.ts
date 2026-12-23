@@ -627,7 +627,7 @@ export class Sound {
   /** 必須在使用者手勢內呼叫 */
   unlock() {
     if (!this.ctx) { try { this.open(this.early ??= this.make()); } catch { return; } } // 還沒準備好就點了，照舊當場建
-    this.opened = true;
+    this.opened = true; this.away = false;
     const c = this.ctx as AudioContext;
     if (c.state !== 'running') void c.resume().catch(() => {});
   }
@@ -643,8 +643,10 @@ export class Sound {
     const go = () => { if (this.ctx) return; const t = performance.now(); while (!this.room && performance.now() - t < 3) { const x = it.next(); if (x.done) this.room = x.value; } setTimeout(this.room ? () => this.open(c) : go, 12); };
     go();
   }
-  suspend() { const c = this.ctx as AudioContext | null; if (c?.state === 'running') void c.suspend(); }
-  resume() { const c = this.ctx as AudioContext | null; if (c && this.opened && c.state !== 'running') void c.resume().catch(() => {}); }
+  /** 切到背景的期間不排音效，不然回來那一刻會一次全響 */
+  away = false;
+  suspend() { this.away = true; const c = this.ctx as AudioContext | null; if (c?.state === 'running') void c.suspend(); }
+  resume() { this.away = false; const c = this.ctx as AudioContext | null; if (c && this.opened && c.state !== 'running') void c.resume().catch(() => {}); }
 
   private gain(v: number, ...to: AudioNode[]) { const n = this.ctx!.createGain(); n.gain.value = v; for (const x of to) n.connect(x); return n; }
   private echo(beat: number, ...to: AudioNode[]) {
@@ -1867,7 +1869,7 @@ export class Sound {
   private hat(t: number, v: number) { this.nz(t, 0.06, v * 1.4, 'bandpass', 6200, 0.6, this.deck.dry, 0.006); }
 
   // ── 音效 ──（音高一律取自正在響的和弦）
-  private get ok() { return !!this.ctx && this.opened && this.sfxVol > 0.001; }
+  private get ok() { return !!this.ctx && this.opened && !this.away && this.sfxVol > 0.001; }
   private get now() { return this.ctx!.currentTime + 0.001; }
   /** 依序敲和弦音 [第幾個音, 延遲秒數] */
   private run(t: number, v: number, notes: [number, number][], spread = 0) { const n = notes.length; notes.forEach(([i, d], j) => this.kalimba(this.tone(i, t), t + d, v * 0.55, n > 1 ? (j / (n - 1) - 0.5) * spread : 0, this.sfxWet, 0.45)); }

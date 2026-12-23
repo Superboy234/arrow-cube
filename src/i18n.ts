@@ -78,6 +78,8 @@ const T = {
   mods: ['玩法', 'Mode'], m0: ['經典', 'Classic'], m0D: ['點一下，讓它飛走', 'Tap to send it off'], mlock: ['鑰匙', 'Keys'], mlockD: ['先找到帶鑰匙的箭，才能打開鎖住的', 'Find the key arrow to open the padlock'], mpair: ['連動', 'Pairs'], mpairD: ['綁在一起的兩支要同時飛走', 'Chained arrows must leave together'], mturn: ['彎道', 'Curves'], mturnD: ['箭經過彎道會轉 90 度', 'Curves turn passing arrows by 90°'], mvolley: ['齊發', 'Volley'], mvolleyD: ['連放四支同色，換一次同色齊發', 'Four of a colour in a row earn a volley'], mreverse: ['掉頭', 'Reverse'], mreverseD: ['有三次機會讓箭從尾巴飛走', 'Three times, an arrow may leave tail first'],
   
   timeUp: ['時間到', 'Time’s up'], score: ['分數', 'Score'], cubes: ['方塊', 'Cubes'], newBest: ['新紀錄', 'New best'], bestIs: ['最佳 {n}', 'Best {n}'], gotMedal: ['成就：{n}', 'Medal: {n}'],
+  parry: ['擋下的招', 'Locks beaten'], bAt: ['第 {k} 層還剩 {n} 支，裡面還有 {m} 層和核心', 'Layer {k}: {n} arrows left. {m} more inside, then the core'], bLast: ['最後一層，再放 {n} 支就露出核心', 'Last layer: {n} more arrows to reach the core'], bRound: ['核心復活後的外殼，還剩 {n} 支', 'The revived core’s shell: {n} arrows left'],
+  bHurt: ['掉了 {n} 顆心', 'Hearts lost: {n}'], bKnock: ['被震開 {n} 次', 'Knocked back: {n}'], bClean: ['沒掉心，也沒被震開', 'No hearts lost, never knocked back'],
   again2: ['復活', 'Revived'],
   a_counter: ['以牙還牙', 'Payback'], a_counterD: ['反擊 Boss 20 次', 'Counter a boss 20 times'], a_boss10: ['拆殼專家', 'Shell specialist'], a_boss10D: ['打贏 10 場 Boss 戰', 'Win 10 boss fights'],
   a_steady: ['穩住', 'Hold the line'], a_steadyD: ['核心戰一次都沒被震開', 'Beat a core without being knocked back'], a_pure: ['一滴血都別想', 'Not a scratch'], a_pureD: ['打贏 Boss，一顆心都沒掉', 'Beat a boss without losing a heart'],
