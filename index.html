@@ -16,12 +16,28 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:type" content="website">
 <style>
-#boot{position:fixed;left:50%;top:calc(50% - 49px);width:84px;height:84px;margin:-42px;color:var(--accent,#ffd267);transition:opacity .4s;animation:boot 1.5s ease-in-out infinite}
-#boot.off{opacity:0!important;animation:none}
-@keyframes boot{50%{transform:translate(5px,-5px) scale(1.07);opacity:.72}}
-@media (prefers-reduced-motion:reduce){#boot{animation:none}}
+/* 開場線框：照 insets、refit、鏡頭算，要一起改（HANDOFF）。.link 分享連結，.flat 沒有立方體 */
+#boot{position:fixed;inset:0;container-type:size;color:var(--accent,#ffd267);transition:opacity .35s}
+#boot.off{opacity:0}
+#boot div{--p:390px;--w:max(760px,92cqh);--cap:calc(max(76px,9.6cqh)*var(--size,1));--u:min((min(100cqw,var(--w)) - 28px)/8.1406,max(120px,100cqh - var(--p) - var(--st) - var(--sb))/8.4004,var(--cap));--x:0px;--y:calc((var(--st) - var(--sb))/2 - 49px);position:absolute;left:50%;top:50%;transform-style:preserve-3d;transform:perspective(216.574cqh) translate(var(--x),var(--y)) rotateX(-.56rad) rotateY(-.68rad)}
+.link #boot div{--p:calc(204px + var(--run,0px));--y:calc((var(--st) - var(--sb))/2 - 10px - var(--run,0px)/2)}
+.flat #boot p{box-shadow:none}
+#boot p{--f:0;--half:calc(var(--u)*2.5);position:absolute;width:calc(var(--half)*2);height:calc(var(--half)*2);margin:calc(var(--half)*-1);display:grid;grid:repeat(5,1fr)/repeat(5,1fr);place-items:center;border-radius:calc(var(--u)*.2);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,currentColor 45%,transparent);transform:translateZ(var(--half))}
+#boot p+p{--f:5;transform:rotateY(90deg) translateZ(var(--half)) rotate(-90deg)}
+#boot p+p+p{--f:10;transform:rotateX(90deg) translateZ(var(--half)) rotate(90deg)}
+#boot i{--n:0;--r:180deg;grid-area:1/3;width:54%;height:50%;background:currentColor;clip-path:polygon(50% 0,100% 100%,50% 76%,0 100%);transform:rotate(var(--r));opacity:.2;animation:1.5s calc((var(--f) + var(--n))*.1s - 1.5s) infinite;animation-name:var(--boot,boot)}
+#boot i+i{--n:1;grid-area:2/3}
+#boot i+i+i{--n:2;--r:135deg;grid-area:3/3}
+#boot i+i+i+i{--n:3;--r:90deg;grid-area:3/4}
+#boot i+i+i+i+i{--n:4;grid-area:3/5}
+@keyframes boot{0%{opacity:1}45%{opacity:.2}}
+@media (max-height:480px) and (orientation:landscape){.link #boot div{--p:32px;--y:calc((var(--st) - var(--sb))/2)}:not(.link)>body #boot div{--r:calc(min(380px,44cqw) + 24px);--u:min((min(83cqw - var(--r),var(--w)) - 28px)/8.1406,max(120px,100cqh - 32px)/8.4004,var(--cap));--x:calc((17cqw - var(--r))/2);--y:0px}}
+@media (min-width:1000px) and (min-height:560px) and (orientation:landscape){:not(.link)>body #boot div{--u:min((min(min(100cqw,1240px) - 496px,var(--w)) - 28px)/8.1406,max(120px,100cqh - 128px)/8.4004,var(--cap));--x:-224px;--y:0px}}
+@media (prefers-reduced-motion:reduce){#boot i{animation:none}}
 </style>
-<script>var k;try{k=JSON.parse(localStorage['arrow-cube-look']);for(var n in k.v)document.documentElement.style.setProperty(n,k.v[n]);document.querySelector('meta[name=theme-color]').content=k.v['--bg0']}catch(e){}</script>
+<script>var k;try{k=JSON.parse(localStorage['arrow-cube-look']);for(var n in k.v)document.documentElement.style.setProperty(n,k.v[n]);document.querySelector('meta[name=theme-color]').content=k.v['--bg0'];document.documentElement.style.setProperty('--size',(k.n||5)/5)}catch(e){}
+// 分享連結：線框排到關卡的位置，--size 是格數除以五（照 levels.ts），--run 是齊發多讓的那一行
+var m=/^#(?:free-(\w+)-([0-3])-\w+-?(\d*)|daily-\d|journey-([1-9]\d*))/.exec(location.hash),j,c,x,s=document.documentElement;if(m){j=m[4]-1;c=j/10|0;j%=10;x=[0,5,9,5,13,8,17,12,20,30][j]/100;x=c?(1-Math.exp(-c*.3))*.74+x:x*.9;s.className='link'+(/^(flat|pic)$/.test(m[1])||c&&j==5?' flat':'');if(m[3]==8)s.style.setProperty('--run','40px');s.style.setProperty('--size',(m[1]?[4,5,6,m[3]==32?6:8][m[2]]:!m[4]?6:m[4]==1?2:Math.round(3+5*x))/5)}</script>
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/huninn-home.woff2">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
@@ -30,15 +46,16 @@
 <body class="boot">
 <div id="bg"><canvas id="b"></canvas></div>
 <svg id="ring" aria-hidden="true"><circle/><circle/></svg>
-<label id="field"><canvas id="c"></canvas><input id="sw" type="checkbox" switch tabindex="-1" aria-hidden="true"></label>
+<label id="field"><canvas id="c" class="dim"></canvas><input id="sw" type="checkbox" switch tabindex="-1" aria-hidden="true"></label>
 <svg id="mark" aria-hidden="true"></svg>
 <canvas id="duel" aria-hidden="true"></canvas>
 <div id="badges" aria-hidden="true"></div>
 <div id="fx" aria-hidden="true"></div>
 <div id="calls" aria-hidden="true"><div class="notes"></div></div>
 <svg id="halt" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
-<svg id="boot" viewBox="96 90 338 338" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M132 392V262a78 78 0 0 1 78-78h130" stroke-width="54"/><path d="M322 104l92 80-92 80z" fill="currentColor" stroke-width="26"/></svg>
-<div id="ui"><main class="home"><header><div><h1 class="logo">箭頭方塊<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4"/></svg></h1><p></p></div></header></main></div>
+<div id="boot" aria-hidden="true"><div><p><i></i><i></i><i></i><i></i><i></i></p><p><i></i><i></i><i></i><i></i><i></i></p><p><i></i><i></i><i></i><i></i><i></i></p></div></div>
+<!-- 看不見的版本號與選單只用來佔位，標題一開始就在最後的位置；結構跟 goHome 一樣，改了要一起改 -->
+<div id="ui"><main class="home"><header><div><h1 class="logo">箭頭方塊<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4"/></svg></h1><p></p><button class="ver">&nbsp;</button></div></header><nav inert aria-hidden="true"><button class="go"><span>&nbsp;<small>&nbsp;</small></span></button><div class="tri"><button>&nbsp;<small>&nbsp;</small></button><button>&nbsp;<small>&nbsp;</small></button><button>&nbsp;<small>&nbsp;</small></button><button>&nbsp;<small>&nbsp;</small></button><button>&nbsp;<small>&nbsp;</small></button><button>&nbsp;<small>&nbsp;</small></button></div></nav></main></div>
 <script>document.querySelector('.home p').textContent=k&&k.t||(/^zh/i.test(navigator.language)?'讓每一支箭都飛出去':'Let every arrow fly')</script>
 <div id="fps" aria-hidden="true" hidden></div>
 <div id="live" role="status" aria-live="polite"></div>

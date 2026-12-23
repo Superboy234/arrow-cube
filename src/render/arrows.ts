@@ -117,7 +117,7 @@ const PT = 6; // 參數貼圖每支箭幾格
 const HEADER = /* glsl */`
 attribute vec4 aO; attribute vec4 aQ; attribute vec3 aN; attribute vec3 aT; attribute vec4 aS; attribute float aId;
 uniform highp sampler2D uPar; uniform highp sampler2D uPath; uniform int uMove; uniform vec2 uSk;
-vec3 gP, gN, gT; vec4 gU, gS, gC, gF; float gH; bool gOff; // 位置、法線、前進方向、面法線與影子濃度、（弧長、橫向、影子濃淡、身 0..1 頭 1..2）、顏色與強調、狀態、離面高度
+vec3 gP, gN, gT; vec4 gU, gS, gC, gF; float gH, gK; bool gOff; // 位置、法線、前進方向、面法線與影子濃度、（弧長、橫向、影子濃淡、身 0..1 頭 1..2）、顏色與強調、狀態、離面高度、縮放
 vec3 fP, fT, fN;
 vec3 axis(float k){ float a = floor(k * 0.5); return vec3(equal(vec3(a), vec3(0.0, 1.0, 2.0))) * (1.0 + 4.0 * a - 2.0 * k); }
 vec4 node(int j, int k){ j = j * 2 + k; return texelFetch(uPath, ivec2(j & 255, j >> 8), 0); }
@@ -133,7 +133,7 @@ void at(float s, int j, int last){
 void arrow(){
   int id = int((uMove > 0 ? aId : aS.w * 32767.0) + 0.5);
   vec4 A = texelFetch(uPar, ivec2(0, id), 0); gOff = uMove == 0 && A.z < 0.5;
-  gP = gT = vec3(0.0); gN = vec3(0.0, 0.0, 1.0); gU = gS = gC = gF = vec4(0.0); gH = 0.0; if (gOff) return;
+  gP = gT = vec3(0.0); gN = vec3(0.0, 0.0, 1.0); gU = gS = gC = gF = vec4(0.0); gH = 0.0; gK = A.x; if (gOff) return;
   vec4 B = texelFetch(uPar, ivec2(1, id), 0), C = texelFetch(uPar, ivec2(2, id), 0); float hs = C.w;
   if (uMove == 0) {
     gP = position + aO.xyz * A.x + aN * 0.012; gN = aQ.xyz; gT = aT; gU = vec4(aN, aO.w); gH = dot(aO.xyz, aN) * A.x + 0.012;
@@ -294,7 +294,7 @@ const shadowMat = () => new ShaderMaterial({
     varying vec3 vC; varying float vE; varying float vA; varying float vG;
     void main(){
       arrow(); vC = gC.rgb; vG = gC.a; float g = min(1.0, abs(vG) * 1.6);
-      vE = gS.z; vA = gU.w * (1.0 - 0.6 * gF.w); ${OUT}
+      vE = gS.z; vA = gU.w * (1.0 - 0.6 * gF.w) * smoothstep(0.05, 0.7, gK); ${OUT} // 箭縮著的時候影子也淡掉
       vec3 o = gN - gU.xyz * dot(gN, gU.xyz); float ol = length(o); o = ol > 0.01 ? o / ol : vec3(0.0);
       vec3 p = gP - gU.xyz * (gH - 0.012 - 0.006 * g) + o * (1.0 - gS.z) * mix(0.12, 0.075, g);
       vec3 up = normalize(normalMatrix * gU.xyz);
@@ -365,6 +365,8 @@ export class Arrows {
     this.tex.uLight.value.set(t.light.key[0], t.light.key[1], 0.62).normalize(); this.sMat.uniforms.uTint.value.set(...(t.dark ? [0.10, 0.50, 0.55] : [0.55, 0.55, 0.75]) as [number, number, number]);
     this.sMat.uniforms.uCol.value.set(t.dark ? new Color(t.face).multiplyScalar(0.12) : new Color(t.ink)); this.sMat.uniforms.uA.value = t.dark ? 0.42 : 0.26;
   }
+  /** 換主題會變的值，給場景慢慢滑過去 */
+  get dyes() { const t = this.tex, s = this.sMat.uniforms, o = this.oMat.uniforms; return [t.uFaceC, t.uLock, t.uLight, s.uTint, s.uCol, s.uA, s.uGlow, s.uBad, o.uGlow, o.uBad]; }
   /** 方塊的半邊長，用來判斷背面的箭有沒有被殼蓋住；0 為不判斷 */
   set half(v: number) { this.tex.uHalf.value = v; }
   /** 換樣式要重烘一次靜止的頂點 */

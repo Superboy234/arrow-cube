@@ -20,6 +20,19 @@ await go(() => game.start(game.freeRef('cube', 1, 0, 9), true)); await play(); a
 await go(() => { const g = game.g; game.data.seen.block = 1; game.tap(game.bestFree()); g.level.arrows.map((_, i) => i).filter(i => !g.gone.has(i) && !game.isFree(i)).slice(0, 3).forEach(i => game.tap(i)); }); await p.waitForFunction(() => game.g.over, null, { timeout: 20000 });
 ok('沒心時關掉頁面，進度還留著', await go(() => { const s = game.data.saves.free; return s?.gone.length > 0 && s.hearts === 3 && s.revived; }));
 await p.reload(); await home(); await go(() => game.act('play')); await play(); ok('重新開啟接得回來', await go(() => game.g.gone.size > 0 && game.g.hearts === 3 && game.g.revived)); await go(() => game.act('home')); await home();
+// 接最近玩的那一局；看一眼別關不會弄丟進度
+const two = () => go(() => { for (let k = 0; k < 2; k++) game.tap(game.bestFree()); });
+await go(() => { game.data.next = 6; game.start(game.journeyRef(6), true); }); await play(); await nap(900); await two(); await go(() => game.act('home')); await home();
+await go(() => game.start(game.freeRef('cube', 0, 0, 21), true)); await play(); await nap(900); await two(); await go(() => game.act('home')); await home();
+await go(() => game.act('play')); await play(); ok('首頁接最近玩的那一局，不是旅程', await go(() => game.g.ref.mode === 'free' && game.g.gone.size >= 2)); await go(() => game.act('home')); await home();
+await go(() => game.act('free')); ok('自選有「繼續」可以接回上一局', await p.locator('.sheet [data-a=fback]').count() === 1); await go(() => game.act('close')); await nap(400);
+await go(() => game.start(game.journeyRef(2))); await play(); await nap(600); await two(); await go(() => game.act('home')); await home(); await go(() => game.start(game.journeyRef(6))); await play(); ok('旅程玩到一半去玩別關，原本那局還在', await go(() => game.g.gone.size >= 2)); await go(() => game.act('home')); await home();
+// 面板裡的說明是普通的置中文字，沒有通知的底影
+await go(() => game.act('free')); ok('面板的說明字沒有套到通知的樣式', await go(() => getComputedStyle(document.querySelector('.sheet .note')).textShadow === 'none')); await go(() => game.act('close')); await nap(400);
+// 切到背景：連擊與衝刺的時限順延、音效不排
+await go(() => { window.hide = v => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }; game.act('rush'); }); await play(); await nap(1500); await go(() => game.tap(game.bestFree()));
+const away = await go(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); const f = game.g.lastFly, l = game.rush.left; hide(true); const quiet = game.sound.away; await w(1500); hide(false); return { quiet, back: !game.sound.away, comb: game.g.lastFly - f, left: l - game.rush.left, hold: game.rush.hold - performance.now() }; });
+ok('切到背景：衝刺停住、連擊順延、回來才又有聲音 ' + JSON.stringify(away), away.quiet && away.back && away.comb >= 1400 && away.left < 100 && away.hold > 400); await go(() => game.act('home')); await home();
 // 從連結贏了很後面的關卡
 await go(() => { game.data.next = 4; game.start(game.journeyRef(30), true); }); await play(); await nap(900); await go(() => { const t = setInterval(() => { const i = game.bestFree(); if (i >= 0) game.tap(i); if (!game.g || game.g.gone.size === game.g.level.arrows.length) clearInterval(t); }, 60); });
 await p.waitForFunction(() => document.querySelector('.res'), null, { timeout: 60000 }); ok('贏了遠方的關卡，旅程不會跳過去', await go(() => game.data.next === 4 && game.data.stars[30] > 0 && document.querySelector('.res .cta').dataset.a === 'home'));
@@ -29,6 +42,10 @@ await go(() => { game.data.stats.rush = 0; game.act('rush'); }); await play(); a
 // 鍵盤選箭：Boss 外殼底下的箭選不到；每支都有朗讀
 await go(() => game.start(game.freeRef('cube', 1, 32, 5), true)); await play(); await nap(900);
 const k = await go(() => { const bad = [], say = new Set(); for (let i = 0; i < 24; i++) { document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD', key: 'd', bubbles: true })); const s = game.sel; if (s < 0 || game.stage.covered(s)) bad.push(s); say.add(document.querySelector('[aria-live]').textContent); } return { bad, n: say.size, one: [...say][0], boss: !!game.g.level.layer }; });
+await p.setViewportSize({ width: 844, height: 390 }); await nap(400); ok('手機橫式的 Boss 戰，曲名貼在左下角', await go(() => { const r = document.querySelector('.np span').getBoundingClientRect(); return innerHeight - r.bottom < 40; })); await p.setViewportSize({ width: 390, height: 844 }); await nap(400);
+ok('連擊字變大時，不壓到曲名', await go(async () => { const g = game.g; g.hits = 62; g.lastFly = performance.now(); g.stun = 9e9; game.tap(game.bestFree()); await new Promise(f => setTimeout(f, 700)); return document.querySelector('.np span').getBoundingClientRect().top >= document.querySelector('#cb span').getBoundingClientRect().bottom + 2; }));
+for (const w of [300, 320]) { await p.setViewportSize({ width: w, height: 560 }); await nap(400); ok(`寬 ${w}：Boss 標題不貼愛心，連擊不壓曲名`, await go(async () => { const g = game.g, r = document.createRange(); r.selectNodeContents(document.querySelector('.top .mid')); const gap = document.querySelector('#hearts svg').getBoundingClientRect().left - r.getBoundingClientRect().right; const done = () => getComputedStyle(document.querySelector('.np')).opacity === '0' && !!document.querySelector('#cb .t4'); for (let k = 0; k < 3 && !done(); k++) { g.hits = 62; g.lastFly = performance.now(); g.stun = 9e9; game.tap(game.bestFree()); for (let i = 0; i < 20 && !done(); i++) await new Promise(f => setTimeout(f, 100)); } return gap >= 8 && done() || JSON.stringify([gap, getComputedStyle(document.querySelector('.np')).opacity, document.querySelector('#cb').innerHTML, document.querySelector('.hud').className, game.bestFree()]); }).then(x => (x === true || console.log(x), x === true))); } // 曲名是淡出的，慢的機器要多等一下
+await p.setViewportSize({ width: 390, height: 844 }); await nap(400);
 ok('鍵盤只選得到打得到的箭 ' + k.one, k.boss && !k.bad.length && k.n > 3 && /第 \d+ 支/.test(k.one)); await go(() => game.act('home')); await home();
 // 系統後來才打開減少動態
 await p.emulateMedia({ reducedMotion: 'reduce' }); await nap(300); ok('系統打開減少動態，遊戲跟著變', await go(() => game.data.settings.calm && document.body.classList.contains('calm')));

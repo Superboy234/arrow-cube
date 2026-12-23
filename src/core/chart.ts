@@ -11,7 +11,11 @@ export type Mode = 0 | 1 | 2 | 3;
 type Entry = [part: number, mode: Mode, up?: number];
 interface Bar { c: number[]; b: number; m: [number, number][]; half?: { c: number[]; b: number } }
 /** SONGS 裡一首歌用得到的欄位 */
-export interface Tune { bpm: number; steps: number; seed: number; parts: Bar[][]; form: Entry[]; phases?: Entry[][] }
+export interface Tune {
+  bpm: number; steps: number; seed: number; parts: Bar[][]; form: Entry[]; phases?: Entry[][];
+  /** 放成品音檔的歌：每小節的鼓點（見 src/tracks/），以及核心戰取哪幾小節 [段落, 從, 到, 句型] */
+  hits?: string[]; cut?: { lead: [number, number]; blocks: [Block['id'], number, number, string][] };
+}
 /** 一小節要播什麼；核心階段 sound.duel 就照這張表播，畫面、判定、聲音才會是同一份 */
 export interface Play { part: number; mode: Mode; up: number; bar: number; ph: 0 | 1 | 2 }
 
@@ -36,7 +40,7 @@ export interface Level {
   /** 旋律以外的重音：0 只在正拍補、1 補到八分、2 也補弱拍 */ fill: 0 | 1 | 2; /** 雙押：0 沒有、1 句首、2 每半小節、3 再加陪音 */ pairs: 0 | 1 | 2 | 3;
   /** 每種句型一小節最多幾個音 */ most: Record<string, number>; /** 連續幾個點就要換成滑 */ row: number;
   /** 音符看得到幾秒 */ fall: number; /** 完美、不錯：前後幾秒 */ fine: number; ok: number;
-  /** 漏幾個就挨打；一個完美退回幾個（不錯退一半） */ ring: number; heal: number; /** 太早按、滑錯邊都不罰 */ lax?: boolean;
+  /** 漏幾個就挨打；一個完美退回幾個（不錯退一半） */ ring: number; heal: number; /** 太早按、滑錯邊都不罰 */ lax?: boolean; /** 不會再被震開（core/duel.ts 幫到滿級時） */ safe?: boolean;
 }
 /** 依序：輕鬆配慢、輕鬆、普通、困難、極限、極限配快。設定的「慢」用前一級，「快」用後一級 */
 export const LEVELS: Level[] = [
@@ -56,7 +60,11 @@ const BOOKS = [
   { probe: 'SQEAGEQA', clash: 'GRGBSRXA', press: 'SRGBXGRK', climax: 'WRXRWBGF', finale: 'WSRRWGRF' },
 ];
 /** 主題 → 換一段正面衝突 →（歌太短才有的加壓段）→ 休息段：過場、長音、加速、停住 → 全曲最後也最高的一段 */
-export function arrange({ bpm, steps, form, phases, seed }: Tune, layers: number): { lead: Play[]; blocks: Block[]; barS: number } {
+export function arrange({ bpm, steps, form, phases, seed, cut }: Tune, layers: number): { lead: Play[]; blocks: Block[]; barS: number } {
+  if (cut) { // 段落寫死，跳接點都在小節線上
+    const row = (a: number, z: number): Play[] => Array.from({ length: z - a }, (_, i) => ({ part: (a + i) >> 3, mode: 0, up: 0, bar: (a + i) & 7, ph: 2 })); let from = 0;
+    return { lead: row(...cut.lead), blocks: cut.blocks.map(([id, a, z, pat]) => { const o = { id, from, bars: row(a, z), pat }; from += z - a; return o; }), barS: steps * 15 / bpm };
+  }
   const barS = steps * 15 / bpm, all: { e: Entry; ph: 1 | 2 }[] = phases ? [...phases[1].map(e => ({ e, ph: 1 as const })), ...phases[2].map(e => ({ e, ph: 2 as const }))] : form.map(e => ({ e, ph: 2 as const }));
   const sung = all.filter(x => x.e[1] !== 2), first = sung[0], top = all.length ? sung[sung.length - 1] : first;
   const others = sung.filter(x => x.e[0] !== first.e[0] && x !== top), clash = others.find(x => x.e[1] === 1 && !x.e[2]) ?? others[0] ?? first;
@@ -91,6 +99,10 @@ const QUIET = new Set(['pad', 'oldPad', 'reese', 'nz', 'pump4', 'hat', 'shaker',
  * 送進 deck.lead 的就是主奏，所以曲子在哪裡閉嘴、哪裡多一串音，譜面自動跟著。
  */
 export function listen(id: string, tune: Tune, proto: object, plays: Play[]): Cell[] {
+  if (tune.hits) return plays.flatMap(({ part, bar }) => { // 音檔聽不出音符，直接讀製作時留下的樂譜
+    const { m } = tune.parts[part][bar], h = tune.hits![part * 8 + bar];
+    return Array.from({ length: tune.steps }, (_, k): Cell => { const i = m.findIndex(x => x[0] === k), v = h[k] ?? '0'; return { lead: i < 0 ? 0 : m[i][1], dur: i < 0 ? 0 : (m[i + 1]?.[0] ?? tune.steps) - k, hit: v === 'A' ? 1 : v === '0' ? 0 : +v / 10 }; });
+  });
   const P = proto as Record<string, unknown>, { steps: S, parts, seed } = tune, name = typeof P[id] === 'function' ? id : id.replace(/_r$/, '');
   if (typeof P[name] !== 'function') throw new Error(`沒有 ${id} 的編曲函式`);
   const LEAD = {}, hole: unknown = new Proxy(() => {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'lead' ? LEAD : k === 'amp' ? [hole, LEAD] : hole), apply: () => hole, set: () => true });
