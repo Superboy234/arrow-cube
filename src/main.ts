@@ -953,7 +953,7 @@ function act(a: string) {
       if (!S.zen && once('hintStar')) setCoach('hint', 'hintStar', -1, 4500, true); else g.hints++; // 頭一次不算，順便講清楚
       stage.setHint(i); stage.focus(i); store(); break;
     }
-    case 'tog': { const s = v as Tog; S[s] = !S[s]; if (s === 'awake') void keepAwake(); persist(); applySettings(); if (s === 'haptic' && S.haptic) haptics.smash(); if (s === 'calm' && g.demo) stage.autoSpin = S.calm ? 0 : 0.28; $(`[data-a="${a}"]`, ui).setAttribute('aria-checked', String(S[s])); break; }
+    case 'tog': { const s = v as Tog; S[s] = !S[s]; if (s === 'awake') void keepAwake(); persist(); applySettings(); if (s === 'haptic' && S.haptic) haptics.smash(); if (s === 'calm' && g.demo) stage.autoSpin = S.calm ? 0 : 0.28; $(`[data-a="${a}"]`, ui)?.setAttribute('aria-checked', String(S[s])); break; }
     case 'opt': { const [k, x] = a.split(':').slice(1), o = OPTS[k as Opt]; if (o && (o as readonly string[]).includes(x)) { (S as unknown as Record<string, string>)[k] = x; persist(); applySettings(); choice(`opt:${k}:`, a); } break; }
     case 'full': if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); break;
     case 'backup': backupSheet(); break;
