@@ -26,7 +26,7 @@ async function main() {
       let log; if (keep && fs.existsSync(side)) log = JSON.parse(fs.readFileSync(side, 'utf8'));
       else { log = (await shoot(b, url, q.s, q.fmt, q.out, { every, only: keep ? [Math.round((q.s.to - q.s.at) * 60) - 2] : undefined })).log; fs.writeFileSync(side, JSON.stringify(log)); }
       if (logs[q.fmt]) logs[q.fmt][q.s.id] = log; say(`${++n}/${total} ${q.fmt} ${q.s.id}`); } }));
-    for (const fmt of ['wide', 'tall']) if (on(fmt)) for (const lang of ['zh', 'en']) await film(kids[0], url, fmt, main.filter(s => s.id !== 'title' || lang === 'zh').filter(s => !s.lang || s.lang === lang), logs[fmt], lang);
+    for (const fmt of ['wide', 'tall']) if (on(fmt)) for (const lang of ['zh', 'en']) await film(kids[0], url, fmt, main.filter(s => !s.lang).map(s => main.find(x => x.id === s.id + '-' + lang) ?? s), logs[fmt], lang);
     if (on('loops')) for (const l of FILM.LOOPS) loop(l);
     if (on('poster') || on('wide')) { const f = path.join(TMP, 'wide-duel2.mp4'); if (fs.existsSync(f)) { await require('./film/art.cjs').poster(kids[0], url, f, 1.5, path.join(OUT, 'trailer-poster.jpg')); say('trailer-poster.jpg'); } }
     if (on('art')) await require('./film/art.cjs').art(kids[0], url, { on, out: process.env.OUT || (DRAFT ? TMP : null), say });

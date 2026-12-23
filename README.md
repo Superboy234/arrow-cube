@@ -1,7 +1,7 @@
 <div align="center">
 
 <a href="https://superboy234.github.io/arrow-cube/">
-  <img src="docs/banner.jpg" width="100%" alt="箭頭方塊：半透明的方塊懸在日蝕前的水面上，幾支箭正往外飛">
+  <img src="docs/banner.jpg" width="100%" alt="箭頭方塊：片名由一支支箭排成，旁邊是懸在日蝕前的半透明方塊，幾支箭正往外飛">
 </a>
 
 <h1>箭頭方塊</h1>
@@ -43,7 +43,7 @@
 
 <a href="docs/trailer.mp4?raw=true"><img src="docs/trailer-poster.jpg" width="100%" alt="播放預告片：核心戰打到一半，箭沿著四條軌道飛下來"></a>
 
-**[▶ 預告片](docs/trailer.mp4?raw=true)** · [直式版](docs/trailer-vertical.mp4?raw=true)（48 秒，有聲音，點了會下載）
+**[▶ 預告片](docs/trailer.mp4?raw=true)** · [直式版](docs/trailer-vertical.mp4?raw=true) · [English](docs/trailer-en.mp4?raw=true)（33 秒，有聲音，點了會下載）
 
 <sub>預告片和動圖都是遊戲實際畫面，預告片另外加了黑邊與景深，配樂是遊戲裡的曲子。橫幅是拿其中一關重新打光算的。</sub>
 

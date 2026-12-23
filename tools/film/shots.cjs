@@ -104,8 +104,8 @@
   };
   /** 被鎖定的準備，動圖用 */
   H.lock = async () => { film.mute = true; for (const i of H.order([...H.onFace(4), ...H.onFace(2)])) { game.g.stun = 99; game.fire(i); } await film.warm(3.5); film.mute = false; Object.assign(game.g, { stun: 0, turn: 0, hits: 0, charge: 0.9999 }); await film.warm(0.05); };
-  /** 其他語言只有片名那一鏡不同，另外拍一份 */
-  SHOTS.push({ ...SHOTS.find(s => s.id === 'title'), id: 'title-en', lang: 'en' });
+  /** 畫面上有字的鏡頭與片名，每種語言各拍一份，其他共用。代號後面加 -en */
+  for (const id of ['combo', 'smash', ...DUEL.map((_, k) => 'duel' + (k + 1)), 'title']) SHOTS.push({ ...SHOTS.find(s => s.id === id), id: id + '-en', lang: 'en' });
   const api = { DUEL, DUEL_AT: B(DUEL_BAR), DUEL_LEVEL, SONGS, SHOTS, MUSIC, H, END, TB, TC, B, beatAt, beatB, ease, mix, out, Y, P };
   if (typeof module !== 'undefined') module.exports = api; else root.FILM = api;
 })(typeof window === 'undefined' ? globalThis : window);

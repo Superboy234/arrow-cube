@@ -48,11 +48,11 @@ DRAFT=1 node tools/film.cjs wide   # 低格率試片，放在 node_modules/.cach
 
 ## 加一種語言
 
-影片裡沒有說明文字，只有片名要換。
+影片裡的字只有片名，和遊戲介面的連擊、清空一面。
 
 1. `logo.cjs` 的 `NAMES` 加一行，寫片名怎麼分行。
 2. 還沒有的字補進 `GLYPHS`：每支箭一條折線，最後一點是箭尖。比中文字窄的，寬度寫在 `WIDE`。
-3. `shots.cjs` 照 `title-en` 加一份片名鏡頭，`film.cjs` 的語言清單與 `art.cjs` 的 `JOBS` 各加一筆。
+3. `shots.cjs` 最後那個迴圈照 `-en` 再拍一份，`film.cjs` 的語言清單與 `art.cjs` 的 `JOBS` 各加一筆。遊戲本身也要有那個語言。
 
 ## GitHub 的限制（2026/12 實測）
 
