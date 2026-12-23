@@ -118,6 +118,8 @@ const effort = (h: number, p: number) => {
   return p < 0.45 ? a + (b - a) * Math.sin(p / 0.9 * Math.PI) : 1.1 + (b - 1.1) * Math.cos((p - 0.45) / 1.1 * Math.PI);
 };
 const FLIPS = 180;
+/** 會從開口翻過去的路線（只有翻稜關有） */
+const over = (t: Topo, head: number, ray: number[]) => !!t.gate && ray.some(c => t.nor[c] !== t.nor[head]);
 
 /** 頭尾對調：箭身一格都不動，只換哪一頭是箭鏃，用幾局模擬把找箭的難度曲線拉向目標。回傳品質分 */
 function turn(spec: Spec, t: Topo, arrows: Arrow[], rays: number[][], occ: Int32Array, r: Rng): number {
@@ -130,6 +132,7 @@ function turn(spec: Spec, t: Topo, arrows: Arrow[], rays: number[][], occ: Int32
   /** 並排同向的箭鏃：[i*2+方向, j*2+方向] */
   const pairs: [number, number][] = []; { const at = new Map<number, number[]>(); opt.forEach((o, i) => o.forEach((x, k) => { if (x) at.set(x.head, [...at.get(x.head) ?? [], i * 2 + k]); })); opt.forEach((o, i) => o.forEach((x, k) => { if (x) for (let d = 0; d < 6; d++) { const e = t.next[x.head * 6 + d]; if (e >= 0 && d >> 1 !== x.dir >> 1) for (const q of at.get(e >> 3) ?? []) if (q >> 1 > i && opt[q >> 1][q & 1]!.dir === x.dir) pairs.push([i * 2 + k, q]); } })); }
   const goal = arrows.map((_, i) => Math.log(effort(h, i / last))), side = new Uint8Array(N), can = [...arrows.keys()].filter(i => opt[i][1]);
+  const hops = opt.map(o => o.map(x => +(!!x && over(t, x.head, x.ray)))), need = (t.gate?.size ?? 0) * 0.9;
   const cnt = new Int32Array(N), list = Array.from({ length: 6 }, () => new Int32Array(N)), fn = new Int32Array(6), ln = new Int32Array(6);
   const judge = (): number => {
     let err = 0, x = 0x9e3779b9, seen = 0, rim = 0;
@@ -156,8 +159,9 @@ function turn(spec: Spec, t: Topo, arrows: Arrow[], rays: number[][], occ: Int32
         for (const e of frees[i]) if (side[e >> 1] === (e & 1) && !--cnt[e >> 1]) { const g = face[e >> 1][e & 1]; list[g][fn[g]++] = e >> 1; }
       }
     }
+    let hop = 0; if (t.gate) for (let i = 0; i < N; i++) hop += hops[i][side[i]]; // 口開得少，每個口至少要有一兩支會用到
     let same = 0; for (const [p, q] of pairs) if (side[p >> 1] === (p & 1) && side[q >> 1] === (q & 1)) same++;
-    return -err / (4 * N) * 10 - Math.max(0, 2 - seen) * 1.2 - Math.max(0, rim / N - (0.2 - 0.12 * h)) * 12 - same / N * 6;
+    return -err / (4 * N) * 10 - Math.max(0, 2 - seen) * 1.2 - Math.max(0, rim / N - (0.2 - 0.12 * h)) * 12 - same / N * 6 - Math.max(0, need - hop) * 1.5;
   };
   let cur = judge(), top = cur, best = side.slice();
   for (let k = 0; k < FLIPS && can.length; k++) {
@@ -223,7 +227,7 @@ function build(spec: Spec, t: Topo, seed: number): Level & { score: number } {
       if (!b) continue;
       const hit = new Set<number>();
       for (const c of b) for (const a of onRay[c]) if (clear[a]) hit.add(a);
-      const sc = (p.length / maxRay) * 2.4 + hit.size * spec.hard * 1.3 + Math.min(b.length / target, 1) * 1.4 + r() * 0.7;
+      const sc = (p.length / maxRay) * 2.4 + hit.size * spec.hard * 1.3 + Math.min(b.length / target, 1) * 1.4 + r() * 0.7 + (over(t, s >> 3, p) ? 2.5 : 0);
       if (sc > bs) { bs = sc; best = { b, d: s & 7, p }; }
     }
     if (!best) break;
@@ -340,10 +344,28 @@ function build(spec: Spec, t: Topo, seed: number): Level & { score: number } {
   return { spec, topo: t, arrows, rays, stats: { ...st, fill: filled / t.solidCount }, score: score + filled / t.solidCount * 10 };
 }
 
+/** 翻稜關只開兩到五個口：每條稜都能翻的話，得一直轉著看、一支一支記。前兩個開在一開局就看得到的稜上，口與口隔開，也不開在轉角 */
+function gates(t: Topo, hard: number, seed: number): Set<number> {
+  const r = rng(seed ^ 0x6a7e), n = t.shape.kind === 'box' ? t.shape.a : 0, want = 2 + Math.round(3 * hard), out = new Set<number>(), at: number[][] = [], all: { k: number; e: number; m: number[]; front: boolean }[] = [];
+  for (let c = 0; c < t.count; c++) for (let d = 0; d < 6; d++) {
+    const e = t.next[c * 6 + d]; if (e < 0 || t.nor[e >> 3] === t.nor[c] || e >> 3 < c) continue;
+    const m = t.pos[c].map((x, i) => (x + t.pos[e >> 3][i]) / 2), side = m.filter(x => Math.abs(x) < n / 2 - 1).length;
+    if (side || n < 4) all.push({ k: c * 6 + d, e: (e >> 3) * 6 + (t.nor[c]), m, front: FRONT.includes(t.nor[c]) && FRONT.includes(t.nor[e >> 3]) });
+  }
+  const pool = shuffle(all, r);
+  for (const far of [n * 0.6, 2, 0]) for (const g of [...pool.filter(g => g.front), ...pool.filter(g => !g.front)]) {
+    if (at.length >= want) return out;
+    if ((g.front && at.length >= 2 && far) || at.some(m => Math.hypot(...m.map((x, i) => x - g.m[i])) < Math.max(far, 0.1))) continue;
+    out.add(g.k).add(g.e); at.push(g.m);
+  }
+  return out;
+}
+
 export function generate(spec: Spec): Level {
   if (spec.nest) return nest(spec, spec.nest.map((n, l) => generate({ ...spec, nest: undefined, shape: { kind: 'box', a: n, b: n, c: n }, walled: l > 0, seal: 3, len: [2, Math.min(spec.len[1], n + 2)], seed: spec.seed + l * 101 })));
   const mask = spec.shape.kind === 'flat' && spec.shape.mask ? MASKS[spec.shape.mask] : undefined;
   const topo = makeTopo(spec.shape, mask, spec.walled);
+  if (spec.wrap && !spec.nest) topo.gate = gates(topo, spec.hard, spec.seed);
   if (spec.turns) {
     const r = rng(spec.seed ^ 0x51ed27);
     let left = spec.turns;

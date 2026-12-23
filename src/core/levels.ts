@@ -16,7 +16,8 @@ export type Mod = keyof typeof MOD;
 export const MODS = Object.keys(MOD) as Mod[];
 /** 關卡內容改版時，下面三個數字一起換成沒用過的：舊存檔的箭編號對不上，必須作廢 */
 export const GEN = 6;
-export const genOf = (r: { mods: number; mode?: string }) => (r.mode === 'journey' && r.mods ? 8 : r.mods & MOD.pair ? 7 : GEN);
+/** 9：翻稜改成只開幾個口，旅程、每日與衝刺也少排了，這些題目整個換過 */
+export const genOf = (r: { mods: number; mode?: string; kind?: Kind; n?: number }) => (r.kind === 'fold' || r.mode === 'daily' || (r.mode === 'journey' && r.n! > CHAPTER && [4, 7, 9].includes((r.n! - 1) % CHAPTER)) ? 9 : r.mode === 'journey' && r.mods ? 8 : r.mods & MOD.pair ? 7 : GEN);
 
 /** 關卡的性格：一般四成，其餘是長蛇、直條、迴紋、短鏢。只換箭的長相，不加規則 */
 const STYLES = 5;
@@ -25,7 +26,7 @@ const journeySeed = (n: number) => hash('journey' + n);
 /** 旅程不連著兩關同一種 */
 const journeyStyle = (n: number) => { const s = styleOf(journeySeed(n)); return n > 1 && s === styleOf(journeySeed(n - 1)) ? 0 : s; };
 /** 前幾關挑過的種子：開場正面就有三、四支能走，一直點到第一次沒得走，剛好學轉動；第 13 關頭一次翻稜，正面就看得到箭翻過去。改了產生器要重挑 */
-const FIRST: Record<number, number> = { 1: 1370, 2: 1403, 3: 1426, 4: 412, 13: 1009 };
+const FIRST: Record<number, number> = { 1: 1370, 2: 1403, 3: 1426, 4: 412, 13: 1106 };
 /** 每種玩法第一次出現的關卡：都在普通方塊上，由簡單的開始。其餘照抽籤 */
 const DEBUT: Record<number, number> = { 11: MOD.lock, 17: MOD.pair, 24: MOD.turn };
 
@@ -74,8 +75,8 @@ export interface Ref { mode: 'journey' | 'daily' | 'free' | 'rush'; n: number; k
 export function journeyKind(n: number): Kind {
   const i = (n - 1) % CHAPTER, ch = Math.floor((n - 1) / CHAPTER);
   if (ch === 0) return 'cube';
-  // 主角永遠是正方體；每章只有一關平面當喘息
-  return (['cube', 'cube', 'fold', 'cube', 'fold', ch % 2 ? 'pic' : 'flat', 'cube', 'fold', 'cube', 'fold'] as Kind[])[i];
+  // 主角永遠是正方體；翻稜與平面每章各一關，換換口味就好
+  return (['cube', 'cube', 'fold', 'cube', 'cube', ch % 2 ? 'pic' : 'flat', 'cube', 'cube', 'cube', 'cube'] as Kind[])[i];
 }
 
 export function journeyX(n: number): number {
@@ -105,7 +106,7 @@ export function journeyMods(n: number): number {
 }
 export const journeyRef = (n: number): Ref => { const mods = journeyMods(n); return { mode: 'journey', n, kind: mods === MOD.boss ? 'cube' : journeyKind(n), diff: 0, seed: 0, mods }; };
 /** 限時衝刺的第 n 顆方塊（0 起算） */
-export const rushRef = (seed: number, n: number): Ref => ({ mode: 'rush', n, seed, diff: 0, kind: n > 3 && n % 3 === 0 ? 'fold' : 'cube', mods: 0 });
+export const rushRef = (seed: number, n: number): Ref => ({ mode: 'rush', n, seed, diff: 0, kind: n > 3 && n % 6 === 0 ? 'fold' : 'cube', mods: 0 });
 
 export function dayKey(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -113,7 +114,7 @@ export function dayKey(d = new Date()): string {
 export function dailyRef(key = dayKey()): Ref {
   const seed = hash('daily' + key);
   const [y, m, d] = key.split('-').map(Number);
-  return { mode: 'daily', n: Number(key.replaceAll('-', '')), kind: KINDS[Math.floor(Date.UTC(y, m - 1, d) / 864e5) % 2], diff: 2, seed, mods: 0 };
+  return { mode: 'daily', n: Number(key.replaceAll('-', '')), kind: Math.floor(Date.UTC(y, m - 1, d) / 864e5) % 4 === 1 ? 'fold' : 'cube', diff: 2, seed, mods: 0 };
 }
 export const freeRef = (kind: Kind, diff: number, mods = 0, seed = (Math.random() * 2 ** 31) | 0): Ref => ({ mode: 'free', n: 0, kind, diff, seed, mods });
 

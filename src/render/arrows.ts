@@ -258,14 +258,11 @@ const arrowMat = () => new ShaderMaterial({
         c = mix(c, vec3(0.10, 0.05, 0.01), (1.0 - smoothstep(0.115, 0.115 + e, k)) * 0.9);
         c = mix(c, vec3(1.0, 0.62, 0.10) * (0.55 + 0.55 * smoothstep(-0.2, 0.9, d)) + vec3(0.8, 0.7, 0.5) * smoothstep(0.93, 0.985, nh), 1.0 - smoothstep(0.075, 0.075 + e, k));
       }
-      // 連動：箭身中線一排鏈節
+      // 連動：箭身中段兩圈細環。平常只說「這支有伴」，伴是誰等碰到才連線
       if (vF.z > 1.5 && vF.z < 2.5 && !head) {
-        float m = abs(fract(s / 0.42) - 0.5) * 0.42, y = abs(x), ay = fwidth(x) + 0.01;
-        float rim2 = (1.0 - smoothstep(0.155, 0.155 + e, m)) * (1.0 - smoothstep(0.62, 0.62 + ay, y));
-        float core = (1.0 - smoothstep(0.115, 0.115 + e, m)) * (1.0 - smoothstep(0.42, 0.42 + ay, y));
-        bool pale = dk > 0.5;
-        c = mix(c, pale ? vec3(1.0) : vec3(0.02, 0.03, 0.05), rim2 * 0.85);
-        c = mix(c, pale ? vec3(0.02, 0.03, 0.05) : vec3(1.0), core);
+        float k = abs(abs(s - len * 0.5) - 0.105);
+        c = mix(c, vec3(0.03, 0.05, 0.08), (1.0 - smoothstep(0.072, 0.072 + e, k)) * 0.8);
+        c = mix(c, vec3(1.0) * (0.74 + 0.30 * smoothstep(-0.2, 0.9, d)), 1.0 - smoothstep(0.045, 0.045 + e, k));
       }
       c = mix(c, uFaceC, vF.w * 0.7);
       c = mix(c, c * 1.12 + mix(vC, vec3(1.0), 0.5) * 0.16, vG < 0.0 ? -vG * 0.45 : vG);

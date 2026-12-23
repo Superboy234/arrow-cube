@@ -25,6 +25,8 @@ export interface Topo {
   bend: Int8Array;
   /** 巢狀方塊每格屬於哪一層，0 為最外層；一般盤面沒有 */
   lay?: number[];
+  /** 翻稜關開著的口：從哪一格往哪個方向（格*6+方向）翻得過去。沒列到的稜，箭就直接飛走 */
+  gate?: Set<number>;
 }
 
 export type MaskFn = (x: number, y: number) => boolean;
@@ -108,7 +110,7 @@ export function ray(t: Topo, cell: number, dir: number, wrap: number): number[] 
     const e = step(t, c, d);
     if (e < 0) return out;
     const nc = e >> 3;
-    if (t.nor[nc] !== t.nor[c] && w-- <= 0) return out;
+    if (t.nor[nc] !== t.nor[c] && (w-- <= 0 || (t.gate && !t.gate.has(c * 6 + d)))) return out;
     if (seen.has(nc)) return null;
     c = nc; d = e & 7;
     out.push(c); seen.add(c);

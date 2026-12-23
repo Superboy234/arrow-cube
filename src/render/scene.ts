@@ -149,6 +149,8 @@ const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Q = new Quaternion(), 
 
 /** 翻稜磚的長（跨稜方向）與寬 */
 const FOLD_L = 1, FOLD_W = 0.8;
+/** 轉彎磚的編號從這裡往下數，跟路標（0 起）與「沒選」（-9）錯開 */
+const BEND = -100;
 /** 翻稜的位置：從格 a 翻到格 b；同一處可能兩個方向都有箭要走。users 為還會用到的箭 */
 interface Fold { a: number; b: number; users: [Set<number>, Set<number>] }
 function foldsOf(level: Level, gone: Set<number>): Map<string, Fold> {
@@ -163,11 +165,21 @@ function foldsOf(level: Level, gone: Set<number>): Map<string, Fold> {
   });
   return m;
 }
+/** Boss 的轉彎磚還有哪些箭會走到；沒有人走就收掉，不然那一層打掉之後，磚會自己飄在半空中 */
+function bendsOf(level: Level, gone: Set<number>): Map<number, Set<number>> {
+  const t = level.topo, m = new Map<number, Set<number>>(); if (!level.spec.nest) return m;
+  t.bend.forEach((b, c) => { if (b >= 0) m.set(c, new Set()); });
+  if (m.size) level.arrows.forEach((_, i) => { if (!gone.has(i)) for (const c of level.rays[i].slice(0, level.own?.[i])) m.get(c)?.add(i); });
+  return m;
+}
 /**
  * 路標磚：彎道畫出箭實際會走的兩條彎線；翻稜的跨在稜上，箭號指向要翻過去的那一面。
  * 頂點貼著方塊的圓角走，稜邊上的磚才不會翹起來。
  */
-function tileMesh(t: Topo, folds: Fold[], sizes?: number[]): Mesh {
+function tileMesh(t: Topo, folds: Fold[], bends: Map<number, Set<number>>, sizes?: number[]): Mesh {
+  const cut: number[] = []; let mit = [0, 0, 0, 0];
+  /** 轉角那格的兩條稜都有路標時，兩塊各讓一半：在哪一側（u 的正負）要沿對角線切掉。順序是 a 面 −、＋，b 面 −、＋ */
+  const mitre = (f: Fold, w: number[]) => [f.a, f.b].flatMap(c => [-1, 1].map(s => +folds.some(o => o !== f && (o.a === c || o.b === c) && DIRS[t.nor[o.a === c ? o.b : o.a]].reduce((n, x, i) => n + x * w[i], 0) * s > 0.5)));
   const pos: number[] = [], uv: number[] = [], out: number[] = [], id: number[] = [], nrm: number[] = [], idx: number[] = [];
   let half = t.shape.kind === 'box' ? [t.shape.a / 2, t.shape.b / 2, t.shape.c / 2] : null;
   /** Boss 的裡層比較小，磚要貼著自己那層的圓角 */
@@ -187,7 +199,7 @@ function tileMesh(t: Topo, folds: Fold[], sizes?: number[]): Mesh {
         for (let a = 0; a < 3; a++) p[a] = inn[a] + dl[a] / l * (EDGE + 0.004);
         nrm.push(...dl.map(q => q / l));
       } else { for (let a = 0; a < 3; a++) p[a] += n![a] * 0.004; nrm.push(...n!); }
-      pos.push(...p); uv.push(...w(us[i], vs[j])); out.push(...o); id.push(k);
+      pos.push(...p); uv.push(...w(us[i], vs[j])); out.push(...o); id.push(k); cut.push(...mit);
     }
     for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = base + i * (nv + 1) + j, b = a + nv + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
   };
@@ -195,23 +207,23 @@ function tileMesh(t: Topo, folds: Fold[], sizes?: number[]): Mesh {
     const k = t.bend[c]; if (k < 0) continue; on(c);
     const ax = t.nor[c] >> 1, ua = (ax + 1) % 3, va = (ua + 1) % 3;
     const rim = (a: number) => (half ? [half[a] - t.pos[c][a], -half[a] - t.pos[c][a]] : []);
-    grid(cuts(1, rim(ua)), cuts(1, rim(va)), (u, v) => { const p = [...t.pos[c]]; p[ua] += u; p[va] += v; return p; }, DIRS[t.nor[c]], (u, v) => [k ? u : -u, v], [1e9, 1e9], -1); // 磚 0 是磚 1 的鏡像
+    grid(cuts(1, rim(ua)), cuts(1, rim(va)), (u, v) => { const p = [...t.pos[c]]; p[ua] += u; p[va] += v; return p; }, DIRS[t.nor[c]], (u, v) => [k ? u : -u, v], bends.get(c)?.size === 0 ? [-9, -9] : [1e9, 1e9], BEND - c); // 磚 0 是磚 1 的鏡像
   }
   folds.forEach((f, k) => {
     on(f.a); const na = DIRS[t.nor[f.a]], nb = DIRS[t.nor[f.b]], w = [na[1] * nb[2] - na[2] * nb[1], na[2] * nb[0] - na[0] * nb[2], na[0] * nb[1] - na[1] * nb[0]];
-    const wa = w.findIndex(x => x), side = half ? [half[wa] - t.pos[f.a][wa], -half[wa] - t.pos[f.a][wa]].map(x => x * w[wa]) : [];
+    const wa = w.findIndex(x => x), side = half ? [half[wa] - t.pos[f.a][wa], -half[wa] - t.pos[f.a][wa]].map(x => x * w[wa]) : []; mit = mitre(f, w);
     grid(cuts(FOLD_W, side), cuts(FOLD_L, [0]), (u, v) => { const y = v * FOLD_L; return [0, 1, 2].map(a => t.pos[f.a][a] + nb[a] * (0.5 + Math.min(y, 0)) - na[a] * Math.max(y, 0) + w[a] * u * FOLD_W); }, null, (u, v) => [u * FOLD_W, v * FOLD_L], [f.users[0].size ? 1e9 : -9, f.users[1].size ? 1e9 : -9], k);
   });
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-  g.setAttribute('aOut', new BufferAttribute(new Float32Array(out), 2)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3)); g.setAttribute('aId', new BufferAttribute(new Float32Array(id), 1)); g.setIndex(idx);
+  g.setAttribute('aOut', new BufferAttribute(new Float32Array(out), 2)); g.setAttribute('aCut', new BufferAttribute(new Float32Array(cut), 4)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3)); g.setAttribute('aId', new BufferAttribute(new Float32Array(id), 1)); g.setIndex(idx);
   const m = new Mesh(g, tileMat());
   m.frustumCulled = false; m.renderOrder = 0.5;
   return m;
 }
 const tileMat = () => new ShaderMaterial({
     side: DoubleSide, transparent: true, depthWrite: false, uniforms: { uLo: { value: new Color() }, uHi: { value: new Color() }, uOn: { value: new Color() }, uSel: { value: -9 }, uTime: { value: 0 }, uInk: { value: new Color() }, uBorn: { value: -9 } },
-    vertexShader: 'attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; uniform float uBorn; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vK = step(-0.5, aId); float q = uTime - uBorn - 0.5 - fract(aId * 0.618) * 0.4; vS = max(1.0 - step(0.5, abs(aId - uSel)), smoothstep(0.0, 0.1, q) * (1.0 - smoothstep(0.14, 0.55, q))); vA = 1.0 - smoothstep(0.0, 0.35, uTime - aOut); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: /* glsl */`varying float vF; uniform vec3 uLo; uniform vec3 uHi; uniform vec3 uOn; uniform vec3 uInk; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS;
+    vertexShader: 'attribute vec4 aCut; varying vec4 vC; attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; uniform float uBorn; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vC = aCut; vK = step(-0.5, aId); float q = uTime - uBorn - 0.5 - fract(aId * 0.618) * 0.4; vS = max(1.0 - step(0.5, abs(aId - uSel)), smoothstep(0.0, 0.1, q) * (1.0 - smoothstep(0.14, 0.55, q))); vA = 1.0 - smoothstep(0.0, 0.35, uTime - aOut); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: /* glsl */`varying vec4 vC; varying float vF; uniform vec3 uLo; uniform vec3 uHi; uniform vec3 uOn; uniform vec3 uInk; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS;
       float cov(float d){ float w = fwidth(d) * 0.75 + 0.002; return 1.0 - smoothstep(-w, w, d); }
       float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
       // 實心箭頭：尖端在 0.41，底邊在 0.13。遠看時實心比線條好認得多
@@ -222,9 +234,11 @@ const tileMat = () => new ShaderMaterial({
           // 跟箭的軌跡同一條線：直走到格子中間，圓角半徑 TURN
           vec2 q = vU.x + vU.y < 0.0 ? vU + 0.5 : 0.5 - vU, e = q - ${(0.5 - TURN).toFixed(3)};
           float r = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - ${TURN.toFixed(3)};
-          plate = box(vU, vec2(0.47), 0.13); icon = cov(abs(r) - 0.088);
+          al = vA.x; plate = box(vU, vec2(0.47), 0.13); icon = cov(abs(r) - 0.088);
         } else {
           al = max(vA.x, vA.y); plate = box(vU, vec2(${(FOLD_W / 2 - 0.02).toFixed(3)}, ${(FOLD_L / 2 - 0.02).toFixed(3)}), 0.14);
+          vec2 m = vU.y < 0.0 ? vC.xy : vC.zw; float on = vU.x < 0.0 ? m.x : m.y; // 隔壁那條稜也有路標：沿對角線讓開
+          plate = mix(plate, max(plate, (abs(vU.y) + abs(vU.x) - 0.5) * 0.7071 + 0.035), on);
           // 粗箭跨過稜線：沒有箭要去的那一頭只留箭尾
           float stem = cov(box(vU, vec2(0.075, mix(0.3, 0.2, min(vA.x, vA.y))), 0.03));
           icon = max(stem, max(cov(head(vU)) * vA.x, cov(head(-vU)) * vA.y));
@@ -310,33 +324,89 @@ class Rings {
   }
 }
 
+// ── 環繞 Boss 的火球：不能碰。跟著鏡頭而不跟著方塊轉，繞到後面時會被方塊擋住 ──
+const TAIL_N = 9, ORB = 0.5;
+class Orbs {
+  readonly mesh = new InstancedMesh(new PlaneGeometry(2, 2), new ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms: { uBad: { value: new Color() }, uT: { value: 0 } },
+    // instanceMatrix 只當資料用：第一欄是大小、拖尾位置、亂數，第四欄是位置
+    vertexShader: 'varying vec2 vU; varying vec3 vD; void main(){ vU = position.xy; vD = instanceMatrix[0].xyz; vec4 q = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0); q.xy += position.xy * vD.x * length(modelViewMatrix[0].xyz); gl_Position = projectionMatrix * q; }',
+    fragmentShader: `uniform vec3 uBad; uniform float uT; varying vec2 vU; varying vec3 vD; void main(){
+      float r = length(vU), a = atan(vU.y, vU.x); vec3 hot = vec3(1.0, 0.86, 0.45);
+      if (vD.y > 0.0) { float k = 1.0 - vD.y; gl_FragColor = vec4(mix(uBad, hot, k * 0.55), smoothstep(1.0, 0.55, r) * k * 0.62);${COLOR_OUT} return; }
+      float w = 0.07 * sin(a * 5.0 + uT * 9.0 + vD.z) + 0.05 * sin(a * 9.0 - uT * 13.0 + vD.z), e = 0.74 + w, aa = fwidth(r) * 1.2;
+      vec3 c = mix(uBad, hot, smoothstep(0.62, 0.30, r)); c = mix(c, vec3(1.0), smoothstep(0.32, 0.16, r)); c = mix(c, vec3(1.0), smoothstep(aa, 0.0, abs(r - e + 0.05) - 0.035) * 0.9);
+      gl_FragColor = vec4(c, max(smoothstep(e + aa, e - aa, r), 0.34 * smoothstep(1.0, 0.7, r)));${COLOR_OUT}
+    }` }), 5 * TAIL_N);
+  private list: { a: number; tilt: number; roll: number; t: number; out: number }[] = []; private R = 1; private w = 1; private left = 0; private t = 0; private m = new Matrix4();
+  constructor() { this.mesh.count = 0; this.mesh.visible = this.mesh.frustumCulled = false; this.mesh.renderOrder = 8; }
+  get busy() { return this.list.length > 0 || this.mesh.count > 0; }
+  get on() { return this.list.some(o => o.out < 0); }
+  tint(c: Color) { ((this.mesh.material as ShaderMaterial).uniforms.uBad.value as Color).copy(c); }
+  /** n 顆、繞一圈幾秒、留幾秒、方塊邊長 */
+  start(n: number, lap: number, secs: number, size: number) { this.R = size * 0.9 + 0.35; this.w = 6.2832 / lap; this.left = secs; this.list = Array.from({ length: n }, (_, k) => ({ a: -1.5708 + k * 6.2832 / n, tilt: [0.34, -0.34, 0.12, -0.55][k % 4], roll: [0.35, -0.35, 1.2, -1.2][k % 4], t: -k * 0.12, out: -1 })); }
+  clear() { this.list = []; this.mesh.count = 0; this.mesh.visible = false; }
+  /** 一起縮掉 */
+  end() { for (const o of this.list) if (o.out < 0) o.out = 0; }
+  drop(k: number) { const o = this.list[k]; if (o) o.out = 0.6; }
+  /** 第 k 顆往回 back 弧度的位置；縮掉中或還沒長好就不能碰 */
+  at(k: number, back = 0): Vector3 { const o = this.list[k], a = o.a - back, x = Math.cos(a), s = Math.sin(a), y = s * Math.sin(o.tilt), z = s * Math.cos(o.tilt), c = Math.cos(o.roll), d = Math.sin(o.roll); return new Vector3(x * c - y * d, x * d + y * c, z).multiplyScalar(this.R); }
+  live(k: number) { const o = this.list[k]; return o.out < 0 && o.t > 0.7; }
+  get n() { return this.list.length; }
+  step(dt: number) {
+    this.t += dt; if ((this.left -= dt) <= 0) this.end(); let i = 0; const e = this.m.elements; (this.mesh.material as ShaderMaterial).uniforms.uT.value = this.t % 62.832;
+    for (const o of this.list) { o.t += dt; o.a += this.w * dt; if (o.out >= 0) o.out += dt * 3; }
+    this.list.forEach((o, k) => {
+      const s = Math.max(0, Math.min(1, o.t * 1.8)) * (o.out < 0 ? 1 : Math.max(0, 1 - o.out)); if (s <= 0) return;
+      for (let j = TAIL_N - 1; j >= 0; j--) { const p = this.at(k, j * 0.075), u = j / TAIL_N; e[0] = ORB * s * (j ? 0.78 * (1 - u * 0.75) : 1); e[1] = j ? u : 0; e[2] = k * 2.1; e[12] = p.x; e[13] = p.y; e[14] = p.z; this.mesh.setMatrixAt(i++, this.m); }
+    });
+    this.list = this.list.filter(o => o.out < 1); this.mesh.count = i; this.mesh.visible = i > 0; this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
 // ── Boss 的核心：一顆多面晶體，外殼每挨一下就裂開一點，露出裡面的光 ──
+/** 全是三角面，稜線才不會多出對角線。面要成對平行，折射才找得到背後那一片 */
+const FORMS: (() => V3[][])[] = [
+  () => { const p = new IcosahedronGeometry(1, 0).attributes.position, o: V3[][] = []; for (let i = 0; i < p.count; i += 3) o.push([0, 1, 2].map(k => [p.getX(i + k), p.getY(i + k), p.getZ(i + k)] as V3)); return o; },
+  // 六角長晶
+  () => Array.from({ length: 12 }, (_, i) => { const a = (k: number): V3 => [0.76 * Math.cos(k * Math.PI / 3), 0, 0.76 * Math.sin(k * Math.PI / 3)]; return [a(i), a(i + 1), [0, i < 6 ? 1.28 : -1.28, 0] as V3]; }),
+  // 每面隆起的方塊
+  () => [0, 1, 2].flatMap(x => [1, -1].flatMap(s => [0, 1, 2, 3].map(i => { const at = (k: number): V3 => { const v: V3 = [0, 0, 0]; v[x] = 0.66 * s; v[(x + 1) % 3] = 0.66 * [1, -1, -1, 1][k % 4]; v[(x + 2) % 3] = 0.66 * [1, 1, -1, -1][k % 4]; return v; }, top: V3 = [0, 0, 0]; top[x] = 1.06 * s; return [at(i), at(i + 1), top]; }))),
+  // 八面稜石
+  () => [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const [a, b, c] = [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1]; return [[a * 0.98, 0, 0], [0, b * 1.22, 0], [0, 0, c * 0.98]] as V3[]; }),
+  // 八角刺星：復活後的樣子
+  () => [0, 1, 2, 3, 4, 5, 6, 7].flatMap(i => { const s = 0.72, q = [i & 1 ? s : -s, i & 2 ? s : -s, i & 4 ? s : -s] as V3, e = [[q[0], 0, 0], [0, q[1], 0], [0, 0, q[2]]] as V3[]; return [0, 1, 2].map(k => [e[k], e[(k + 1) % 3], q]); }),
+];
+interface Form { geo: BufferGeometry; planes: Vector4[]; count: number; inner: number }
+const formOf = (() => { const made: Form[] = []; return (id: number): Form => made[id] ??= (() => {
+  const pos: number[] = [], nor: number[] = [], planes: Vector4[] = []; let inner = 9;
+  for (const f of FORMS[id]()) { let [a, b, c] = f.map(p => new Vector3(...p)); const n = b.clone().sub(a).cross(c.clone().sub(a)).normalize(); if (n.dot(a) < 0) { n.negate(); [b, c] = [c, b]; } const d = n.dot(a); inner = Math.min(inner, d); for (const p of [a, b, c]) { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); } if (!planes.some(q => Math.abs(q.x * n.x + q.y * n.y + q.z * n.z) > 0.999)) planes.push(new Vector4(n.x, n.y, n.z, d)); }
+  const geo = new BufferGeometry(); geo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); geo.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3)); const count = planes.length; while (planes.length < 12) planes.push(new Vector4(1, 0, 0, 9)); return { geo, planes, count, inner };
+})(); })();
 class Core {
   readonly group = new Group();
-  private u = { uCol: { value: new Color() }, uHot: { value: new Color() }, uGap: { value: 0 }, uBurst: { value: 0 }, uFlash: { value: 0 }, uAwake: { value: 0 } };
+  private u = { uCol: { value: new Color() }, uHot: { value: new Color() }, uGap: { value: 0 }, uBurst: { value: 0 }, uFlash: { value: 0 }, uAwake: { value: 0 }, uN: { value: formOf(0).planes }, uC: { value: formOf(0).count } }; private inner = 1;
   private burst = -1; private t = 0; private size = 0; private sizeV = 0; private gapT = 0; awake = false;
   constructor() {
     this.group.add(
       // 切割寶石：每一片用折射光線找到背後那一片，明暗在面內分格，隨著轉動流動。gl_VertexID 當重心座標，所以幾何不能有索引
-      new Mesh(new IcosahedronGeometry(1, 0), new ShaderMaterial({
+      new Mesh(formOf(0).geo, new ShaderMaterial({
         uniforms: { ...this.u, uLight: rig.uLight }, side: DoubleSide,
         vertexShader: /* glsl */`
           uniform float uGap; uniform float uBurst; uniform vec3 uLight; varying vec3 vN; varying vec3 vP; varying vec3 vO; varying vec3 vNo; varying vec3 vD; varying vec3 vK; varying vec3 vB;
           void main(){
             vN = normalize(normalMatrix * normal); vO = position; vNo = normal; float k = length(modelViewMatrix[0].xyz); int c = gl_VertexID % 3; vB = vec3(equal(ivec3(c), ivec3(0, 1, 2)));
-            vec3 p = position * (1.0 - uGap * 0.35); p = mix(p, normal * 0.79, uBurst * uBurst) + normal * (uGap + 3.2 * (1.0 - (1.0 - uBurst) * (1.0 - uBurst)));
+            vec3 p = position * (1.0 - uGap * 0.35); p = mix(p, normal * dot(position, normal), uBurst * uBurst) + normal * (uGap + 3.2 * (1.0 - (1.0 - uBurst) * (1.0 - uBurst)));
             vec4 q = modelViewMatrix * vec4(p, 1.0); vP = q.xyz; mat3 R = transpose(mat3(modelViewMatrix)); vD = R * q.xyz / (k * k); vK = R * uLight / k; gl_Position = projectionMatrix * q;
           }`,
         fragmentShader: /* glsl */`
-          uniform vec3 uCol; uniform vec3 uHot; uniform float uFlash; uniform float uAwake; varying vec3 vN; varying vec3 vP; varying vec3 vO; varying vec3 vNo; varying vec3 vD; varying vec3 vK; varying vec3 vB;
+          uniform vec3 uCol; uniform vec3 uHot; uniform float uFlash; uniform float uAwake; uniform vec4 uN[12]; uniform int uC; varying vec3 vN; varying vec3 vP; varying vec3 vO; varying vec3 vNo; varying vec3 vD; varying vec3 vK; varying vec3 vB;
           void main(){
             if (!gl_FrontFacing) { gl_FragColor = vec4(mix(uCol, uHot, 0.75), 1.0);${COLOR_OUT} return; }
             vec3 L = normalize(vK), no = normalize(vNo); float nv = clamp(dot(normalize(vN), normalize(-vP)), 0.0, 1.0);
-            const float F = 0.57735, G = 0.35682, H = 0.93417; // 二十面體的十組平行面
-            vec3 N[10] = vec3[10](vec3(F, F, F), vec3(F, -F, F), vec3(F, F, -F), vec3(F, -F, -F), vec3(G, 0, H), vec3(G, 0, -H), vec3(H, G, 0), vec3(H, -G, 0), vec3(0, H, G), vec3(0, H, -G));
             vec3 ro = vO, rd = refract(normalize(vD), no, 0.62), ne = no; float glow = 0.0, spark = 0.0;
             for (int b = 0; b < 2; b++) {
-              float t = 9.0; for (int i = 0; i < 10; i++) { float a = dot(N[i], rd), s = a < 0.0 ? -1.0 : 1.0, u = (0.7947 - s * dot(N[i], ro)) / max(abs(a), 1e-4); if (u > 1e-3 && u < t) { t = u; ne = N[i] * s; } }
+              float t = 9.0; for (int i = 0; i < uC; i++) { vec3 n = uN[i].xyz; float a = dot(n, rd), s = a < 0.0 ? -1.0 : 1.0, u = (uN[i].w - s * dot(n, ro)) / max(abs(a), 1e-4); if (u > 1e-3 && u < t) { t = u; ne = n * s; } } if (t > 8.9) break;
               ro += rd * t; rd = reflect(rd, ne); float k = dot(rd, L); glow += smoothstep(-0.5, 0.9, k) * (b == 0 ? 0.55 : 0.35); spark += smoothstep(0.90, 0.97, k) * (b == 0 ? 0.55 : 0.30);
             }
             float key = smoothstep(-0.45, 0.95, dot(no, L)), e = min(vB.x, min(vB.y, vB.z)), w = fwidth(e);
@@ -354,7 +424,12 @@ class Core {
   }
   tint(col: Color, hot: Color) { this.u.uCol.value.copy(col); this.u.uHot.value.copy(hot).lerp(WHITE, 0.3); }
   /** 還在殼裡時縮著，隔著半透明的殼隱約看得到 */
-  reset(on: boolean) { this.burst = -1; this.u.uBurst.value = 0; this.group.children[1].scale.setScalar(1); this.group.visible = on; this.awake = false; this.t = this.gapT = this.sizeV = 0; this.size = 0.5; this.group.scale.setScalar(0.5); this.u.uGap.value = this.u.uFlash.value = this.u.uAwake.value = 0; }
+  reset(on: boolean, form = 0) { this.setForm(form); this.squeeze = 0; this.burst = -1; this.u.uBurst.value = 0; this.group.children[1].scale.setScalar(this.inner); this.group.visible = on; this.awake = false; this.t = this.gapT = this.sizeV = 0; this.size = 0.5; this.group.scale.setScalar(0.5); this.u.uGap.value = this.u.uFlash.value = this.u.uAwake.value = 0; }
+  /** 換一種形狀 */
+  setForm(form: number) { const f = formOf(form); (this.group.children[0] as Mesh).geometry = f.geo; this.u.uN.value = f.planes; this.u.uC.value = f.count; this.inner = Math.min(1, f.inner * 0.9 / 0.72); this.group.children[1].scale.setScalar(this.inner); }
+  /** 變形前縮緊多少 0..1，越緊轉越快 */
+  squeeze = 0;
+  burstOpen() { this.squeeze = 0; this.u.uFlash.value = 1; this.sizeV += 9; this.t = 0; }
   wake() { this.awake = true; this.t = 0; }
   crack(n: number) { this.gapT = n * 0.16; this.u.uFlash.value = 1; this.sizeV += 3.4; this.t = 0; }
   hit(w: number) { this.u.uFlash.value = Math.max(this.u.uFlash.value, Math.min(1, 0.45 + 0.4 * w)); this.sizeV -= 1.7 * w; this.t = 0; }
@@ -368,13 +443,13 @@ class Core {
     this.t += dt; dt = Math.min(dt, 0.033);
     if (this.burst >= 0) {
       this.burst += dt / (calm ? 0.35 : 0.85); this.u.uBurst.value = Math.min(1, this.burst); this.u.uFlash.value *= Math.exp(-dt * 3);
-      this.group.children[1].scale.setScalar(Math.max(0.001, 1 + this.burst * 1.2 - (this.burst * 2.4) ** 2)); if (this.burst >= 1) this.group.visible = false;
+      this.group.children[1].scale.setScalar(this.inner * Math.max(0.001, 1 + this.burst * 1.2 - (this.burst * 2.4) ** 2)); if (this.burst >= 1) this.group.visible = false;
       return;
     }
-    const u = this.u, goal = 1.25;
+    const u = this.u, goal = 1.25 * (1 - 0.62 * this.squeeze); if (this.squeeze) this.t = 0;
     this.sizeV += ((goal - this.size) * 90 - this.sizeV * (calm ? 19 : 9)) * dt; this.size += this.sizeV * dt;
     this.group.scale.setScalar(this.size * (calm ? 1 : 1 + Math.sin(this.t * 3.2) * 0.025));
-    if (!calm) { this.group.rotation.y += dt * (0.7 + this.gapT * 3); this.group.rotation.x += dt * 0.35; }
+    if (!calm) { this.group.rotation.y += dt * (0.7 + this.gapT * 3 + this.squeeze * 16); this.group.rotation.x += dt * 0.35; }
     u.uGap.value += (this.gapT - u.uGap.value) * (1 - Math.exp(-dt * 12)); u.uFlash.value *= Math.exp(-dt * 5); u.uAwake.value += (1 - u.uAwake.value) * (1 - Math.exp(-dt * 4));
   }
 }
@@ -504,8 +579,8 @@ export class Stage {
   private stopT = 0; private hitV = 0; private guardT = 0; private guardV = 0;
   private edgeT = 0; private edge = 0; private edgeHold = 0;
   /** 只有 Boss 戰用得到，用到才建 */
-  private panels?: Panels; private gem?: Core;
-  private bossParts() { if (!this.gem) { this.gem = new Core(); this.panels = new Panels(); this.spin.add(this.gem.group, this.panels.mesh); if (this.theme) this.dress(); } }
+  private panels?: Panels; private gem?: Core; private orbs?: Orbs; /** 核心長哪個樣子：0 到 4，載入 Boss 盤面前設好 */ form = 0;
+  private bossParts() { if (!this.gem) { this.gem = new Core(); this.panels = new Panels(); this.orbs = new Orbs(); this.spin.add(this.gem.group, this.panels.mesh); this.root.add(this.orbs.mesh); if (this.theme) this.dress(); } }
   private plate = new Mesh(new PlaneGeometry(1, 1), plateMat()); private glass = 0.86;
   /** 平面與圖形模式：照有箭的格子切出底板 */
   private slab(topo: Topo) {
@@ -574,6 +649,31 @@ export class Stage {
     const n = Math.round(4 + w * 5), c = new Color(this.theme.accent).lerp(WHITE, 0.35), q = this.spin.quaternion.clone().invert();
     for (let k = 0; k < n; k++) { const a = Math.random() * 6.2832, d = new Vector3(Math.cos(a), Math.sin(a), 0.3).applyQuaternion(q); this.bits.add({ p: d.clone().multiplyScalar(1.2), v: d.multiplyScalar(5 + Math.random() * 5 * w), t: 0, c, max: 0.34 + Math.random() * 0.2, size: 0.1 + 0.05 * w, long: 2.2, a: 0.95, drag: 4 }); }
   }
+  /** 過場：鏡頭推近、核心縮緊，wait 秒後炸開換成新的形狀 */
+  morph(form: number, wait: number) { this.cut = { t: 0, wait, form, done: false }; this.poke(wait * 2 + 1); }
+  get filming() { return !!this.cut; }
+  /** 過場結束或被跳過；還沒變形就直接變 */
+  morphEnd() { const c = this.cut; if (!c) return; if (!c.done) this.gem?.setForm(c.form); if (this.gem) this.gem.squeeze = 0; this.cut = null; this.poke(1); }
+  private cut: { t: number; wait: number; form: number; done: boolean } | null = null; private cine = 0;
+  private film(dt: number): boolean {
+    const c = this.cut, to = c && !this.calm ? 1 : 0; if (this.cine !== to) { this.cine += (to - this.cine) * (1 - Math.exp(-dt * (to ? 3.4 : 7))); if (Math.abs(this.cine - to) < 0.004) this.cine = to; } if (!c) return this.cine > 0;
+    c.t += dt; if (c.done || !this.gem) return true; this.gem.squeeze = Math.min(1, c.t / c.wait) ** 2; if (c.t < c.wait) return true;
+    c.done = true; this.gem.setForm(c.form); this.gem.burstOpen(); if (this.calm) return true; this.halo(5.5); this.slam(0.08, 0, 0.7, 9);
+    const col = new Color(this.theme.accent).lerp(WHITE, 0.35); for (let k = 0; k < 46; k++) { const v = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); this.bits.add({ p: v.clone().multiplyScalar(0.7), v: v.multiplyScalar(6 + Math.random() * 9), t: 0, c: col, max: 0.45 + Math.random() * 0.4, size: 0.12, long: 2.4, a: 0.95, drag: 3 }); }
+    return true;
+  }
+  /** 火球環繞 */
+  orbit(n: number, lap: number, secs: number) { this.orbs!.start(n, this.calm ? lap * 1.5 : lap, secs, this.spanT); this.poke(1); if (!this.calm) this.halo(this.spanT * 1.2, this.theme.bad); }
+  orbitEnd() { this.orbs?.end(); this.poke(1); }
+  get orbiting() { return !!this.orbs?.on; }
+  /** 每顆火球在畫面上的位置；front 是在方塊前面、碰得到 */
+  orbSpots() { this.sync(); const o = this.orbs, r = ORB * 0.78 * this.fit * this.H / this.worldH() * this.zoom; return Array.from({ length: o?.n ?? 0 }, (_, k) => { const p = o!.at(k), front = p.z > 0 && o!.live(k), v = p.applyMatrix4(this.root.matrixWorld).project(this.cam); return { x: (v.x + 1) / 2 * this.W, y: (1 - v.y) / 2 * this.H, r, front }; }); }
+  orbAt(x: number, y: number) { return this.orbs?.n ? this.orbSpots().findIndex(o => o.front && Math.hypot(x - o.x, y - o.y) < o.r) : -1; }
+  /** 碰到火球：炸開 */
+  burnOrb(k: number) {
+    const p = this.orbs!.at(k).applyQuaternion(this.spin.quaternion.clone().invert()), c = new Color(this.theme.bad).lerp(new Color('#ffd873'), 0.35); this.orbs!.drop(k); this.poke(1); if (this.calm) return;
+    for (let i = 0; i < 22; i++) { const v = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); this.bits.add({ p: p.clone(), v: v.multiplyScalar(4 + Math.random() * 7), t: 0, c, max: 0.35 + Math.random() * 0.25, size: 0.13, long: 2, a: 0.95, drag: 4 }); }
+  }
   /** 核心跟著拍子縮放 */
   thump(w = 1) { if (this.calm || !this.gem?.awake) return; this.gem.beat(w); this.poke(0.3); }
 
@@ -630,7 +730,7 @@ export class Stage {
   }
   /** 內層的外殼顏色跟外層拉開一點，越裡面越亮 */
   private dress() {
-    this.gem?.tint(new Color(this.theme.accent).lerp(new Color(this.theme.bad), 0.45), new Color(this.theme.accent));
+    this.orbs?.tint(new Color(this.theme.bad)); this.gem?.tint(new Color(this.theme.accent).lerp(new Color(this.theme.bad), 0.45), new Color(this.theme.accent));
     this.mats.forEach((m, l) => { if (!l) return; m.uniforms.uCol.value.copy(this.bMat.uniforms.uCol.value).lerp(new Color(this.theme.dot), (this.theme.dark ? 0.34 : 0.22) * l); m.uniforms.uHot.value.copy(this.bMat.uniforms.uHot.value); });
   }
   private tint() {
@@ -647,7 +747,7 @@ export class Stage {
   load(level: Level, gone: Set<number>, intro = true) {
     this.level = level; this.settle = performance.now() + 3000; this.slow = 0; // 進場那三秒在準備盤面，掉幀不算
     for (const m of [...this.boxes, this.dots, this.tiles]) if (m) { this.spin.remove(m); if (!this.boxes.includes(m)) m.geometry.dispose(); if (m instanceof InstancedMesh) m.dispose(); }
-    this.boxes = []; this.mats.slice(1).forEach(m => m.dispose()); this.mats = [this.bMat]; this.broken.clear(); this.panels?.clear(); if (level.spec.nest) this.bossParts(); this.stopT = this.hitV = this.guardT = this.guardV = 0; this.gem?.reset(!!level.spec.nest); this.crackT = this.crackV = 0; this.bMat.uniforms.uCrack.value = 0; this.edge = this.edgeT = 0; this.tiles = undefined; this.guide.count = 0; this.guide.visible = false; this.hold = null; this.hint = -1; this.picking = false; this.heat = 0;
+    this.boxes = []; this.mats.slice(1).forEach(m => m.dispose()); this.mats = [this.bMat]; this.broken.clear(); this.panels?.clear(); if (level.spec.nest) this.bossParts(); this.stopT = this.hitV = this.guardT = this.guardV = 0; this.gem?.reset(!!level.spec.nest, this.form); this.cut = null; this.cine = 0; this.orbs?.clear(); this.crackT = this.crackV = 0; this.bMat.uniforms.uCrack.value = 0; this.edge = this.edgeT = 0; this.tiles = undefined; this.guide.count = 0; this.guide.visible = false; this.hold = null; this.pair = []; this.hint = -1; this.picking = false; this.heat = 0;
     this.bits.clear(); this.rings.clear(); this.bMat.uniforms.uSweep.value.fill(0); this.bMat.uniforms.uGone.value.fill(0); this.bMat.uniforms.uEdge.value = 0;
     const { topo } = level;
 
@@ -680,8 +780,8 @@ export class Stage {
     this.slab(topo); this.arrows.half = sh.kind === 'box' && !topo.lay ? sh.a / 2 : 0;
     this.sweep = new Array(6 * Math.max(1, this.sizes.length)).fill(0); this.openT = [...this.sweep];
     this.core.visible = sh.kind === 'box'; this.core.scale.setScalar(sh.kind === 'box' ? sh.a * 0.62 : 1);
-    this.folds = [...foldsOf(level, gone).values()];
-    if (this.folds.length || topo.bend.some(b => b >= 0)) { this.tiles = tileMesh(topo, this.folds, level.spec.nest); if (this.theme) this.tint(); if (intro && !this.calm) (this.tiles.material as ShaderMaterial).uniforms.uBorn.value = this.clock; this.spin.add(this.tiles); }
+    this.folds = [...foldsOf(level, gone).values()]; this.bends = bendsOf(level, gone);
+    if (this.folds.length || topo.bend.some(b => b >= 0)) { this.tiles = tileMesh(topo, this.folds, this.bends, level.spec.nest); if (this.theme) this.tint(); if (intro && !this.calm) (this.tiles.material as ShaderMaterial).uniforms.uBorn.value = this.clock; this.spin.add(this.tiles); }
     const solid = [...topo.solid.keys()].filter(c => topo.solid[c]);
     this.dots = new InstancedMesh(new CircleGeometry(0.075, 18), this.dMat, solid.length);
     this.dots.frustumCulled = false;
@@ -922,10 +1022,11 @@ export class Stage {
     seq.forEach((c, k) => this.show.setX(this.dotOf.get(c)!, t0 + when(k + 0.4)));
     this.show.needsUpdate = true;
     it.back = o.back; it.streak = o.streak ?? 1; it.exited = false; it.dim = 0; it.t = 0; it.delay = wait; it.mode = 'wait'; it.dirty = true;
-    if (this.folds.length) {
-      // 沒有別的箭要從這裡翻過去了，路標就收掉
+    if (this.folds.length || this.bends.size) {
+      // 沒有別的箭要從這裡翻過去、轉過去了，路標就收掉
       const at = this.tiles!.geometry.getAttribute('aOut') as BufferAttribute, ids = this.tiles!.geometry.getAttribute('aId');
-      this.folds.forEach((f, k) => f.users.forEach((u, side) => { if (u.delete(i) && !u.size) for (let v = 0; v < ids.count; v++) if (ids.getX(v) === k) at.setComponent(v, side, t0 + 0.25); })); at.needsUpdate = true;
+      this.folds.forEach((f, k) => f.users.forEach((u, side) => { if (u.delete(i) && !u.size) for (let v = 0; v < ids.count; v++) if (ids.getX(v) === k) at.setComponent(v, side, t0 + 0.25); }));
+      this.bends.forEach((u, c) => { if (u.delete(i) && !u.size) for (let v = 0; v < ids.count; v++) if (ids.getX(v) === BEND - c) at.setXY(v, t0 + 0.25, t0 + 0.25); }); at.needsUpdate = true;
     }
     if (this.hint === i) this.hint = -1;
     this.setHold(null); this.poke();
@@ -1008,7 +1109,7 @@ export class Stage {
   private aim() {
     const l = this.sizes.findIndex((_, k) => [0, 1, 2, 3, 4, 5].some(f => !this.broken.has(k * 6 + f)));
     // 外層剩的箭還要看得到，所以只有整層打完才靠近
-    this.spanT = this.sizes[l < 0 ? this.sizes.length - 1 : l] ?? 1;
+    this.spanT = this.gem?.awake ? 3 : this.sizes[l < 0 ? this.sizes.length - 1 : l] ?? 1;
     if (l > 0) this.spanT += 0.6;
   }
   /** Boss 戰：這一面的外殼由中央往外一格格揭開，邊框亮一下 */
@@ -1070,6 +1171,10 @@ export class Stage {
   wiggle(i: number) { this.items[i].shake = 1; this.poke(0.8); }
   setHint(i: number) { this.hint = i; this.poke(); }
   private selFold(k: number) { return k < 0 ? -9 : k; }
+  /** 連動的兩支一起亮；空的就是沒有 */
+  private pair: number[] = [];
+  private bends = new Map<number, Set<number>>();
+  setPair(ids: number[]) { if (ids.join() === this.pair.join()) return; for (const i of [...this.pair, ...ids]) if (this.items[i]) this.items[i].dirty = true; this.pair = ids; this.poke(0.3); }
   setHold(h: { i: number; blocked: number; k?: number } | null) {
     if (this.hold && this.hold.i !== h?.i) this.items[this.hold.i].dirty = true;
     this.hold = h ? { ...h, t: this.clock } : null;
@@ -1117,6 +1222,8 @@ export class Stage {
     const v = this.viewT ?? this.view, q = new Quaternion().setFromAxisAngle(X, v.pitch).multiply(new Quaternion().setFromAxisAngle(Y, v.yaw));
     return this.items.some((it, i) => onBoard(it) && !this.covered(i) && this.level!.arrows[i].cells.some(c => new Vector3(...DIRS[this.level!.topo.nor[c]]).applyQuaternion(q).z > 0.25));
   }
+  /** 正在自己轉到另一面 */
+  get turning() { return !!this.viewT; }
   /** 這一格（轉完之後）會不會在正面 */
   facing(cell: number): boolean {
     if (!this.isBox) return true;
@@ -1154,7 +1261,7 @@ export class Stage {
     const f = this.fit * this.zoom;
     this.root.position.set(this.panX + this.baseX(), this.panY + this.baseY(), 0).add(this.off);
     if (this.quake > 0) this.root.position.addScaledVector(this.quakeDir, Math.sin(this.quakeT * 95) * this.quake * this.fit * 0.16);
-    this.root.scale.setScalar(f * (1 + this.punch * 0.05 - this.braceV * 0.05));
+    this.root.scale.setScalar(f * (1 + this.punch * 0.05 - this.braceV * 0.05) * (1 + 0.85 * this.cine));
     if (this.isBox) this.spin.quaternion.copy(this.rot);
     else this.spin.rotation.set(this.tiltY, this.tiltX, 0);
     this.root.updateMatrixWorld(true);
@@ -1196,7 +1303,7 @@ export class Stage {
       const e = Math.abs(this.oweX) + Math.abs(this.oweY) < 0.05 ? 1 : 1 - Math.exp(-dt * 24), x = this.oweX * e, y = this.oweY * e;
       this.oweX -= x; this.oweY -= y; this.shift(x, y); busy = true;
     }
-    busy = this.springs(dt) || busy;
+    busy = this.springs(dt) || busy; if (this.cut || this.cine) busy = this.film(dt) || busy;
     if (Math.abs(this.velX) + Math.abs(this.velY) > 0.02) { const k = Math.exp(-dt * this.dampY); this.turn(this.velX * dt, this.velY * (1 - k) / this.dampY); this.velX *= Math.exp(-dt * GLIDE); this.velY *= k; busy = true; }
     if (this.autoSpin && this.isBox) { this.turn(this.autoSpin * dt, 0); busy = true; }
 
@@ -1208,7 +1315,7 @@ export class Stage {
       if (it.mode === 'gone') { if (it.dirty) { this.arrows.hide(i); it.dirty = false; busy = true; } continue; }
       let shift = 0, scale = 1, side = 0;
       const beat = this.calm ? 0.5 : 0.5 + 0.5 * Math.sin(this.clock * 5);
-      const target = this.hold?.i === i ? 0.75 : this.hold?.blocked === i ? -0.75 : this.hint === i ? 0.3 + 0.6 * beat : this.picking && !it.dim ? 0.12 + 0.35 * beat : 0;
+      const target = this.hold?.i === i ? 0.75 : this.hold?.blocked === i ? -0.75 : this.hint === i ? 0.3 + 0.6 * beat : this.picking && !it.dim ? 0.12 + 0.35 * beat : this.pair.includes(i) ? 0.55 : 0;
       if (it.glow !== target) { it.glow += (target - it.glow) * Math.min(1, dt * 20); if (Math.abs(it.glow - target) < 0.01) it.glow = target; it.dirty = true; }
       if (this.hold?.i === i || this.hint === i || (this.picking && !it.dim)) busy = true;
       if (it.flash > 0) { it.flash = Math.max(0, it.flash - dt * 3.2); it.dirty = true; }
@@ -1267,6 +1374,7 @@ export class Stage {
     if (this.rings.busy) { this.rings.step(fdt); busy = true; }
     if (this.gem?.busy) { this.gem.step(dt, this.calm); busy = true; }
     if (this.panels?.busy) { this.panels.step(dt); busy = true; }
+    if (this.orbs?.busy) { this.orbs.step(dt); busy = true; }
 
     if (!busy && this.wake <= 0) { this.slow = Math.max(0, this.slow - wall); return false; }
     this.adapt(wall); // 要在畫之前：改尺寸會清空畫布，畫完才改那一格就是空的

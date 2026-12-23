@@ -172,7 +172,6 @@ body.calm .finger { animation: none; } body.calm .stamp span { animation-duratio
 @keyframes medal { 0% { opacity: 0; transform: translateY(-24px); } 10%, 86% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-12px); } }
 #badges i { padding: 0; display: grid; place-items: center; } #badges svg { width: 15px; height: 15px; stroke-width: 2.6; }
 #badges .lock { background: var(--ink); color: var(--on); } #badges .key { background: #ffc93c; color: #3b2600; } #badges .s1 { box-shadow: 0 0 0 3px #2fb7a3; }
-#badges .link { background: var(--accent); color: var(--on); }
 #badges .open { animation: open .42s forwards; } @keyframes open { 30% { scale: 1.5; opacity: 1; } 100% { scale: .4; opacity: 0; } }
 /* 最後十秒：紅底白字。只把字變紅的話，柿子與深港的底色會吃掉它 */
 #clock { margin: -4px -4px -5px 0; padding: 4px 11px 5px; border-radius: 17px; font-size: 26px; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; transition: background-color .25s, color .25s; } #clock.hurry { background: var(--bad); color: #fff; box-shadow: 0 0 0 2px rgb(255 255 255 / .28); }
@@ -213,11 +212,10 @@ body.calm .geo svg { animation: none !important; }
 
 /* 連動的鎖鏈 */
 #chains { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-#chains path { fill: none; stroke-linecap: round; stroke-dasharray: 7 9; stroke: #fff; stroke-width: 4; }
-#chains path:first-child { stroke: #10161d; stroke-width: 8; }
-#chains .on path:last-child { stroke: #ffd34d; } #chains .on path { stroke-width: 6; } #chains .on path:first-child { stroke-width: 10; }
-#chains .bad path:last-child { animation: chain-bad .7s; } @keyframes chain-bad { 0%, 70% { stroke: #ff3b4e; stroke-width: 7; } }
-#badges .link { width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 13px; background: #fff; color: #10161d; box-shadow: 0 0 0 2.5px #10161d; }
+#chains g { opacity: 0; transition: opacity .16s; } #chains .on { opacity: 1; } #chains .bad { animation: chain-bad .9s; }
+#chains path { fill: none; stroke-linecap: round; stroke: #fff; stroke-width: 3; }
+#chains path:first-child { stroke: #10161d; stroke-width: 6; opacity: .55; }
+#chains .bad path:last-child { stroke: #ff5a6a; } @keyframes chain-bad { 0%, 75% { opacity: 1; } }
 /* 彩蛋 */
 #badges .gold { background: none; color: #fff; } #badges .gold svg { width: 24px; height: 24px; fill: #fff6d0; stroke: #a86800; stroke-width: 1.4; animation: twinkle 1.6s ease-in-out infinite; }
 @keyframes twinkle { 50% { transform: scale(.55) rotate(45deg); opacity: .7; } }
@@ -225,6 +223,14 @@ body.calm .geo svg { animation: none !important; }
 .guest svg { display: block; width: clamp(96px, 26vw, 150px); overflow: visible; animation: bob 3.2s ease-in-out infinite alternate; }
 .guest .f { fill: var(--ink); stroke: var(--on); stroke-width: 1.2; stroke-linejoin: round; } .guest .l { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; } .guest .h { fill: none; stroke: var(--on); stroke-width: 1.8; opacity: .55; } .guest .e { fill: var(--on); } .guest .glow { fill: #ffb23e; opacity: .28; }
 .guest.hi { animation-play-state: paused; } .guest.hi svg { animation: hi 1.4s var(--out) forwards; }
+/* 選單後面：往下拉才看得到 */
+.home nav { position: relative; isolation: isolate; translate: 0 var(--y, 0px); transition: opacity .3s, translate .42s cubic-bezier(.2,1.5,.4,1); touch-action: none; } .home nav.pull { transition: none; } .home nav button { touch-action: none; }
+.den { position: absolute; z-index: -1; left: 50%; bottom: 100%; width: 128px; margin-left: -64px; height: 84px; overflow: hidden; pointer-events: none; }
+.den svg { width: 128px; height: 84px; overflow: visible; transform: translateY(calc(84px - var(--y, 0px))); }
+.den .f { fill: var(--accent); stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; } .den .h, .den .l { fill: none; stroke: var(--on); stroke-width: 3; stroke-linecap: round; } .den .l { stroke: var(--accent); } .den .e { fill: var(--on); opacity: 0; } .den .glow { fill: #ffb23e; opacity: .3; }
+.den.up .e { opacity: 1; } .den.up path[d^="M50 41"] { opacity: 0; } .den.up svg { animation: den-hop .26s ease-out; } @keyframes den-hop { 40% { margin-top: -8px; } }
+.den.off { overflow: visible; } .den.off svg { animation: den-go 1.4s cubic-bezier(.5,-.3,.8,.6) forwards; } @keyframes den-go { from { transform: translateY(0); } 25% { transform: translateY(12px) scaleY(.86); } to { transform: translateY(-110vh) rotate(8deg); } }
+body.calm .den.off { opacity: 0; transition: opacity .3s; } body.calm .den.off svg, body.calm .den.up svg { animation: none; } body.calm .home nav { transition: opacity .3s, translate .2s; }
 @keyframes guest { from { transform: translateX(-170px); } to { transform: translateX(calc(100vw + 40px)); } }
 @keyframes bob { from { transform: translateY(-7px) rotate(-3deg); } to { transform: translateY(8px) rotate(3deg); } }
 @keyframes hi { 30% { transform: scale(1.25) rotate(-12deg); } 50% { transform: scale(1.2) rotate(12deg); } 100% { transform: translateY(-60vh) scale(.7) rotate(0); opacity: 0; } }
@@ -276,7 +282,7 @@ body.calm .stamp span { animation: stcalm 1.25s both; letter-spacing: .1em; } bo
 .hud:has(.hp) .cb { top: calc(var(--st) + 88px); } .hud:has(.hp) .np { top: calc(var(--st) + 92px); }
 .kinds[hidden] { display: none; }
 /* 配樂選單 */
-.bossh { margin-top: 14px; }
+.bossh { margin-top: 14px; } .phs { display: flex; gap: 6px; margin: 0 0 8px; } .phs .chip { flex: 1; justify-content: center; padding: 0 8px; font-size: 15px; }
 .acts { display: flex; flex-direction: column; gap: 8px; }
 .now.np { position: static; justify-content: space-between; margin-bottom: 10px; padding: 9px 16px; border-radius: 16px; background: color-mix(in srgb, var(--dot) 22%, transparent); font-size: 17px; color: var(--ink); }
 .now.np > div { flex: none; height: 22px; gap: 3px; } .now.np i { width: 4px; border-radius: 2px; }
@@ -303,7 +309,7 @@ body.calm .stamp span { animation: stcalm 1.25s both; letter-spacing: .1em; } bo
 .note.t3 .ic { color: #ffb0f0; } .note.t3 span { text-shadow: none; color: transparent; -webkit-background-clip: text; background-clip: text; background-size: 220% 100%; background-image: linear-gradient(100deg, #7fe3ff, #d0a8ff 25%, #fff 48% 52%, #ffb0d8 75%, #7fe3ff); filter: drop-shadow(0 0 1.5px var(--bg1)) drop-shadow(0 0 8px #c79bff); animation: sheen 2s linear infinite; } .note.t3 i { height: 3px; background: linear-gradient(90deg, #7fe3ff, #c79bff, #ffb0d8); }
 .md.t2 .round { border-radius: 30%; rotate: 45deg; scale: .84; } .md.t2 .round .ic { rotate: -45deg; } .md.t2.got .round { background: linear-gradient(135deg, #fff1b8, #ffc83d 45%, #c97a12); color: #4a2600; box-shadow: 0 0 0 2px #ffe9a3, 0 3px 10px rgb(255 170 40 / .45); }
 .md.t3 .round { border-radius: 0; clip-path: polygon(50% 0, 65% 15%, 85% 15%, 85% 35%, 100% 50%, 85% 65%, 85% 85%, 65% 85%, 50% 100%, 35% 85%, 15% 85%, 15% 65%, 0 50%, 15% 35%, 15% 15%, 35% 15%); scale: 1.16; } .md.t3 .round .ic { width: 20px; height: 20px; } .md.t3.got .round { color: #2b1040; background: conic-gradient(from 0deg, #7fe3ff, #c79bff, #ffb0d8, #ffe08a, #8ff0c8, #7fe3ff); } .md.t3.got > div { color: color-mix(in srgb, var(--ink) 55%, #d9a8ff); }
-body:has(.sheet) .notes { bottom: auto; top: calc(var(--st) + 10px); } body:has(.sheet .res) .notes { top: calc(var(--st) + 96px); } body.duel .notes { bottom: calc(var(--sb) + 18px); } body.duel .big:not([data-k=knock]) { top: 87.5%; }
+body:has(.home) .notes { bottom: auto; top: calc(var(--st) + 150px); } body:has(.sheet) .notes { bottom: auto; top: calc(var(--st) + 10px); } body:has(.sheet .res) .notes { top: calc(var(--st) + 52px); } body.duel .notes { bottom: calc(var(--sb) + 18px); } body.duel .big:not([data-k=knock]) { top: 71%; }
 .big.more { animation-name: bigMore; } @keyframes bigMore { 0% { transform: scale(1.3); opacity: 1; } 22% { transform: none; } 74% { opacity: 1; } 100% { opacity: 0; } }
 @media (max-height: 480px) and (orientation: landscape) {
   .notes { bottom: calc(var(--sb) + 10px); } body:has(.sheet .res) .notes { top: calc(var(--st) + 14px); right: calc(46vw + var(--sr) + 14px); }
@@ -326,6 +332,7 @@ body.calm [class^=fx] { animation: none; background-position: 40% 0; } body.calm
 /* 出招時畫在畫面上的提示：不用文字 */
 #halt { position: fixed; left: 50%; top: calc(var(--st) + 118px); width: 58px; height: 58px; margin-left: -29px; padding: 13px; border-radius: 50%; background: var(--bad); stroke: #fff; stroke-width: 4.4; stroke-linecap: round; fill: none; opacity: 0; scale: .5; transition: opacity .14s, scale .22s var(--out); pointer-events: none; } #halt.on { opacity: 1; scale: 1; }
 #duel { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#ui, #calls { transition: opacity .3s; } body.cine :is(#ui, #calls) { opacity: 0; }
 body.duel .tools, body.duel .np { opacity: 0; pointer-events: none; } body.duel .tools button { pointer-events: none; } .tools, .np { transition: opacity .3s; }
 #mark { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; } #mark circle { fill: none; stroke: var(--bad); stroke-width: 3; } #mark g > :nth-child(1) { fill: none; stroke: #fff; stroke-width: 2.5; stroke-dasharray: 2 8; stroke-linecap: round; opacity: .85; } #mark g > :nth-child(2) { stroke-width: 2; stroke: #fff; } #mark .heal circle:nth-child(3) { stroke: #59e39b; } #mark .heal > :nth-child(4) { fill: none; stroke: #59e39b; stroke-width: 4; stroke-linecap: round; } #mark g:not(.heal) > :nth-child(4) { display: none; } #mark .go { fill: rgb(255 255 255 / .16); stroke: #fff; stroke-width: 3; }
 /* Boss 的火環：集氣與出招計時，核心階段改當對拍光圈；墊在方塊後面 */
@@ -368,7 +375,7 @@ body.duel .tools, body.duel .np { opacity: 0; pointer-events: none; } body.duel 
 #ui:has(.res) :is(.hud > :not(.top), .top > :not(.mid)) { opacity: 0; pointer-events: none; transition: opacity .25s; } #ui:has(.res .stars) .top small { visibility: hidden; }
 @media (orientation: portrait) { .veil:has(+ .sheet [data-k=look]) { background: none; } .sheet:has([data-k=look]) { max-height: min(64%, 560px); } }
 /* 矮的直式手機：結算收緊，剩下的高度留給方塊 */
-@media (max-height: 620px) and (orientation: portrait) {
+@media (max-height: 760px) and (orientation: portrait) {
   .res .stars svg { width: 62px; height: 62px; } .res .stars svg:nth-child(2) { width: 84px; height: 84px; } .res .stars { margin: -40px 0 2px; } .res h2 { font-size: 30px; margin: 0; }
   .res .nums { margin: 8px 0 14px; } .res .cta { min-height: 54px; } .quad { margin-top: 12px; } .quad .round { width: 46px; height: 46px; }
 }
@@ -404,6 +411,9 @@ body.duel .tools, body.duel .np { opacity: 0; pointer-events: none; } body.duel 
   .home .acts { position: absolute; top: 28px; right: 48px; flex-direction: row; }
   .logo { font-size: 74px; } .home header p { font-size: 18px; margin-top: 14px; }
   .go { min-height: 76px; font-size: 27px; } .tri { gap: 10px; margin-top: 10px; } .tri button { min-height: 70px; font-size: 18px; }
+  /* 首頁開的面板都落在選單那一欄，左邊的方塊留著完整一顆 */
+  #ui:has(.home) .sheet { left: auto; right: max(48px, calc(50vw - 572px)); top: 50%; bottom: auto; translate: 0 -50%; margin: 0; width: 400px; max-width: none; border-radius: 30px; max-height: min(86%, 760px); }
+  #ui:has(.home) .veil { background: linear-gradient(90deg, transparent 35%, color-mix(in srgb, var(--bg1) 60%, transparent) 70%); }
 }
 /* 系統的高對比模式會抹掉底色，靠邊框與系統色分辨 */
 @media (forced-colors: active) {

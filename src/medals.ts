@@ -23,4 +23,13 @@ export const MEDALS: Medal[] = [
   { id: 'gold', icon: 'gold', goal: 1, now: d => d.stats.gold, secret: true }, { id: 'guest', icon: 'gold', goal: 1, now: d => bits(d.stats.guests), secret: true },
   { id: 'guests', icon: 'gold', goal: 5, now: d => bits(d.stats.guests), secret: true }, { id: 'logo', icon: 'gold', goal: 1, now: d => d.stats.logo, secret: true },
   { id: 'dizzy', icon: 'gold', goal: 1, now: d => d.stats.dizzy, secret: true },
+  { id: 'home', icon: 'gold', goal: 1, now: d => d.stats.home, secret: true },
+  { id: 'doll', icon: 'gold', goal: 1, now: d => d.stats.doll, secret: true },
+  { id: 'peek', icon: 'gold', goal: 1, now: d => d.stats.peek, secret: true },
+  { id: 'owl', icon: 'gold', goal: 1, now: d => d.stats.owl, secret: true },
+  { id: 'white', icon: 'gold', goal: 1, now: d => d.stats.white, secret: true },
+  { id: 'burn', icon: 'gold', goal: 10, now: d => d.stats.burn, secret: true },
+  { id: 'last', icon: 'gold', goal: 1, now: d => d.stats.last, secret: true },
+  { id: 'lazy', icon: 'gold', goal: 3, now: d => d.stats.lazy, secret: true },
+  { id: 'pi', icon: 'gold', goal: 1, now: d => d.stats.pi, secret: true },
 ];
