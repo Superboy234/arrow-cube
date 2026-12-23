@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.17.1', date: '2026-12-23',
+    zh: ['裝置一時變慢只會暫時降低解析度，順了會自己調回最清楚，切換時方塊也不再閃一下', '第一次點擊不再頓一下，靜止時更省電，背景動畫也更輕', '音樂會跟著戰況走：打爆 Boss 核心時瞬間安靜，愛心用完像沉進水裡，繼續玩再浮上來', '首頁的方塊會踩著拍子放箭，拿到三顆星多一聲和弦'],
+    en: ['If your device slows down, sharpness drops only for a while and comes back by itself, and the cube no longer blinks when it changes', 'The first tap no longer stutters, idle screens use less power, and animated backdrops are lighter', 'Music follows the action: it cuts to silence when the Boss core bursts, sinks underwater when you run out of hearts and rises when you continue', 'The cube on the home screen launches arrows on the beat, and a third star adds a chord'] },
   { v: '1.17.0', date: '2026-12-23',
     zh: ['方塊換成玻璃磚的質感：面有明暗、稜線有亮邊，轉動時反光會跟著走', '箭多了一層釉光，箭頭更立體，背面的箭也更乾淨，不會搶戲', '每個場景有自己的燈光，水墨場景的連擊稜線改成金色', '平面與圖形關卡加上玻璃底板，不再飄在背景上', 'Boss 的核心變成會折射的切割寶石', '跑得順的裝置，背景會自動變得更清晰', '修正畫面卡頓時，快速點箭可能沒反應的問題'],
     en: ['The cube now looks like a glass block: sides have light and shade, edges catch the light, and reflections move as you turn it', 'Arrows have a glazed finish and rounder heads, and those on the far side look cleaner', 'Each scene has its own lighting. In Ink, combo edges now glow gold', 'Flat and picture levels sit on a glass plate instead of floating over the background', 'The boss core is now a cut gem that refracts light', 'On devices that run smoothly, the background sharpens by itself', 'Fixed quick taps sometimes being ignored while the screen stutters'] },
