@@ -1,0 +1,25 @@
+# 用真的瀏覽器把遊戲跑一遍。軟體繪圖比較慢，所以跟部署分開，不擋上線
+name: Browser tests
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'browser-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { suite: [e2e, e2e-boss, e2e-settings, e2e-safe] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: |
+          npx vite preview --port 5200 --host 127.0.0.1 &
+          for i in $(seq 30); do curl -sf http://127.0.0.1:5200/ > /dev/null && break; sleep 1; done
+          URL='http://127.0.0.1:5200/?debug' node tools/${{ matrix.suite }}.cjs
