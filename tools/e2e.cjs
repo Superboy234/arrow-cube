@@ -62,7 +62,7 @@ await p.evaluate(() => game.start(game.freeRef('cube', 2, 16, 8), true)); await 
 ok('掉頭飛走', await p.evaluate(() => { const g = game.g, e = g.energy, h = g.hearts; game.act('reverse'); const i = g.pick[0]; if (i === undefined) return false; const was = game.isFree(i); game.tap(i); return !was && g.gone.has(i) && g.energy === e - 1 && g.hearts === h; }));
 for (const w of ['geo', 'dots', 'halo', 'off', 'scene']) { await p.evaluate(w => game.act('bg:' + w), w); ok('背景 ' + w, await p.evaluate(w => document.querySelector('.geo').dataset.w === w && (document.querySelector('#b').style.display !== 'none') === (w === 'scene'), w)); }
 // 彩蛋
-await p.evaluate(() => { game.data.save = null; const R = Math.random; Math.random = () => 0.01; game.start(game.freeRef('cube', 1, 0, 31), true); Math.random = R; }); await p.waitForTimeout(1500);
+await p.evaluate(() => { game.data.saves = {}; const R = Math.random; Math.random = () => 0.01; game.start(game.freeRef('cube', 1, 0, 31), true); Math.random = R; }); await p.waitForTimeout(1500);
 ok('金箭', await p.evaluate(() => { const g = game.g, i = g.gold, was = game.data.stats.gold; console.log('金箭 ' + i + ' 先前 ' + was); if (i < 0 || !document.querySelector('#badges .gold')) return false; let n = 0; while (!g.gone.has(i) && n++ < 90) game.tap(game.isFree(i) ? i : game.bestFree()); return game.data.stats.gold === was + 1; }));
 await p.evaluate(() => { game.start(game.freeRef('cube', 1, 0, 32), true); game.guest.invite('harbor', 0); }); await p.waitForFunction(() => { const e = document.querySelector('.guest'), r = e?.querySelector('svg').getBoundingClientRect(); return r && r.x > 0 && (e.style.animationPlayState = 'paused'); }, null, { timeout: 60000 }); // 停在畫面裡再點，機器慢也不會走掉
 const gp = await p.evaluate(() => { const r = document.querySelector('.guest svg').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); await p.touchscreen.tap(...gp); await p.waitForTimeout(200);
@@ -95,7 +95,7 @@ ok('關閉後回到歌單', await p.evaluate(() => game.sound.track === 'plane_r
 const names = await p.evaluate(async () => { const out = []; game.data.settings.tune = 'three'; for (const pack of ['remix', 'orig', 'mix']) { game.data.settings.pack = pack; for (const n of [1, 4, 7, 10]) { game.start(game.journeyRef(n), true); out.push(document.querySelector('.np span').textContent); } } return out.join(); });
 ok('輪播只播勾選的歌，曲名標出 remix ' + names, names === '紙飛機 Remix,雨窗 Remix,紙飛機 Remix,雨窗 Remix,紙飛機,雨窗,紙飛機,雨窗,紙飛機,雨窗 Remix,紙飛機 Remix,雨窗');
 // 1.6.0 的存檔固定播某一首，而且沒有歌單欄位
-await p.evaluate(() => { const d = JSON.parse(localStorage['arrow-cube']); delete d.settings.songs; delete d.settings.pack; delete d.settings.set; d.settings.song = 'rain'; d.save = null; Storage.prototype.setItem = () => {}; localStorage['arrow-cube'] = JSON.stringify(d); });
+await p.evaluate(() => { const d = JSON.parse(localStorage['arrow-cube']); delete d.settings.songs; delete d.settings.pack; delete d.settings.set; d.settings.song = 'rain'; d.saves = {}; Storage.prototype.setItem = () => {}; localStorage['arrow-cube'] = JSON.stringify(d); });
 await p.reload(); await p.waitForTimeout(1200); ok('舊存檔的固定單曲', await p.evaluate(() => { const s = game.data.settings; return s.songs.join() === 'rain' && s.pack === 'orig' && game.sound.track === 'rain'; }));
 // 換過曲目：被拿掉的歌要清掉，歌單變空就回全部，原本勾好幾首的補上新歌
 for (const [was, want] of [[['canon'], 13], [['joy', 'gymno'], 6], [['noon', 'edge', 'joy'], 8], [['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit', 'joy', 'canon', 'gymno', 'minuet'], 13]]) {

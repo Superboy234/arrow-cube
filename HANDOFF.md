@@ -52,11 +52,13 @@
 - **最後一層** 不會一面一面開：`crackShell` 依剩下的箭加裂痕（`uCrack`），全清掉才由 `wakeCore` 一起揭開。
 - **離線版**：`npm run build:offline` 用 vite 的 `offline` 模式把音色與字型塞進程式，再由 `tools/offline.mjs` 併成一個 HTML。這個模式不註冊 service worker，分享連結指向線上版。
 - **iOS 外殼** 在 `ios/`：一個 Swift 檔，載入同一份 HTML，提供 `haptic` 與 `share` 兩個訊息通道。`build.sh` 直接呼叫 swiftc，不用 Xcode 專案；`test.sh` 在模擬器開兩次驗證。`.ipa` 沒有簽章。
-- **發行**：版本推上 `main` 後打 `v版本號` 標籤（或在 GitHub 的 Releases 頁新增同名標籤並發布；雲端 session 不能推標籤），`release.yml` 會建置、測 iOS、建立 Release；說明文字由 `tools/notes.ts` 產生。
+- **下載離線版** 的連結是網站上的 `arrow-cube-offline.zip`，由 `pages.yml` 每次部署一起產生。**發行**：版本推上 `main` 後打 `v版本號` 標籤（或在 GitHub 的 Releases 頁新增同名標籤並發布；雲端 session 不能推標籤），`release.yml` 會建置、測 iOS、建立 Release；說明文字由 `tools/notes.ts` 產生。
 - **旅程抽玩法** 在 `levels.ts` 的 `journeyMods`，由關卡編號決定，同一關固定。改機率或順序要把 `genOf` 裡旅程那個數字加一，不然舊存檔會對不上。
 - **Boss 與連擊的特效要簡潔**：格片原地揭開、一圈細光、核心的面往外滑。彩色碎片、翻滾的大板子、粗光環都拿掉了，別加回來。
 - **連擊** 在 `main.ts` 的 `hitCombo`，3 秒內接著放走才算，到 5、10、20、35 升級。數字固定在進度條正下方（橫向手機在左上），曲名往下讓，不要做成浮動字。
 - **清空一面** 的字在 `main.ts` 的 `stamp`，用 `stage.faceMatrix` 印在面上並跟著轉；Boss 與看不到的面改放方塊上方。
+- **存檔** 在 `store.ts`：`saves` 每種模式各留一局。讀檔、還原都先過 `clean`，壞的欄位換回預設、舊格式搬成新的，加欄位只要補 `fresh`。`persist` 會先用 `sync` 併入別的分頁寫的進度，清除與還原會換世代，舊分頁才不會把舊資料蓋回來。
+- **延後執行的事** 先問 `here(me)`：換局或按了首頁就不做，不然面板會冒在別的畫面上。
 - **設定選項** 的型別與預設值在 `store.ts` 的 `Prefs`、`PREFS`；多選一的列在 `main.ts` 的 `OPTS`，開關列在 `Tog`，加一項只要補這些、i18n 與 `settingsSheet` 的一行。換歌規則在 `songFor`。備份碼由 `backup`、`restore` 處理，還原會擋掉型別不對或夾帶標籤字元的內容。
 - **路標磚** 在 `scene.ts` 的 `tileMesh`：彎道畫的就是 `Track` 的圓角（`TURN`），翻稜的磚由 `foldsOf` 從每支箭的路線算出，沒有箭要用就淡掉，背面的壓到一成。顏色用主題的 `glow`（跟所有箭色都分得開）：深色主題畫圖案，淺色主題當底。玩家嫌過細線不顯眼，圖案要保持實心、粗、有描邊。
 - **箭分兩批畫**（`arrows.ts`）：靜止的在開局時把頂點烘好，移動中的共用一份樣板，由頂點著色器照「軌道貼圖」擺位置。兩批共用同一支著色器程式，每幀只上傳一張小貼圖（每支箭 6 格，欄位寫在 `HEADER` 上面）。改箭的造型只要動 `headShape`、`mould`；改動作要改 `pose` 的參數，不要回頭在主執行緒算頂點：以前那樣開場每格要傳 6.8 MB。截面的加密點固定在軌道上，移動時輪廓才不會抖。

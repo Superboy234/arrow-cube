@@ -14,7 +14,7 @@
 [![TypeScript](https://img.shields.io/github/package-json/dependency-version/Superboy234/arrow-cube/dev/typescript?label=TypeScript)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/github/package-json/dependency-version/Superboy234/arrow-cube/dev/vite?label=Vite)](https://vite.dev/)
 
-**[▶ 立即遊玩](https://superboy234.github.io/arrow-cube/)** · **[下載離線版](https://github.com/Superboy234/arrow-cube/releases/latest)**
+**[▶ 立即遊玩](https://superboy234.github.io/arrow-cube/)** · **[下載離線版](https://superboy234.github.io/arrow-cube/arrow-cube-offline.zip)**
 
 [畫面](#畫面) · [怎麼玩](#怎麼玩) · [玩法](#玩法) · [Boss 戰](#boss-戰) · [操作](#操作) · [外觀與聲音](#外觀與聲音) · [支援與無障礙](#支援與無障礙) · [下載](#下載) · [開發](#開發) · [授權](#授權)
 
