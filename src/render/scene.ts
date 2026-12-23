@@ -154,6 +154,9 @@ const plateMat = () => new ShaderMaterial({
 
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Q = new Quaternion(), MAXP = 1.35, WHITE = new Color('#ffffff');
 
+/** 只上傳前 n 個數字；後面的這一格不會畫到 */
+const send = (n: number, ...l: BufferAttribute[]) => { for (const a of l) { a.clearUpdateRanges(); a.addUpdateRange(0, n); a.needsUpdate = true; } };
+
 /** 翻稜磚的長（跨稜方向）與寬 */
 const FOLD_L = 1, FOLD_W = 0.8;
 /** 轉彎磚的編號從這裡往下數，跟路標（0 起）與「沒選」（-9）錯開 */
@@ -303,7 +306,7 @@ class Bits {
       this.aC.setXYZW(i, b.c.r, b.c.g, b.c.b, b.t < 0 ? 0 : b.shard ? 1 : b.a * (1 - u) ** 1.4 * Math.min(1, u * 12 + 0.3));
     });
     this.g.instanceCount = this.list.length; this.mesh.visible = this.list.length > 0;
-    this.aP.needsUpdate = this.aV.needsUpdate = this.aC.needsUpdate = true;
+    if (this.list.length) send(this.list.length * 4, this.aP, this.aV, this.aC);
   }
 }
 
@@ -527,7 +530,7 @@ class Trails {
   }
   end() {
     this.g.setDrawRange(0, this.n * (TN - 1) * 6); this.mesh.visible = this.n > 0;
-    if (this.n) this.aP.needsUpdate = this.aC.needsUpdate = true;
+    if (this.n) { send(this.n * TN * 6, this.aP); send(this.n * TN * 8, this.aC); }
   }
 }
 
