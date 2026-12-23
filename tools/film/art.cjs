@@ -40,8 +40,8 @@ async function art(b, url, { on, out, say }) {
 /** 影片封面：從剛拍好的影片裡挑核心現身那一格，播放鍵疊在核心上 */
 async function poster(b, url, clip, sec, file) {
   const raw = file + '.full.png'; const e = await run(process.env.FFMPEG || 'ffmpeg', ['-v', 'error', '-y', '-ss', String(sec), '-i', clip, '-frames:v', '1', raw]); if (e) throw new Error(e);
-  const c = await b.newContext({ viewport: { width: 1600, height: 900 } }), p = await c.newPage(); await p.goto(url + 'tools/film/blank.html');
-  await p.setContent(`<style>*{margin:0}body{width:1600px;height:900px;background:url(data:image/png;base64,${fs.readFileSync(raw).toString('base64')}) center/cover}svg{position:absolute;left:50%;top:50%;width:190px;transform:translate(-50%,-50%);filter:drop-shadow(0 6px 22px rgba(30,4,2,.45))}</style><svg viewBox="0 0 100 100"><path d="M33 22.5v55a5 5 0 0 0 7.6 4.3l45-27.5a5 5 0 0 0 0-8.6l-45-27.5a5 5 0 0 0-7.6 4.3z" fill="#fff"/></svg>`);
+  const c = await b.newContext({ viewport: { width: 1600, height: 670 } }), p = await c.newPage(); /* 裁掉上下黑邊 */ await p.goto(url + 'tools/film/blank.html');
+  await p.setContent(`<style>*{margin:0}body{width:1600px;height:670px;overflow:hidden;background:url(data:image/png;base64,${fs.readFileSync(raw).toString('base64')}) center/cover}svg{position:absolute;left:51%;top:57.2%;width:190px;transform:translate(-50%,-50%);filter:drop-shadow(0 6px 22px rgba(30,4,2,.45))}</style><svg viewBox="0 0 100 100"><path d="M33 22.5v55a5 5 0 0 0 7.6 4.3l45-27.5a5 5 0 0 0 0-8.6l-45-27.5a5 5 0 0 0-7.6 4.3z" fill="#fff"/></svg>`);
   await p.waitForTimeout(200); await p.screenshot({ path: file, type: 'jpeg', quality: 84 }); fs.unlinkSync(raw); await c.close();
 }
 module.exports = { art, poster };
