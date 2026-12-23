@@ -6,6 +6,7 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { DIRS, type Topo, type V3 } from '../core/topo.ts';
 import type { Level } from '../core/gen.ts';
+import { bestSide, YAW } from '../core/side.ts';
 import type { Theme } from '../themes.ts';
 import { SKINS, type Skin } from '../skins.ts';
 import { Track, EDGE, TURN, type Frame } from './track.ts';
@@ -676,7 +677,7 @@ export class Stage {
     this.zoom = this.zoomT = 1; this.panX = this.panY = this.panTX = this.panTY = 0;
     this.tiltX = this.tiltY = this.tiltTX = this.tiltTY = 0; this.velX = this.velY = 0; this.viewT = null;
     this.off.set(0, 0, 0); this.offV.set(0, 0, 0); this.punch = this.punchV = this.quake = 0;
-    this.home(false);
+    this.side = this.isBox ? bestSide(level, gone) : 0; this.home(false);
     if (intro && !this.calm) {
       const R = Math.max(...topo.pos.map(p => Math.hypot(...p)));
       this.items.forEach((it, i) => {
@@ -716,10 +717,12 @@ export class Stage {
     this.poke();
   }
 
+  /** 開場朝向是哪一個四分之一圈；「回正」也回到這裡 */
+  private side = 0;
   /** 回到預設視角；立方體為三面可見的等角姿態 */
   home(smooth = true) {
     this.zoomT = 1; this.panTX = this.panTY = 0;
-    const v = this.isBox ? { yaw: this.near(-0.68), pitch: 0.56 } : { yaw: 0, pitch: 0 };
+    const v = this.isBox ? { yaw: this.near(YAW + this.side * Math.PI / 2), pitch: 0.56 } : { yaw: 0, pitch: 0 };
     if (smooth) this.viewT = v; else { this.yaw = v.yaw; this.pitch = v.pitch; this.orient(); this.viewT = null; }
     this.velX = this.velY = 0;
     this.poke();
@@ -1034,15 +1037,22 @@ export class Stage {
     const v = this.viewT ?? this.view, q = new Quaternion().setFromAxisAngle(X, v.pitch).multiply(new Quaternion().setFromAxisAngle(Y, v.yaw));
     return this.items.some((it, i) => onBoard(it) && !this.covered(i) && this.level!.arrows[i].cells.some(c => new Vector3(...DIRS[this.level!.topo.nor[c]]).applyQuaternion(q).z > 0.25));
   }
-  /** 把某支箭的箭頭轉到／移到畫面中央 */
-  focus(i: number) {
-    const t = this.level!.topo, a = this.level!.arrows[i], c = a.cells[a.cells.length - 1];
+  /** 這一格（轉完之後）會不會在正面 */
+  facing(cell: number): boolean {
+    if (!this.isBox) return true;
+    const v = this.viewT ?? this.view, q = new Quaternion().setFromAxisAngle(X, v.pitch).multiply(new Quaternion().setFromAxisAngle(Y, v.yaw));
+    return new Vector3(...DIRS[this.level!.topo.nor[cell]]).applyQuaternion(q).z > 0.25;
+  }
+  /** 把某支箭的箭頭轉到／移到畫面中央；給了格子就改看那一格 */
+  focus(i: number, at?: number) {
+    const t = this.level!.topo, a = this.level!.arrows[i], c = at ?? a.cells[a.cells.length - 1];
     if (this.isBox) {
       const n = new Vector3(...DIRS[t.nor[c]]).applyQuaternion(this.rot);
       if (n.z > 0.62) return;
       const l = DIRS[t.nor[c]];
       if (l[1]) this.viewT = { yaw: this.yaw, pitch: l[1] * 1.0 };
       else { const a = -Math.atan2(l[0], l[2]), p = this.near(a + 0.35), q = this.near(a - 0.35); this.viewT = { yaw: Math.abs(p - this.yaw) < Math.abs(q - this.yaw) ? p : q, pitch: 0.42 }; }
+      if (at !== undefined && this.calm) { this.yaw = this.viewT!.yaw; this.pitch = this.viewT!.pitch; this.orient(); this.viewT = null; } // 減少動態：直接換到那一面
       this.velX = this.velY = 0;
     } else if (this.zoomT > 1.02) {
       const f = this.fit * this.zoomT;

@@ -16,8 +16,12 @@ export type Mod = keyof typeof MOD;
 export const MODS = Object.keys(MOD) as Mod[];
 /** 關卡內容改版時加一：舊存檔的箭編號對不上，必須作廢 */
 export const GEN = 3;
-/** 連動的配對方式後來改過，只有這種玩法的舊進度作廢 */
-export const genOf = (r: { mods: number; mode?: string }) => (r.mode === 'journey' && r.mods ? 5 : r.mods & MOD.pair ? 4 : GEN);
+/** 前幾關挑過的種子：開場正面就有三、四支能走，一直點到第一次沒得走，剛好學轉動。改了產生器要重挑 */
+const FIRST: Record<number, number> = { 1: 29, 2: 524, 3: 463, 4: 1042 };
+/** 每種玩法第一次出現的關卡：都在普通方塊上，由簡單的開始。其餘照抽籤 */
+const DEBUT: Record<number, number> = { 11: MOD.lock, 17: MOD.pair, 24: MOD.turn };
+/** 連動的配對方式後來改過，旅程又改過幾關；只有內容真的變了的關卡，玩到一半的舊進度才作廢 */
+export const genOf = (r: { mods: number; mode?: string; n?: number }) => (r.mode === 'journey' && (FIRST[r.n!] || DEBUT[r.n!]) ? 6 : r.mode === 'journey' && r.mods ? 5 : r.mods & MOD.pair ? 4 : GEN);
 
 /** x：0 入門 .. 1 極限 */
 export function makeSpec(kind: Kind, x: number, seed: number, mods = 0): Spec {
@@ -70,8 +74,8 @@ export function journeyX(n: number): number {
 
 export function specFor(ref: Ref): Spec {
   if (ref.mode === 'journey') {
-    if (ref.n === 1) return { shape: { kind: 'box', a: 2, b: 2, c: 2 }, wrap: 0, len: [2, 4], bend: 0.2, hard: 0.1, locks: 0, links: 0, turns: 0, seed: 11 };
-    return makeSpec(ref.kind, journeyX(ref.n), hash('journey' + ref.n), ref.mods);
+    if (ref.n === 1) return { shape: { kind: 'box', a: 2, b: 2, c: 2 }, wrap: 0, len: [2, 4], bend: 0.2, hard: 0.1, locks: 0, links: 0, turns: 0, seed: FIRST[1] };
+    return makeSpec(ref.kind, journeyX(ref.n), FIRST[ref.n] ?? hash('journey' + ref.n), ref.mods);
   }
   if (ref.mode === 'daily') return makeSpec(ref.kind, 0.62, ref.seed, ref.mods);
   if (ref.mode === 'rush') return makeSpec(ref.kind, Math.min(0.5, ref.n * 0.045), hash(`rush${ref.seed}-${ref.n}`), ref.mods);
@@ -81,6 +85,7 @@ export function specFor(ref: Ref): Spec {
 /** 旅程第 n 關的玩法：由關卡編號抽，同一關每次都一樣。第一章全是經典；之後約四分之一有變化，大關一半是 Boss */
 export function journeyMods(n: number): number {
   if (n <= CHAPTER) return 0;
+  if (DEBUT[n]) return DEBUT[n];
   const roll = rng(hash('mode' + n)), a = roll();
   if (n % CHAPTER === 0) return a < 0.5 ? MOD.boss : 0;
   return a < 0.27 ? [MOD.lock, MOD.pair, MOD.turn, MOD.volley, MOD.reverse][(roll() * 5) | 0] : 0;

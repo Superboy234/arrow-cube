@@ -1,3 +1,4 @@
+import { VERSION } from './changelog.ts';
 import { SONG_IDS } from './audio.ts';
 /** 設定頁的新選項；預設值在 fresh() */
 export interface Prefs {
@@ -32,6 +33,7 @@ function load(): Data {
   const f = fresh();
   try {
     const d = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    if (!d) return { ...f, ver: VERSION }; // 第一次來的人沒有「還沒看的更新」
     if (typeof d?.settings?.bg === 'boolean') d.settings.bg = d.settings.bg ? 'scene' : 'off'; // 舊版只有開關
     // 以前沒記通關數，用留下的星星回推
     if (d?.stats && d.stats.clears === undefined) d.stats.clears = Object.keys(d.stars ?? {}).length + Object.keys(d.daily ?? {}).length + (d.stats.boss ?? 0);

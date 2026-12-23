@@ -266,7 +266,7 @@ function start(ref: Ref, fresh = false) {
     if (!ref.mods && Math.random() < GOLD_ODDS) g.gold = (Math.random() * level.arrows.length) | 0;
   }
   if (wasHome && history.state !== 'game') history.pushState('game', '');
-  const title = ref.mode === 'journey' ? t('level', { n: ref.n }) + (ref.mods ? `・${t(modKey(ref.mods))}` : '') : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}・${t(('d' + ref.diff) as Key)}`;
+  const title = ref.mode === 'journey' ? t('level', { n: ref.n }) + (ref.mods ? `・${t(modKey(ref.mods))}` : ref.kind !== 'cube' ? `・${t(ref.kind === 'fold' ? 'foldS' : ref.kind)}` : '') : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}・${t(('d' + ref.diff) as Key)}`;
   const tool = (a: string, i: string, k: Key) => `<button data-a="${a}"><span class="round">${ic(i)}</span>${t(k)}</button>`;
   ui.innerHTML = `<div class="hud"><div class="top"><button class="round" data-a="home" aria-label="${t('home')}">${ic(I.back)}</button><div class="mid">${title}<small id="left"></small></div><div class="hearts" id="hearts" role="img"></div></div>
     ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${level.spec.nest.map(() => '<b><i></i><u></u></b>').join('')}<b class="core"><i></i><u></u></b></div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${t(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
@@ -405,21 +405,21 @@ function placeBadges() {
   }
   for (const { el, i, k } of badgeEls) {
     const c = g.level.arrows[i].cells, p = k === 'link' ? anchor(i) : stage.project(k === 'lock' ? c[Math.max(0, c.length - 2)] : c[0]);
-    el.style.transform = `translate(${p.x}px,${p.y}px) scale(${Math.min(1.2, Math.max(0.72, stage.cellPx / 30))})`;
+    el.style.translate = `${p.x}px ${p.y}px`; el.style.scale = `${Math.min(1.2, Math.max(0.72, stage.cellPx / 30))}`; // 動畫用 scale，寫在 transform 裡位置會被一起縮放
     el.style.opacity = p.front ? '1' : '0';
   }
   const f = $('.finger', ui);
-  if (f && coachCell >= 0) { const p = stage.project(coachCell); f.style.transform = `translate(${p.x}px,${p.y}px)`; f.style.visibility = p.front ? '' : 'hidden'; }
+  if (f && coachCell >= 0) { const p = stage.project(coachCell); f.style.translate = `${p.x}px ${p.y}px`; f.style.visibility = p.front ? '' : 'hidden'; }
 }
 
 // ── 教學 ──
 function setCoach(id: string | null, key?: Key, cell = -1, ttl = 0, up = false) {
-  clearTimeout(coachTimer);
+  clearTimeout(coachTimer); clearTimeout(toastTimer);
   coach = id; coachCell = cell;
   ui.querySelectorAll('.coach,.finger').forEach(e => e.remove());
   if (!id || !key) return;
   $('.hud', ui)?.insertAdjacentHTML('beforeend', `<div class="coach ${up ? 'up' : ''}">${t(key)}</div>`);
-  if (cell >= 0) ui.insertAdjacentHTML('beforeend', '<div class="finger"></div>');
+  if (cell >= 0) ui.insertAdjacentHTML('beforeend', `<div class="finger ${id}"></div>`);
   live.textContent = t(key);
   if (ttl) coachTimer = window.setTimeout(() => setCoach(null), ttl);
   stage.poke();
@@ -429,16 +429,18 @@ const headCell = (i: number) => { const c = g.level.arrows[i].cells; return c[c.
 function intro() {
   if (g.over || g.demo) return;
   const { ref } = g;
-  if (ref.mods && once(modKey(ref.mods))) setCoach('mode', (modKey(ref.mods) + 'D') as Key, -1, 6500);
+  // 說明提到的按鈕要同時看得到，所以齊發與掉頭放在工具列上方
+  if (ref.mods && once(modKey(ref.mods))) setCoach('mode', ref.mods === MOD.boss ? 'mbossC' : (modKey(ref.mods) + 'D') as Key, -1, 6500, ref.mods === MOD.volley || ref.mods === MOD.reverse);
+  // 先教點，等正面沒得走了再教轉（在 fire 裡）
+  else if (ref.mode === 'journey' && ref.n === 1 && !data.stars[1]) { if (!g.gone.size) setCoach('tap', 'c1', headCell(bestFree(true))); }
+  else if (ref.mode === 'journey' && ref.n === 2 && once('hold')) setCoach('hold', 'c3', headCell(bestFree(true)));
   else if (ref.kind === 'cube' && once('cube')) setCoach('spin', 'c4');
-  else if (ref.mode === 'journey' && ref.n === 1 && !g.gone.size) { const i = bestFree(); if (i >= 0) setCoach('tap', 'c1', headCell(i)); }
-  else if (ref.mode === 'journey' && ref.n === 2 && once('hold')) setCoach('hold', 'c3', headCell(bestFree()));
   else if (ref.kind === 'fold' && once('fold')) setCoach('fold', 'c5', -1, 6500);
   else if (stage.cellPx < 25 && hapticKind !== 'none' && once('zoom')) setCoach('zoom', 'c7', -1, 4500);
 }
 
-/** 能走的箭裡，放走後能解放最多其他箭的那一支 */
-function bestFree(): number {
+/** 能走的箭裡，放走後能解放最多其他箭的那一支；front：正面有就只挑正面的 */
+function bestFree(front = false): number {
   let best = -1, bs = -1;
   for (let i = 0; i < g.level.arrows.length; i++) {
     if (!isFree(i)) continue;
@@ -446,7 +448,7 @@ function bestFree(): number {
     let s = 0;
     for (let j = 0; j < g.level.arrows.length; j++) if (j !== i && !g.gone.has(j) && blocker(j)?.by === i) s++;
     if (g.ref.mods === MOD.volley && g.level.arrows[i].color === g.tone) s += 1.6; // 順著目前的連發
-    if (stage.isBox && stage.project(cs[cs.length - 1]).front) s += 0.5;
+    if (stage.isBox && (front ? stage.facing(cs[cs.length - 1]) : stage.project(cs[cs.length - 1]).front)) s += front ? 99 : 0.5;
     if (s > bs) { bs = s; best = i; }
   }
   return best;
@@ -524,7 +526,7 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   paintRun(true); paintEnergy();
   if (rush) { rush.score += n; rush.left += 700 * n; }
   const clear = g.gone.size === arrows.length, done = clear && !level.layer; // Boss 還有核心要打
-  if (coach === 'tap' || coach === 'hold' || coach === 'spin') { if (g.ref.n === 1 && once('block')) setCoach('block', 'c2', -1, 5500); else setCoach(null); }
+  if (coach === 'tap' || coach === 'hold' || coach === 'spin' || (coachCell >= 0 && g.occ[coachCell] < 0)) setCoach(null); // 圈著的箭飛走了也收
   if (!done) {
     // 技能放走的不再換能量，免得無限循環
     if (g.ref.mods === MOD.volley && how === 'tap' && Math.floor(g.combo / RUN) > Math.floor((g.combo - n) / RUN)) earn();
@@ -537,6 +539,8 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   paintHud(); award();
   if (done) { g.over = true; badges.innerHTML = ''; badgeEls = []; chains = []; store(); if (rush) nextCube(); else void win(how === 'volley' ? n * 70 : 0); return; }
   store();
+  // 正面頭一回沒得走，這時才教轉動
+  if (stage.isBox && !data.seen.cube && !arrows.some((_, k) => isFree(k) && stage.facing(headCell(k))) && once('cube')) setCoach('spin', 'c4');
   if (stage.isBox) { const me = g; setTimeout(() => { if (g === me && !g.over && S.autoTurn && !stage.anyVisible()) { const k = bestFree(); if (k >= 0) stage.focus(k); } }, 420); }
 }
 // ── Boss 出招：外圈集滿氣就攻擊。鎖定要搶先放走，護盾要停手；接住就反擊，震飛兩支箭 ──
@@ -642,7 +646,10 @@ stage.ev = {
   onHit(i) {
     sound.hit(); haptics.hit(); back.pulse('hit', 0.45);
     if (g.demo || g.over || stage.level !== g.level) return; // 換關淡出期間，舊盤面的碰撞不算
-    if (coach === 'tap') setCoach('block', 'c2', -1, 5500);
+    const b = blocker(i), wall = !!b && b.k >= (g.level.own?.[i] ?? 1e9);
+    if (b && !wall && S.autoTurn && !rush && !down?.moved && !stage.facing(g.level.rays[i][b.k])) stage.focus(b.by, g.level.rays[i][b.k]); // 擋路的在背面：轉過去看
+    // 這輩子第一次撞到只解釋，不扣愛心；擋路的能走就圈出來
+    if (!wall && once('block')) { setCoach('block', 'c2', b && isFree(b.by) ? headCell(b.by) : -1, 5500); return; }
     if (g.failed.has(i)) return; // 同一支箭只罰一次
     g.failed.add(i); stage.markFailed(i); penalty();
   },
@@ -652,7 +659,7 @@ stage.ev = {
 let toastTimer = 0;
 function toast(s: string, up = false) {
   if (!$('.hud', ui) && !$('.sheet', ui)) return;
-  ui.querySelectorAll('.coach').forEach(e => e.remove());
+  ui.querySelectorAll('.coach,.finger').forEach(e => e.remove());
   ui.insertAdjacentHTML('beforeend', `<div class="coach ${up ? 'up' : ''}">${s}</div>`); live.textContent = s;
   clearTimeout(toastTimer); toastTimer = window.setTimeout(() => ui.querySelectorAll('.coach').forEach(e => e.remove()), 1900);
 }
@@ -840,8 +847,8 @@ function act(a: string) {
       if (g.over) break;
       if (g.skill) arm(null);
       const i = bestFree(); if (i < 0) break;
-      if (!g.hints && !S.zen && once('hintStar')) toast(t('hintStar'));
-      g.hints++; stage.setHint(i); stage.focus(i); store(); break;
+      if (!S.zen && once('hintStar')) setCoach('hint', 'hintStar', -1, 4500, true); else g.hints++; // 頭一次不算，順便講清楚
+      stage.setHint(i); stage.focus(i); store(); break;
     }
     case 'tog': { const s = v as Tog; S[s] = !S[s]; if (s === 'awake') void keepAwake(); persist(); applySettings(); if (s === 'haptic' && S.haptic) haptics.fly(3); if (s === 'calm' && g.demo) stage.autoSpin = S.calm ? 0 : 0.28; redraw(settingsSheet); break; }
     case 'opt': { const [k, x] = a.split(':').slice(1), o = OPTS[k as Opt]; if (o && (o as readonly string[]).includes(x)) { (S as unknown as Record<string, string>)[k] = x; persist(); applySettings(); redraw(settingsSheet); } break; }
@@ -884,7 +891,8 @@ const pts = new Map<number, { x: number; y: number }>();
 let down: { x: number; y: number; t: number; i: number; moved: boolean; peek: number; multi: boolean } | null = null;
 let hist: { x: number; y: number; t: number }[] = [];
 let hitTap = false, pinchD = 0;
-const holdMs = () => ({ short: 250, mid: 380, long: 600 })[S.hold] ?? 380;
+/** 還沒教過按住看路線之前，按久一點仍然算點 */
+const holdMs = () => !data.seen.hold && data.next < 3 && S.hold === 'mid' ? 900 : ({ short: 250, mid: 380, long: 600 })[S.hold] ?? 380;
 let armed = -1;
 const slop = (e: PointerEvent) => (e.pointerType === 'mouse' ? 5 : 11);
 
@@ -907,7 +915,7 @@ canvas.addEventListener('pointermove', e => {
   if (!p || !down) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   if (pts.size === 1) {
-    if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > slop(e)) { down.moved = true; clearTimeout(down.peek); stage.setHold(null); if (coach === 'spin' && !g.demo) { setCoach(null); if (g.ref.n === 1) coachTimer = window.setTimeout(intro, 900); } }
+    if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > slop(e)) { down.moved = true; clearTimeout(down.peek); stage.setHold(null); if (coach === 'spin' && !g.demo) setCoach(null); }
     if (down.moved) { stage.drag(dx, dy); hist.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (hist.length > 6) hist.shift(); p.x = e.clientX; p.y = e.clientY; }
     return;
   }
@@ -928,10 +936,11 @@ const up = (e: PointerEvent, cancel: boolean) => {
   if (d.moved) {
     const a = hist[0], b = hist[hist.length - 1], now = performance.now();
     if (a && b && b.t > a.t && now - b.t < 60) stage.release((b.x - a.x) / ((b.t - a.t) / 1000), (b.y - a.y) / ((b.t - a.t) / 1000)); else stage.release(0, 0);
+    if (stage.isBox && !g.demo && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 60) once('cube'); // 自己會轉了，不用再教
     if (g.demo) setTimeout(() => { if (g.demo && !down) stage.autoSpin = S.calm ? 0 : 0.28; }, 2200);
     return;
   }
-  // 按超過 0.38 秒視為只看路線，放開不會出手
+  // 按得夠久（holdMs）視為只看路線，放開不會出手
   if (!cancel && d.i >= 0 && performance.now() - d.t < holdMs()) {
     // 點兩下才放：第一下只選取並亮出路線
     if (S.twice && !g.demo && !g.skill && armed !== d.i) { armed = d.i; const b = blocker(d.i); stage.setHold({ i: d.i, blocked: locked(d.i) ? -1 : b?.by ?? -1, k: b?.k }); hitTap = true; sound.press(); return; }
