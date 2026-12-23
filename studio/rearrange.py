@@ -93,7 +93,8 @@ def new(id,form,kit,hum=1.):
 def std(*L): return [(s,p,0,n,t) for s,p,n,t in L]
 # ───────────────────────── 日常 13 首 ─────────────────────────
 def noon():
-    S,xs=new('noon',std(('in',0,4,0),('A',0,8,0),('B',1,8,0),('br',0,4,0),('C',1,8,0),('out',0,4,0)),'lofi',1.6)
+    S,xs=new('noon',std(('in',0,4,0),('A',0,8,0),('B',1,8,0),('br',0,4,0),('C',1,8,0),('out',0,4,0)),'pop',1.2)
+    S.kit=dict(S.kit,k=KITS['lofi']['k'])
     for x in xs:
         b=x.b; s=x.sec; full=s in'ABC'
         c=vo(x.c,55); 
@@ -116,7 +117,7 @@ def noon():
             T(S,S.sax,x,.85,-12,ln=emb(x)); T(S,lambda b,k,m,d,v:S.mal(b,k,m,v,.25,'kal'),x,.55,log=False); m=gt(S,'v',x.c,64,76); S.strn(b,0,16,m,.5); S.strn(b,0,16,low(m,x.c),.4); S.ny(b,3,vo(x.c,60)[2],3,.4); S.ny(b,9,vo(x.c,60)[1],3,.4)
         if s=='out': T(S,lambda b,k,m,d,v:S.mal(b,k,m,v,0,'kal'),x,.7)
     S.cr(4,.25); S.cr(20,.3)
-    return S,dict(G=dict(keys=-19,wind=-20,gtr=-24,kick=-13,bass=-19),lufs=-13,tape=True,wet=.25,duck=.15,echo=.15,T=1.2,ottd=.06,air=2.5)
+    return S,dict(G=dict(keys=-19,wind=-20,gtr=-24,kick=-14,hat=-31,bass=-19),lufs=-13,wet=.25,duck=.15,echo=.15,T=1.2,ottd=.06,air=.8)
 def soda():
     S,xs=new('soda',std(('in',0,4,0),('A',0,8,0),('B',1,8,0),('A',0,8,0),('br',1,4,0),('C',1,8,1),('out',0,4,1)),'pop')
     for x in xs:
