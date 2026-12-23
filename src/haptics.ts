@@ -17,6 +17,7 @@ export const haptics = {
   peek() { this.buzz(6); },
   fly(combo: number) { this.buzz(combo >= 6 ? [14, 26, 20] : combo >= 3 ? [12, 24, 12] : 14); },
   hit() { this.buzz([38, 34, 62]); },
+  smash() { this.buzz([48, 22, 80]); },
   locked() { this.buzz([9, 40, 9]); },
   unlock() { this.buzz([10, 36, 10, 36, 22]); },
   star() { this.buzz(18); },

@@ -1354,6 +1354,12 @@ export class Sound {
     this.osc('triangle', 98, t, t + 0.16, this.env(0.08, t, 0.002, 0.14, this.sfx));
     this.duck.gain.cancelScheduledValues(t); this.duck.gain.setTargetAtTime(0.35, t, 0.02); this.duck.gain.setTargetAtTime(1, t + 0.18, 0.35);
   }
+  /** 低頻重擊：打破外殼、反擊、打核心；w 為力道 0..1 */
+  thud(w = 1) {
+    if (!this.ok) return; const t = this.now;
+    this.osc('sine', 150, t, t + 0.42, this.env(0.42 * w, t, 0.002, 0.3, this.sfx)).frequency.exponentialRampToValueAtTime(38, t + 0.16);
+    this.nz(t, 0.05, 0.26 * w, 'lowpass', 1800, 0.7, this.sfx); if (w > 0.6) this.nz(t + 0.01, 0.16, 0.07 * w, 'bandpass', 2600, 0.8, this.sfxWet);
+  }
   locked() { if (!this.ok) return; const t = this.now; [5, 4].forEach((n, i) => this.osc('triangle', hz(this.tone(n, t) + 12), t + i * 0.07, t + i * 0.07 + 0.07, this.env(0.12, t + i * 0.07, 0.001, 0.05, this.sfx))); }
   unlockChime() { if (this.ok) this.run(this.now + 0.08, 0.13, [[3, 0], [5, 0.055], [6, 0.11]]); }
   /** 清空一整面：一把往上撒的亮光 */
