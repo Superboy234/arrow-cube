@@ -341,7 +341,7 @@ function paintHud(pop = false) {
   if (hp) {
     // 每層一段血條，由外層開始扣
     const L = g.level.layer!, all: number[] = [], rest: number[] = []; L.forEach((l, i) => { all[l] = (all[l] ?? 0) + 1; rest[l] = (rest[l] ?? 0) + (g.gone.has(i) ? 0 : 1); });
-    [...hp.children].forEach((e, l) => { const w = `scaleX(${l < all.length ? rest[l] / all[l] : g.over ? 0 : (g.core || CORE) / CORE})`; for (const x of e.children) (x as HTMLElement).style.transform = w; segment(e as HTMLElement, l < all.length ? rest[l] / all[l] : g.over || g.core ? 1 - (g.over ? 1 : 0) : 1, l, all.length ? rest.findIndex(x => x > 0) : 0, l === all.length); }); hp.setAttribute('aria-label', t('left', { n: left }));
+    [...hp.children].forEach((e, l) => { const w = `scaleX(${l < all.length ? rest[l] / all[l] : coreLeft()})`; for (const x of e.children) (x as HTMLElement).style.transform = w; segment(e as HTMLElement, l < all.length ? rest[l] / all[l] : coreLeft(), l, all.length ? rest.findIndex(x => x > 0) : 0, l === all.length); }); hp.setAttribute('aria-label', t('left', { n: left }));
   } else $('#prog').style.transform = `scaleX(${g.gone.size / n})`;
   if (g.level.layer) (sound as unknown as { setPhase?(n: number): void }).setPhase?.(phase());
   sound.setIntensity(rush ? 0.75 : g.core ? 1 : g.level.layer ? 0.38 + (g.gone.size / n) * 0.6 : 0.08 + (g.gone.size / n) * 0.92);
@@ -734,7 +734,12 @@ const duel = new Duel($('#duel'), {
 });
 const duelBlocks = () => score!.c.blocks.length;
 /** 血條的核心那一格照進度扣，不重畫整條 */
-function coreBar() { const e = $('#hp .core', ui); if (e) for (const x of e.children) (x as HTMLElement).style.transform = `scaleX(${1 - (duel.progress - from0()) / (1 - from0())})`; }
+let coreAtHit = 0;
+function coreLeft() {
+  if (g.over && !g.core && (g.hearts > 0 || S.zen)) return 0; if (!g.block && !duel.on) return 1;
+  const c = chartNow(), f = from0(), p = duel.on ? Math.max(coreAtHit, f) : c.blocks[Math.max(first(), Math.min(g.block, c.blocks.length - 1))].from * c.steps / c.len; return Math.max(0.02, 1 - Math.max(0, p - f) / (1 - f));
+}
+function coreBar() { coreAtHit = duel.progress; const e = $('#hp .core', ui); if (e) for (const x of e.children) (x as HTMLElement).style.transform = `scaleX(${coreLeft()})`; }
 /** 復活後的核心戰只打最後兩段 */
 const first = () => (g.round ? Math.max(0, chartNow().blocks.findIndex(b => b.id === 'climax')) : 0);
 const from0 = () => { const c = chartNow(); return c.blocks[first()].from * c.steps / c.len; };
@@ -758,7 +763,7 @@ function coreLoop(live: boolean) {
   const now = performance.now();
   if (!live || !ready()) { if (duel.on) stopDuel(); coreAt = now + 350; return; }
   if (!duel.on) {
-    if (!coreAt) coreAt = now + 900; if (now < coreAt) return;
+    coreAtHit = 0; if (!coreAt) coreAt = now + 900; if (now < coreAt) return;
     const c = chartNow(), th = theme; document.body.classList.add('duel'); insets(true); sound.duel(c.lead, c.blocks.flatMap(b => b.bars));
     duel.start(c, { ink: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#fff', soft: th.soft, accent: th.accent, bad: th.bad, arrows: th.vivid }, { from: Math.min(Math.max(first(), g.block), c.blocks.length - 1), teach: !data.seen.duel, zen: S.zen, calm: S.calm });
   }
