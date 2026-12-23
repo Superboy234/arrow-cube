@@ -1,11 +1,11 @@
 // 配樂選單：音樂包（原版／remix／混合）、輪播歌單與試聽。哪一局播哪首也由這裡決定。
-import { BOSS_IDS, SONG_IDS, type BossId, type Phase, type SongId, type Sound, type TrackId } from './audio.ts';
+import { BOSS_IDS, SONG_IDS, hasRemix, type BossId, type Phase, type SongId, type Sound, type TrackId } from './audio.ts';
 import { data, persist } from './store.ts';
 import { t, type Key } from './i18n.ts';
 
 const S = data.settings, PACKS = ['orig', 'remix', 'mix'] as const;
 const isSong = (x: string): x is SongId => (SONG_IDS as readonly string[]).includes(x);
-const remix = <T extends SongId | BossId>(id: T) => `${id}_r` as const;
+const remix = (id: SongId | BossId): TrackId => (hasRemix(id) ? `${id}_r` : id);
 /** 這個版本是哪首歌；Boss 曲不在歌單裡，回傳 null */
 const songOf = (id: TrackId) => { const s = id.replace('_r', ''); return isSong(s) ? s : null; };
 /** 曲目版本，以及每一版新加的歌 */
@@ -72,10 +72,10 @@ export class Music {
     const { ic, head, sheet, bars } = this.host, now = this.now, vol = Math.round(S.music * 100), all = S.songs.length === SONG_IDS.length;
     const cur = songOf(now), listen = (id: TrackId, label: string) => `<button class="chip" aria-pressed="${now === id}" aria-label="${t('tryIt')} ${t(id)}" data-a="music:try:${id}">${ic(now === id ? 'M8 5.5v13M16 5.5v13' : 'M8 5l11 7-11 7z')}${label}</button>`;
     sheet(`${head('musicMenu')}<div class="np now"><span>${t(now)}</span><div aria-hidden="true">${'<i></i>'.repeat(bars())}</div></div>
-    <div class="scroll" data-k="music"><div class="mtop"><label class="row"><span>${t('music')}</span><input type="range" min="0" max="100" value="${vol}" style="--v:${vol}%" data-r="music"></label>
+    <div class="scroll" data-k="music"><button class="row lnin" data-a="lanes"><span>${t('ln')}<small>${t('ln_d')}</small></span><span class="more">${ic('M5 12h13M12 5.5 18.5 12 12 18.5')}</span></button><div class="mtop"><label class="row"><span>${t('music')}</span><input type="range" min="0" max="100" value="${vol}" style="--v:${vol}%" data-r="music"></label>
     <div><h3>${t('pack')}</h3><div class="chips">${PACKS.map(p => `<button class="chip" aria-pressed="${S.pack === p}" data-a="music:pack:${p}">${t(`p_${p}`)}</button>`).join('')}</div></div></div>
     <div class="trh"><h3>${t('tracks')}<small>${S.songs.length}/${SONG_IDS.length}</small></h3><button class="chip" data-a="music:all">${t(all ? 'pickOne' : 'pickAll')}</button></div>
     <div class="trs">${SONG_IDS.map(id => { const on = S.songs.includes(id); return `<div class="tr${cur === id ? ' on' : ''}"><button class="ck" role="checkbox" aria-checked="${on}" data-a="music:use:${id}"><i>${on ? ic('M5.5 12.5l4.5 4.5 8.5-10') : ''}</i><span>${t(id)}</span></button>${listen(id, t('v_orig'))}${listen(remix(id), t('p_remix'))}</div>`; }).join('')}</div>
-    <h3 class="bossh">${t('bossSongs')}</h3><div class="trs">${BOSS_IDS.map(id => `<div><div class="tr"><span class="ck">${t(id)}</span>${listen(id, t('v_orig'))}${listen(remix(id), t('p_remix'))}</div>${now === id || now === remix(id) ? `<div class="phs">${([0, 1, 2] as const).map(p => `<button class="chip" aria-pressed="${this.sound.stage === p}" data-a="music:phase:${p}">${t(`ph${p}`)}</button>`).join('')}</div>` : ''}</div>`).join('')}</div></div>`);
+    <h3 class="bossh">${t('bossSongs')}</h3><div class="trs">${BOSS_IDS.map(id => `<div><div class="tr"><span class="ck">${t(id)}</span>${listen(id, t('v_orig'))}${hasRemix(id) ? listen(remix(id), t('p_remix')) : ''}</div>${now === id || now === remix(id) ? `<div class="phs">${([0, 1, 2] as const).map(p => `<button class="chip" aria-pressed="${this.sound.stage === p}" data-a="music:phase:${p}">${t(`ph${p}`)}</button>`).join('')}</div>` : ''}</div>`).join('')}</div></div>`);
   }
 }
