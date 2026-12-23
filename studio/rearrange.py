@@ -172,7 +172,7 @@ def prism():
             if s=='C2': T(S,S.chop,x,.6,-12,log=False); T(S,lambda b,k,m,d,v:S.mal(b,k,m,v,.2,'box'),x,.6,12,log=False)
             if x.last or x.i==3: S.fill(b,1)
         if x.first: S.cr(b,.5 if drop else .3); drop and S.imp(b)
-    return S,dict(lufs=-11.0,duck=.6,rel=.2,wet=.35,T=2.)
+    return S,dict(lufs=-12,duck=.6,rel=.2,wet=.35,T=2.)
 def edge():
     S,xs=new('edge',std(('in',0,4,0),('A',0,8,0),('B',1,8,0),('br',0,4,0),('C',1,8,0),('C2',0,4,0),('out',0,2,0)),'lofi',.7)
     for x in xs:
@@ -254,7 +254,7 @@ def skyline():
             x.i%4==3 and S.fill(b,1)
         if s=='out': edmdrums(S,x); T(S,S.pno,x,.8); [S.fmb(b,k,x.r,1.6,.7) for k in(2,6,10,14)]; arp(S,S.pl,x,[0,None,2,1,None,3,None,2],60,.6)
         if x.first and s!='in': S.cr(b,.5); drop and S.imp(b)
-    return S,dict(G=dict(kick=-12.5),lufs=-11.0,duck=.65,rel=.19,wet=.35,T=2.)
+    return S,dict(G=dict(kick=-12.5),lufs=-12,duck=.65,rel=.19,wet=.35,T=2.)
 def drive():
     S,xs=new('drive',std(('in',0,4,0),('A',0,8,0),('B',1,8,0),('br',0,4,0),('C',1,8,0),('C2',0,8,0),('out',0,4,0)),'edm',.4)
     S.kit=dict(S.kit,s=[snare(175,1.4,.2,900,.4,.34)]*3)
@@ -596,7 +596,7 @@ def report(S,y):
     F=np.abs(np.fft.rfft(m[:len(m)//8192*8192].reshape(-1,8192)*np.hanning(8192),axis=1))**2; f=np.fft.rfftfreq(8192,1/SR); P_=F.sum(0); band=lambda a,z:10*np.log10(P_[(f>=a)&(f<z)].sum()/P_.sum())
     h=512; q=m[:len(m)//h*h].reshape(-1,h); sp=np.abs(np.fft.rfft(q*np.hanning(h),axis=1)); fl=np.maximum(0,np.diff(np.log1p(30*sp),axis=0)).sum(1); g=lambda b0,b1,o:np.mean([fl[max(0,int((S.at(b,k))/h)-2):int(S.at(b,k)/h)+2].max() for b in range(b0,b1) for k in range(o,S.st,4)])
     tp=np.abs(sg.resample_poly(y[:len(y)//2],4,1)).max()
-    a,z=secs[0][1:]; print(f"{S.id:11s} {S.bars*S.st*S.six:5.0f}s LUFS {LUFS(y):5.1f} TP {20*np.log10(tp):4.1f} 側/中 {r(sd)-r(m):5.1f} 低{band(20,120):5.1f} 中低{band(120,500):5.1f} 中{band(500,2000):5.1f} 中高{band(2000,6000):5.1f} 高{band(6000,16000):5.1f} 開頭拍/弱 {g(a,z,0):.0f}/{g(a,z,2):.0f} | "+' '.join(f"{n}{r(y[S.at(p):S.at(e)]):.0f}" for n,p,e in secs),flush=True)
+    a,z=secs[0][1:]; print(f"{S.id:11s} 超標{S.over:4.1f}dB {S.bars*S.st*S.six:5.0f}s LUFS {LUFS(y):5.1f} TP {20*np.log10(tp):4.1f} 側/中 {r(sd)-r(m):5.1f} 低{band(20,120):5.1f} 中低{band(120,500):5.1f} 中{band(500,2000):5.1f} 中高{band(2000,6000):5.1f} 高{band(6000,16000):5.1f} 開頭拍/弱 {g(a,z,0):.0f}/{g(a,z,2):.0f} | "+' '.join(f"{n}{r(y[S.at(p):S.at(e)]):.0f}" for n,p,e in secs),flush=True)
 def main(ids,out):
     import time,subprocess
     for id in ids:

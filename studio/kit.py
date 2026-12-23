@@ -195,6 +195,8 @@ class Song:
         d1=dk(duck); d2=dk(duck*.55); mel=B['lead']+B['keys']+B['gtr']+B['str']+B['brass']+B['wind']+B['chop']+B['solo']; soft=B['wall']+B['pad']+B['arp']
         plate=verb(mel*.55*wet/.3+soft*.25*wet/.3+B['fx']*.3+B['perc']*.35,T,.02,6500,300,7); room=verb(B['snare']*.45+B['perc']*.2+B['hat']*.05,.6,.004,7000,350,5); ec=pingpong(B['lead']+B['chop']+B['arp']*.8+B['wind']*.5,3*s.six)*echo if echo else 0
         dr=B['kick']+B['snare']+B['hat']+B['perc']+room; dr=.8*dr+.28*comp(dr,-24,3,.006,.12,5); x=(B['sub']+B['bass']+soft)*d1+mel*d2+(plate+ec)*d2+dr+B['fx']
+        q=np.sqrt(sg.fftconvolve((x**2).mean(1),np.ones(int(.4*SR))/int(.4*SR),'same').clip(0)); rm=np.percentile(q,80) # 鼓與主奏各自先收尖峰，最後的限幅器才不會拖著整首歌一起沉
+        mel=limclean(mel*d2,2.3*rm,.004,.12); dr=limclean(dr,2.7*rm,.0015,.05); x=limclean((B['sub']+B['bass']+soft)*d1,2.4*rm,.006,.15)+mel+(plate+ec)*d2+dr+limclean(B['fx'],1.8*rm)
         if tape: # 磁帶：輕微抖動、悶一點、沙沙聲
             t=np.arange(s.N)/SR; p=np.arange(s.N)+22*np.sin(2*np.pi*.55*t)+5*np.sin(2*np.pi*6.1*t); p=np.clip(p,0,s.N-2); i=p.astype(int); f=(p-i)[:,None]; x=x[i]*(1-f)+x[i+1]*f; x=np.tanh(filt(x,'low',9500)*2.2)/2.2; cr=(s.r.random(s.N)<7e-5)*s.r.uniform(.2,1,s.N); x+=(filt(st(cr),'band',(1200,6500))*.05+filt(s.r.standard_normal((s.N,2)),'band',(700,6000))*.0009)
         x=filt(x,'high',28); m=x.mean(1,keepdims=True); sd=shelf(filt(x-m,'high',130),3500,2.)*1.12; x=m+sd; x=shelf(peak(ott(comp(x/np.abs(x).max(),-16,1.7,.03,.12,1),ottd),3200,-1,1.4),9000,1.8+air)
@@ -202,7 +204,7 @@ class Song:
         def fin(g): return limclean(x*g,.79)
         g=1.
         for _ in range(5): y=fin(g); g*=10**((lufs-LUFS(y))/20)
-        s.out=fin(g); return s.out
+        s.out=fin(g); s.over=20*np.log10(np.abs(x).max()*g/.79); return s.out
 def limclean(x,ceil=.79,look=.006,rel=.22): # 乾淨限幅：提早 6 毫秒慢慢收、放開要 0.22 秒，增益不跟著低音波形抖
     from scipy.ndimage import maximum_filter1d,minimum_filter1d
     k=int(look*SR); w=np.hanning(2*k+3)[1:-1]; w/=w.sum()
