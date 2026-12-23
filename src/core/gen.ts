@@ -13,10 +13,8 @@ export interface Arrow {
   cells: number[];
   dir: number;
   color: number;
-  /** >0：要先離開這麼多支箭才解鎖 */
-  lock: number;
-  /** >0：離開的箭累計到這個數量之前必須放走它，否則燒掉一顆愛心 */
-  fuse: number;
+  /** 上鎖的箭：帶著鑰匙的那支的索引，-1 為沒上鎖 */
+  key: number;
   /** 連動夥伴的索引，-1 為無；兩支要同時暢通，一起離開 */
   link: number;
 }
@@ -30,12 +28,12 @@ export interface Spec {
   bend: number;
   /** 0 鬆散 .. 1 層層相扣 */
   hard: number;
-  /** 上鎖箭比例 */
+  /** 鎖、連動組數與彎道數 */
   locks: number;
-  fuses: number;
-  /** 連動組數與彎道數 */
   links: number;
   turns: number;
+  /** 顏色有意義的模式：相依的箭盡量同色，連發才接得起來 */
+  chain?: boolean;
   seed: number;
 }
 
@@ -57,7 +55,7 @@ export function solve(arrows: Arrow[], rays: number[][], occ: Int32Array): Solve
   while (left.size) {
     const free: number[] = [];
     for (const i of left) {
-      if (arrows[i].lock > order.length) continue;
+      if (left.has(arrows[i].key)) continue;
       if (rays[i].every(c => o[c] < 0 || o[c] === i)) free.push(i);
     }
     // 連動的兩支要都能走才算數
@@ -100,6 +98,8 @@ function grow(t: Topo, occ: Int32Array, head: number, dir: number, path: Set<num
   return body.length >= 2 ? body.reverse() : null;
 }
 
+/** 與擋路者同色的機率 */
+const CHAIN = 0.8;
 function build(spec: Spec, t: Topo, seed: number): Level {
   const r = rng(seed);
   const occ = new Int32Array(t.count).fill(-1);
@@ -122,7 +122,7 @@ function build(spec: Spec, t: Topo, seed: number): Level {
       occ[c] = id;
       for (const a of onRay[c]) clear[a] = false;
     }
-    arrows.push({ cells, dir, color: 0, lock: 0, fuse: 0, link: -1 });
+    arrows.push({ cells, dir, color: 0, key: -1, link: -1 });
     rays.push(path);
     clear.push(path.every(c => occ[c] < 0));
     for (const c of path) onRay[c].push(id);
@@ -171,7 +171,7 @@ function build(spec: Spec, t: Topo, seed: number): Level {
       const p = slotRay.get(c * 8 + d), e = t.next[c * 6 + (d ^ 1)];
       if (!p || e < 0 || !t.solid[e >> 3] || occ[e >> 3] >= 0 || p.includes(e >> 3)) continue;
       const id = arrows.length;
-      arrows.push({ cells: [e >> 3, c], dir: d, color: 0, lock: 0, fuse: 0, link: -1 }); rays.push(p);
+      arrows.push({ cells: [e >> 3, c], dir: d, color: 0, key: -1, link: -1 }); rays.push(p);
       occ[c] = occ[e >> 3] = id;
       if (solve(arrows, rays, occ).ok) done = true;
       else { arrows.pop(); rays.pop(); occ[c] = occ[e >> 3] = -1; }
@@ -189,31 +189,38 @@ function build(spec: Spec, t: Topo, seed: number): Level {
     if (solve(arrows, rays, occ).ok) k++; else arrows[a].link = arrows[b].link = -1;
   }
 
-  // 上鎖：門檻永遠低於它在標準解中的順位，所以不會互相鎖死
+  // 上鎖：鑰匙在標準解中排得比較早，所以不會互相鎖死；鑰匙與鎖盡量在不同面，逼你轉方塊
   if (spec.locks > 0) {
-    const base = solve(arrows, rays, occ).order;
-    const want = Math.max(1, Math.round(arrows.length * spec.locks));
-    const pick = shuffle(base.map((id, i) => ({ id, i })).filter(o => o.i >= 4 && o.i < base.length - 1 && arrows[o.id].link < 0), r).slice(0, want);
-    for (const { id, i } of pick) arrows[id].lock = Math.min(99, Math.max(3, Math.floor(i * (0.55 + r() * 0.4))));
+    const base = solve(arrows, rays, occ).order, side = (i: number) => t.nor[arrows[i].cells[0]], used = new Set<number>();
+    let left = spec.locks;
+    for (const at of shuffle([...base.keys()].filter(i => i >= base.length * 0.35 && i < base.length * 0.85), r)) {
+      if (!left) break;
+      const id = base[at], ok = (k: number) => !used.has(k) && arrows[k].link < 0 && arrows[k].key < 0;
+      if (!ok(id)) continue;
+      const early = base.slice(Math.floor(at * 0.25), at).filter(k => ok(k) && !rays[id].some(c => occ[c] === k));
+      const far = early.filter(k => t.shape.kind === 'flat' || side(k) !== side(id)), from = far.length ? far : early;
+      if (!from.length) continue;
+      const k = from[(r() * from.length) | 0];
+      arrows[id].key = k; used.add(id).add(k); left--;
+    }
   }
 
-  // 倒數：期限＝它在標準解中的順位再加緩衝，照標準解走一定來得及
-  if (spec.fuses > 0) {
-    const base = solve(arrows, rays, occ).order, want = Math.max(1, Math.round(arrows.length * spec.fuses));
-    const pick = shuffle(base.map((id, i) => ({ id, i })).filter(o => o.i >= 3 && o.i < base.length * 0.7 && !arrows[o.id].lock && arrows[o.id].link < 0), r).slice(0, want);
-    for (const { id, i } of pick) arrows[id].fuse = Math.min(99, i + 3 + Math.round(base.length * (0.06 + (1 - spec.hard) * 0.12)));
-  }
-
-  // 相鄰的箭盡量不同色
-  for (let i = 0; i < arrows.length; i++) {
+  // 顏色有意義時，小盤面用少一點顏色；相鄰的箭盡量不同色
+  const hues = !spec.chain ? 5 : arrows.length < 12 ? 3 : arrows.length < 26 ? 4 : 5;
+  // 沿著解題順序上色，並偏好跟「最後擋住它的那支」同色：放走一支就會露出下一支同色的，連發與齊發才接得起來。
+  const order = solve(arrows, rays, occ).order, rank = new Map(order.map((id, k) => [id, k])), done = new Set<number>(), total = [0, 0, 0, 0, 0];
+  for (const i of order) {
     const n = [0, 0, 0, 0, 0];
     for (const c of arrows[i].cells) for (let d = 0; d < 6; d++) {
       const e = t.next[c * 6 + d];
-      if (e >= 0) { const a = occ[e >> 3]; if (a >= 0 && a < i) n[arrows[a].color]++; }
+      if (e >= 0) { const a = occ[e >> 3]; if (a !== i && done.has(a)) n[arrows[a].color]++; }
     }
+    let last = -1;
+    for (const c of rays[i]) { const a = occ[c]; if (a >= 0 && a !== i && (last < 0 || rank.get(a)! > rank.get(last)!)) last = a; }
+    const heir = spec.chain && last >= 0 && r() < CHAIN ? arrows[last].color : -1;
     let best = 0, bs = 1e9;
-    for (let k = 0; k < 5; k++) { const s = n[k] * 3 + r() * 2; if (s < bs) { bs = s; best = k; } }
-    arrows[i].color = best;
+    for (let k = 0; k < hues; k++) { const s = Math.min(n[k], 3) * 0.9 + (total[k] / (done.size + 4)) * hues * 1.3 + r() * 1.2 - (k === heir ? 4 : 0); if (s < bs) { bs = s; best = k; } }
+    arrows[i].color = best; total[best]++; done.add(i);
   }
 
   for (const a of arrows) if (a.link >= 0) arrows[a.link].color = a.color;

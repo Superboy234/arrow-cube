@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generate, solve } from '../src/core/gen.ts';
-import { makeTopo, ray, DIRS } from '../src/core/topo.ts';
+import { makeTopo, ray, backRay, tailDir, DIRS } from '../src/core/topo.ts';
 import { KINDS, dailyRef, dayKey, freeRef, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
 import { MASKS } from '../src/core/masks.ts';
 import { Track } from '../src/render/track.ts';
 
-const refs = [...Array.from({ length: 150 }, (_, i) => journeyRef(i + 1)), ...KINDS.flatMap(k => [0, 1, 2, 3].flatMap(d => [1, 2, 3, 4].map(s => freeRef(k, d, (s * 5 + d) & 15, s * 9973)))),
+const refs = [...Array.from({ length: 150 }, (_, i) => journeyRef(i + 1)), ...KINDS.flatMap(k => [0, 1, 2, 3].flatMap(d => [1, 2, 3, 4].map(s => freeRef(k, d, [0, 1, 2, 4, 8, 16][(s + d) % 6], s * 9973)))),
   ...Array.from({ length: 40 }, (_, i) => dailyRef(dayKey(new Date(2027, 0, 1 + i))))];
 const levels = refs.map(r => ({ r, l: generate(specFor(r)) }));
 
@@ -47,12 +47,12 @@ test('任何順序亂放都不會卡死', () => {
   for (const { r, l } of levels.filter((_, i) => i % 3 === 0)) {
     const occ = new Int32Array(l.topo.count).fill(-1);
     l.arrows.forEach((a, i) => a.cells.forEach(c => (occ[c] = i)));
-    const left = new Set(l.arrows.keys()); let n = 0;
+    const left = new Set(l.arrows.keys());
     while (left.size) {
-      const f = [...left].filter(i => l.arrows[i].lock <= n && l.rays[i].every(c => occ[c] < 0)).filter((i, _, a) => l.arrows[i].link < 0 || a.includes(l.arrows[i].link));
+      const f = [...left].filter(i => !left.has(l.arrows[i].key) && l.rays[i].every(c => occ[c] < 0)).filter((i, _, a) => l.arrows[i].link < 0 || a.includes(l.arrows[i].link));
       assert.ok(f.length, refKey(r));
       const i = f[(Math.random() * f.length) | 0];
-      for (const j of l.arrows[i].link < 0 ? [i] : [i, l.arrows[i].link]) { left.delete(j); n++; l.arrows[j].cells.forEach(c => (occ[c] = -1)); }
+      for (const j of l.arrows[i].link < 0 ? [i] : [i, l.arrows[i].link]) { left.delete(j); l.arrows[j].cells.forEach(c => (occ[c] = -1)); }
     }
   }
 });
@@ -84,23 +84,25 @@ test('軌道：弧長連續、法線不扭轉、停點落在格中心', () => {
 
 test('所有圖形都填得出像樣的盤面', () => {
   for (const mask of Object.keys(MASKS)) {
-    const l = generate({ shape: { kind: 'flat', w: 12, h: 13, mask }, wrap: 0, len: [2, 7], bend: 0.5, hard: 0.6, locks: 0, fuses: 0, links: 0, turns: 0, seed: 5 });
+    const l = generate({ shape: { kind: 'flat', w: 12, h: 13, mask }, wrap: 0, len: [2, 7], bend: 0.5, hard: 0.6, locks: 0, links: 0, turns: 0, seed: 5 });
     assert.ok(l.stats.ok && l.stats.fill > 0.85, mask + l.stats.fill);
     assert.ok(solve(l.arrows, l.rays, Int32Array.from({ length: l.topo.count }, (_, c) => l.arrows.findIndex(a => a.cells.includes(c)))).ok);
   }
 });
 
-test('機關：倒數照標準解走不會燒到，連動成對，彎道會被用到', () => {
-  let used = 0, fuse = 0, link = 0, lock = 0;
+test('機關：鑰匙先於鎖，連動成對，彎道會被用到，掉頭的路線有效', () => {
+  let used = 0, link = 0, lock = 0, back = 0;
   for (const { r, l } of levels) {
-    const pos = new Map(l.stats.order.map((id, i) => [id, i]));
+    const pos = new Map(l.stats.order.map((id, i) => [id, i])), id = refKey(r);
     l.arrows.forEach((a, i) => {
-      if (a.fuse) { fuse++; assert.ok(a.fuse > pos.get(i)! + 1, refKey(r)); }
-      if (a.link >= 0) { link++; assert.equal(l.arrows[a.link].link, i); assert.notEqual(a.link, i); }
-      if (a.lock) lock++;
+      if (a.link >= 0) { link++; assert.equal(l.arrows[a.link].link, i); assert.notEqual(a.link, i); assert.equal(l.arrows[a.link].color, a.color); }
+      if (a.key >= 0) { lock++; assert.ok(pos.get(a.key)! < pos.get(i)!, id); assert.equal(l.arrows[a.key].key, -1, id); }
       if (l.rays[i].some(c => l.topo.bend[c] >= 0)) used++;
+      const b = backRay(l.topo, a.cells, l.spec.wrap);
+      if (b) { back++; const tk = new Track(l.topo, [...a.cells].reverse(), tailDir(l.topo, a.cells), b); assert.ok(tk.exit > 0, id); }
     });
-    if (l.spec.turns) assert.ok(l.topo.bend.some(b => b >= 0), refKey(r));
+    if (l.spec.turns) assert.ok(l.topo.bend.some(b => b >= 0), id);
+    if (l.spec.locks) assert.ok(l.arrows.some(a => a.key >= 0) || l.arrows.length < 8, id + ' 沒鎖');
   }
-  assert.ok(used > 100 && fuse > 50 && link > 50 && lock > 50, [used, fuse, link, lock].join());
+  assert.ok(used > 20 && link > 8 && lock > 8 && back > 500, [used, link, lock, back].join());
 });

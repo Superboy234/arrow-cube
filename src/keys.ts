@@ -4,7 +4,7 @@ import { t } from './i18n.ts';
 
 export const DEFAULTS = {
   left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', in: 'Equal', out: 'Minus',
-  prev: 'KeyA', next: 'KeyD', fire: 'Space', hint: 'KeyH', pierce: 'KeyE', view: 'Digit0', restart: 'KeyR', mute: 'KeyM',
+  prev: 'KeyA', next: 'KeyD', fire: 'Space', hint: 'KeyH', volley: 'KeyQ', reverse: 'KeyE', view: 'Digit0', restart: 'KeyR', mute: 'KeyM',
 } as const;
 export type Action = keyof typeof DEFAULTS;
 export const ACTIONS = Object.keys(DEFAULTS) as Action[];

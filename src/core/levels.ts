@@ -10,12 +10,12 @@ export const CHAPTER = 10;
 const SHAPES = Object.keys(MASKS);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-/** 機關位元 */
-export const MOD = { lock: 1, fuse: 2, pair: 4, turn: 8 } as const;
+/** 玩法變化。一局只開一種，每種只有一條規則；旅程、每日與衝刺都是經典玩法 */
+export const MOD = { lock: 1, pair: 2, turn: 4, volley: 8, reverse: 16 } as const;
 export type Mod = keyof typeof MOD;
 export const MODS = Object.keys(MOD) as Mod[];
 /** 關卡內容改版時加一：舊存檔的箭編號對不上，必須作廢 */
-export const GEN = 2;
+export const GEN = 3;
 
 /** x：0 入門 .. 1 極限 */
 export function makeSpec(kind: Kind, x: number, seed: number, mods = 0): Spec {
@@ -40,8 +40,8 @@ export function makeSpec(kind: Kind, x: number, seed: number, mods = 0): Spec {
   const cells = shape.kind === 'box' ? 6 * shape.a * shape.a : shape.w * shape.h;
   return {
     shape, wrap: kind === 'fold' ? 1 : 0, len, bend, hard, seed,
-    locks: mods & MOD.lock ? 0.07 + x * 0.03 : 0, fuses: mods & MOD.fuse ? 0.06 + x * 0.03 : 0,
-    links: mods & MOD.pair ? 1 + Math.round(x * 2) : 0, turns: mods & MOD.turn ? Math.max(3, Math.round(cells * 0.045)) : 0,
+    locks: mods & MOD.lock ? (x > 0.45 ? 2 : 1) : 0,
+    links: mods & MOD.pair ? (x > 0.45 ? 2 : 1) : 0, turns: mods & MOD.turn ? Math.max(3, Math.round(cells * 0.03)) : 0, chain: !!(mods & MOD.volley),
   };
 }
 
@@ -55,20 +55,6 @@ export function journeyKind(n: number): Kind {
   return (['cube', 'cube', 'fold', 'cube', 'fold', ch % 2 ? 'pic' : 'flat', 'cube', 'fold', 'cube', 'fold'] as Kind[])[i];
 }
 
-/** 機關登場順序：7 彎道、14 鎖、18 連動、24 倒數；之後混搭 */
-export function journeyMods(n: number): number {
-  if (n < 7) return 0;
-  if (n === 7 || n === 9) return MOD.turn;
-  if (n < 14) return n === 12 ? MOD.turn : 0;
-  if (n === 14 || n === 16) return MOD.lock;
-  if (n === 18 || n === 20) return MOD.pair;
-  if (n === 24 || n === 26) return MOD.fuse;
-  if (n < 24) return n === 22 ? MOD.turn | MOD.pair : 0;
-  if (n % CHAPTER === 1) return 0; // 每章開頭喘口氣
-  const r = rng(hash('mods' + n)), a = MOD[MODS[(r() * 4) | 0]], b = MOD[MODS[(r() * 4) | 0]];
-  return n % CHAPTER === 0 ? a | b | MOD.turn : r() < 0.3 ? 0 : a | (r() < 0.45 ? b : 0);
-}
-
 export function journeyX(n: number): number {
   const i = (n - 1) % CHAPTER, ch = Math.floor((n - 1) / CHAPTER);
   const base = 1 - Math.exp(-ch * 0.3);
@@ -78,7 +64,7 @@ export function journeyX(n: number): number {
 
 export function specFor(ref: Ref): Spec {
   if (ref.mode === 'journey') {
-    if (ref.n === 1) return { shape: { kind: 'box', a: 2, b: 2, c: 2 }, wrap: 0, len: [2, 4], bend: 0.2, hard: 0.1, locks: 0, fuses: 0, links: 0, turns: 0, seed: 11 };
+    if (ref.n === 1) return { shape: { kind: 'box', a: 2, b: 2, c: 2 }, wrap: 0, len: [2, 4], bend: 0.2, hard: 0.1, locks: 0, links: 0, turns: 0, seed: 11 };
     return makeSpec(ref.kind, journeyX(ref.n), hash('journey' + ref.n), ref.mods);
   }
   if (ref.mode === 'daily') return makeSpec(ref.kind, 0.62, ref.seed, ref.mods);
@@ -86,9 +72,9 @@ export function specFor(ref: Ref): Spec {
   return makeSpec(ref.kind, [0.12, 0.38, 0.68, 1][ref.diff], ref.seed, ref.mods);
 }
 
-export const journeyRef = (n: number): Ref => ({ mode: 'journey', n, kind: journeyKind(n), diff: 0, seed: 0, mods: journeyMods(n) });
+export const journeyRef = (n: number): Ref => ({ mode: 'journey', n, kind: journeyKind(n), diff: 0, seed: 0, mods: 0 });
 /** 限時衝刺的第 n 顆方塊（0 起算） */
-export const rushRef = (seed: number, n: number): Ref => ({ mode: 'rush', n, seed, diff: 0, kind: n > 3 && n % 3 === 0 ? 'fold' : 'cube', mods: n > 1 && n % 2 ? MOD.turn : 0 });
+export const rushRef = (seed: number, n: number): Ref => ({ mode: 'rush', n, seed, diff: 0, kind: n > 3 && n % 3 === 0 ? 'fold' : 'cube', mods: 0 });
 
 export function dayKey(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -96,7 +82,7 @@ export function dayKey(d = new Date()): string {
 export function dailyRef(key = dayKey()): Ref {
   const seed = hash('daily' + key);
   const [y, m, d] = key.split('-').map(Number);
-  return { mode: 'daily', n: Number(key.replaceAll('-', '')), kind: KINDS[Math.floor(Date.UTC(y, m - 1, d) / 864e5) % 2], diff: 2, seed, mods: MOD[MODS[seed % 4]] | MOD[MODS[(seed >>> 8) % 4]] };
+  return { mode: 'daily', n: Number(key.replaceAll('-', '')), kind: KINDS[Math.floor(Date.UTC(y, m - 1, d) / 864e5) % 2], diff: 2, seed, mods: 0 };
 }
 export const freeRef = (kind: Kind, diff: number, mods = 0, seed = (Math.random() * 2 ** 31) | 0): Ref => ({ mode: 'free', n: 0, kind, diff, seed, mods });
 
@@ -105,6 +91,6 @@ export function parseRef(s: string): Ref | null {
   const p = s.split('-');
   if (p[0] === 'journey' && +p[1] >= 1 && +p[1] < 1e6) return journeyRef(+p[1] | 0);
   if (p[0] === 'daily' && /^\d{8}$/.test(p[1] ?? '')) return dailyRef(`${p[1].slice(0, 4)}-${p[1].slice(4, 6)}-${p[1].slice(6)}`);
-  if (p[0] === 'free' && KINDS.includes(p[1] as Kind) && /^[0-3]$/.test(p[2] ?? '') && /^[0-9a-z]{1,7}$/.test(p[3] ?? '') && /^\d{0,2}$/.test(p[4] ?? '')) return freeRef(p[1] as Kind, +p[2], +(p[4] ?? 0) & 15, parseInt(p[3], 36));
+  if (p[0] === 'free' && KINDS.includes(p[1] as Kind) && /^[0-3]$/.test(p[2] ?? '') && /^[0-9a-z]{1,7}$/.test(p[3] ?? '') && /^\d{0,2}$/.test(p[4] ?? '')) return freeRef(p[1] as Kind, +p[2], +(p[4] ?? 0) & 31, parseInt(p[3], 36));
   return null;
 }

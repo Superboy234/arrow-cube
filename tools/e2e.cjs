@@ -13,18 +13,18 @@ await T('touchStart', [[120, 420]]); for (let i = 1; i <= 8; i++) await T('touch
 ok('拖曳轉動且不誤觸', await R() !== r0 && await p.evaluate(() => game.g.gone.size === 0 && game.g.hearts === 3));
 await T('touchStart', [[150, 420], [240, 420]]); for (let i = 1; i <= 8; i++) await T('touchMove', [[150 - i * 8, 420], [240 + i * 8, 420]]); await T('touchEnd', []);
 ok('雙指放大且不誤觸', await p.evaluate(() => game.stage.zoom > 1.2 && game.g.gone.size === 0 && game.g.hearts === 3));
-await p.tap('[data-a=view]'); await p.waitForTimeout(900); ok('回正', await p.evaluate(() => Math.abs(game.stage.zoom - 1) < .01));
+await p.evaluate(() => game.act('view')); await p.waitForTimeout(900); ok('回正', await p.evaluate(() => Math.abs(game.stage.zoom - 1) < .01));
 await p.evaluate(() => { for (let i = 0; i < 6; i++) game.tap(game.bestFree()); }); await p.waitForTimeout(300);
 await p.reload(); await p.waitForTimeout(1200); await p.tap('[data-a=play]'); await p.waitForTimeout(1500);
 ok('重新載入後續玩', await p.evaluate(() => game.g.gone.size === 6 && game.g.ref.seed === 42));
-const before = await p.evaluate(() => { const g = game.g, a = []; for (let i = 0; i < g.level.arrows.length && a.length < 3; i++) if (!g.gone.has(i) && !(g.level.arrows[i].lock > g.gone.size) && game.blocker(i)) a.push(i); game.tap(a[0]); return a; });
+const before = await p.evaluate(() => { const g = game.g, a = []; for (let i = 0; i < g.level.arrows.length && a.length < 3; i++) if (!g.gone.has(i) && !game.locked(i) && g.level.arrows[i].link < 0 && game.blocker(i)) a.push(i); game.tap(a[0]); return a; });
 await p.waitForTimeout(700); await p.evaluate(i => game.tap(i), before[0]); await p.waitForTimeout(700); ok('同一支只罰一次', await p.evaluate(() => game.g.hearts === 2));
 await p.evaluate(a => { game.tap(a[1]); game.tap(a[2]); }, before); await p.waitForTimeout(1600);
 ok('三次失誤跳出面板', await p.locator('[data-a=revive]').count() === 1); await p.tap('[data-a=revive]'); await p.waitForTimeout(300);
 ok('續命', await p.evaluate(() => game.g.hearts === 3 && !game.g.over)); await p.tap('[data-a=hint]'); await p.waitForTimeout(500);
 ok('提示指向可走的箭', await p.evaluate(() => game.isFree(game.stage.hint)));
 // 換關瞬間的碰撞不得扣到新關
-await p.evaluate(() => { const g = game.g; for (let i = 0; i < g.level.arrows.length; i++) if (!g.gone.has(i) && !g.failed.has(i) && !(g.level.arrows[i].lock > g.gone.size) && game.blocker(i)) { game.tap(i); break; } game.start(game.journeyRef(3), true); }); await p.waitForTimeout(1500);
+await p.evaluate(() => { const g = game.g; for (let i = 0; i < g.level.arrows.length; i++) if (!g.gone.has(i) && !g.failed.has(i) && !game.locked(i) && g.level.arrows[i].link < 0 && game.blocker(i)) { game.tap(i); break; } game.start(game.journeyRef(3), true); }); await p.waitForTimeout(1500);
 ok('換關不連坐', await p.evaluate(() => game.g.hearts === 3 && game.g.failed.size === 0));
 await p.waitForTimeout(800); const f0 = await p.evaluate(() => game.stage.renderer.info.render.frame); await p.waitForTimeout(1500);
 ok('靜止時停止繪製', await p.evaluate(f => game.stage.renderer.info.render.frame - f, f0) <= 2);
@@ -38,19 +38,27 @@ await T('touchStart', [[195, 420]]); for (let i = 1; i <= 24; i++) { const a = i
 const v1 = await V(); ok('繞圈不歪', Math.abs(v0.yaw - v1.yaw) + Math.abs(v0.pitch - v1.pitch) < 0.05);
 // 快捷鍵：改綁、對調、輸入法狀態
 await p.evaluate(() => { game.data.settings.keys = {}; game.act('settings'); game.act('keys'); }); await p.click('[data-a="bind:hint"]'); await p.keyboard.press('KeyE');
-ok('改鍵並對調', await p.evaluate(() => game.data.settings.keys.hint === 'KeyE' && game.data.settings.keys.pierce === 'KeyH')); await p.keyboard.press('Escape');
+ok('改鍵並對調', await p.evaluate(() => game.data.settings.keys.hint === 'KeyE' && game.data.settings.keys.reverse === 'KeyH')); await p.keyboard.press('Escape');
 await p.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { key: 'Process', code: 'KeyE' }))); ok('輸入法開著也能用', await p.evaluate(() => game.stage.hint >= 0));
 await p.evaluate(() => { for (let n = 0; n < 80 && (game.sel < 0 || !game.isFree(game.sel)); n++) dispatchEvent(new KeyboardEvent('keydown', { key: 'd', code: 'KeyD' })); }); await p.keyboard.press('Space'); ok('純鍵盤放箭', await p.evaluate(() => game.g.gone.size === 1));
-// 機關
-await p.evaluate(() => game.start(game.freeRef('cube', 1, 15, 77), true)); await p.waitForTimeout(1500);
-ok('連動一起走', await p.evaluate(() => { const g = game.g, i = g.level.arrows.findIndex(a => a.link >= 0); game.fire(i, false); return g.gone.has(i) && g.gone.has(g.level.arrows[i].link); }));
-await p.evaluate(() => { game.g.charge = 1; }); await p.click('[data-a=pierce]'); await p.waitForTimeout(400); const pOn = await p.evaluate(() => game.g.pierce); await p.click('[data-a=pierce]'); ok('穿透可以取消', pOn && await p.evaluate(() => !game.g.pierce && game.g.charge === 1));
-ok('穿透無視障礙', await p.evaluate(() => { const g = game.g; g.charge = 1; game.act('pierce'); const i = g.level.arrows.findIndex((_, k) => !g.gone.has(k) && game.blocker(k)); game.tap(i); return g.gone.has(i) && g.hearts === 3 && !g.pierce && g.charge < 1; }));
-ok('倒數歸零只扣一次', await p.evaluate(() => { const g = game.g, f = g.level.arrows.findIndex((a, i) => a.fuse && !g.gone.has(i)); const h = g.hearts; let n = 0; const fs = new Set(); while (!g.burnt.has(f) && n++ < 60) { const i = g.level.arrows.findIndex((a, k) => !a.fuse && !g.gone.has(k)); if (i < 0) break; game.fire(i, true); } return g.burnt.size >= 1 && g.hearts === h - g.burnt.size; }));
+// 玩法
+ok('主玩法沒有技能列', await p.evaluate(() => !document.querySelector('.skills') && !document.querySelector('#run')));
+await p.evaluate(() => game.start(game.freeRef('cube', 1, 1, 77), true)); await p.waitForTimeout(1500);
+ok('鑰匙開鎖', await p.evaluate(() => { const g = game.g, i = g.level.arrows.findIndex(a => a.key >= 0), k = g.level.arrows[i].key, h = g.hearts; game.tap(i); const kept = !g.gone.has(i) && g.hearts === h && game.locked(i); let n = 0; while (!g.gone.has(k) && n++ < 90) game.tap(game.isFree(k) ? k : game.bestFree()); return kept && !game.locked(i); }));
+await p.evaluate(() => game.start(game.freeRef('cube', 2, 2, 5), true)); await p.waitForTimeout(1500);
+ok('連動一起走', await p.evaluate(() => { const g = game.g, i = g.level.arrows.findIndex(a => a.link >= 0), m = g.level.arrows[i].link; let n = 0; while (!g.gone.has(i) && n++ < 90) game.tap(game.isFree(i) ? i : game.bestFree()); return g.gone.has(m); }));
+await p.evaluate(() => game.start(game.freeRef('cube', 2, 8, 8), true)); await p.waitForTimeout(1500);
+ok('同色四連換能量，換色重算', await p.evaluate(() => { const g = game.g, A = g.level.arrows, f = c => A.findIndex((a, i) => (c < 0 || a.color === c) && game.isFree(i)), e = g.energy; let n = 0; while (g.energy === e && n++ < 60) { const i = f(g.tone); game.tap(i >= 0 ? i : f(-1)); } const up = g.energy === e + 1 && g.combo % 4 === 0; const o = A.findIndex((a, i) => a.color !== g.tone && game.isFree(i)); game.tap(o); return up && g.combo === 1; }));
+await p.click('[data-a=volley]'); await p.waitForTimeout(300); const on = await p.evaluate(() => game.g.skill); await p.click('[data-a=volley]'); ok('技能可以取消且不耗能', on === 'volley' && await p.evaluate(() => !game.g.skill && game.g.energy === 2));
+ok('齊發清掉同色能飛的', await p.evaluate(() => { const g = game.g, e = g.energy, h = g.hearts, n = g.gone.size; game.act('volley'); const i = g.pick[0], c = g.level.arrows[i].color; game.tap(i); return g.gone.size > n && !g.level.arrows.some((a, k) => a.color === c && game.isFree(k)) && g.energy === e - 1 && g.hearts === h; }));
+ok('沒能量不能用', await p.evaluate(() => { game.g.energy = 0; game.act('volley'); return !game.g.skill; }));
+await p.evaluate(() => game.start(game.freeRef('cube', 2, 16, 8), true)); await p.waitForTimeout(1500);
+ok('掉頭飛走', await p.evaluate(() => { const g = game.g, e = g.energy, h = g.hearts; game.act('reverse'); const i = g.pick[0]; if (i === undefined) return false; const was = game.isFree(i); game.tap(i); return !was && g.gone.has(i) && g.energy === e - 1 && g.hearts === h; }));
+for (const w of ['geo', 'dots', 'halo', 'off', 'scene']) { await p.evaluate(w => game.act('bg:' + w), w); ok('背景 ' + w, await p.evaluate(w => document.querySelector('.geo').dataset.w === w && (document.querySelector('#b').style.display !== 'none') === (w === 'scene'), w)); }
 // 衝刺
 await p.evaluate(() => game.act('rush')); await p.waitForTimeout(2200);
 ok('衝刺換方塊並計分', await p.evaluate(async () => { const g = game.g; while (!g.over) game.tap(game.bestFree()); await new Promise(r => setTimeout(r, 2200)); return game.rush.cubes === 1 && game.rush.score >= 8 && game.g !== g && !game.g.over; }));
 await p.evaluate(() => { game.rush.left = 300; }); await p.waitForTimeout(1500); ok('時間到結算', await p.locator('.sheet [data-a=rush]').count() === 1 && await p.evaluate(() => game.data.stats.rush > 0));
 await p.goBack(); await p.waitForTimeout(800); ok('衝刺後回首頁', await p.locator('.home').count() === 1 && await p.evaluate(() => game.rush === null));
-await p.evaluate(() => { for (const id of ['noon','edge','pixel','drive','rain','bazaar','orbit','auto']) game.act('song:' + id); game.act('look'); }); 
+await p.evaluate(() => { for (const id of ['noon','edge','auto']) game.act('song:' + id); game.act('look'); }); 
 ok('沒有例外 ' + errs.join('\n'), !errs.length); await b.close(); process.exit(bad ? 1 : 0); })();

@@ -18,7 +18,6 @@ export const haptics = {
   unlock() { this.buzz([10, 36, 10, 36, 22]); },
   star() { this.buzz(18); },
   face() { this.buzz([16, 30, 26]); },
-  burn() { this.buzz([24, 30, 24, 30, 50]); },
   win() { this.buzz([22, 60, 22, 60, 22, 70, 90]); },
   lose() { this.buzz([70, 60, 120]); },
 };

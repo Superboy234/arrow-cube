@@ -1,6 +1,6 @@
-export interface Settings { music: number; sfx: number; haptic: boolean; theme: string; lang: 'zh' | 'en'; calm: boolean; zen: boolean; bg: boolean; skin: string; song: string; keys: Record<string, string> }
-export interface Save { key: string; gone: number[]; failed: number[]; hearts: number; ms: number; hints: number; revived: boolean; gen?: number; burnt?: number[]; charge?: number }
-export interface Stats { flawless: number; combo: number; faces: number; pierces: number; pairs: number; bends: number; fuses: number; rush: number; cubes: number }
+export interface Settings { music: number; sfx: number; haptic: boolean; theme: string; lang: 'zh' | 'en'; calm: boolean; zen: boolean; bg: 'geo' | 'scene' | 'dots' | 'halo' | 'off'; skin: string; song: string; keys: Record<string, string> }
+export interface Save { key: string; gone: number[]; failed: number[]; hearts: number; ms: number; hints: number; revived: boolean; gen?: number; energy?: number; tone?: number; combo?: number }
+export interface Stats { flawless: number; chain: number; faces: number; volley: number; reverses: number; keys: number; pairs: number; bends: number; rush: number; cubes: number }
 export interface Data {
   v: 1; next: number; stars: Record<string, number>;
   daily: Record<string, { stars: number; ms: number }>;
@@ -9,9 +9,9 @@ export interface Data {
 const KEY = 'arrow-cube';
 const fresh = (): Data => ({
   v: 1, next: 1, stars: {}, daily: {}, save: null, seen: {}, total: 0, medals: {},
-  stats: { flawless: 0, combo: 0, faces: 0, pierces: 0, pairs: 0, bends: 0, fuses: 0, rush: 0, cubes: 0 },
+  stats: { flawless: 0, chain: 0, faces: 0, volley: 0, reverses: 0, keys: 0, pairs: 0, bends: 0, rush: 0, cubes: 0 },
   settings: {
-    music: 0.7, sfx: 0.8, haptic: true, theme: 'auto', zen: false, bg: true, skin: 'round', song: 'auto', keys: {},
+    music: 0.7, sfx: 0.8, haptic: true, theme: 'auto', zen: false, bg: 'scene', skin: 'round', song: 'auto', keys: {},
     lang: /^zh/i.test(navigator.language) ? 'zh' : 'en',
     calm: matchMedia('(prefers-reduced-motion: reduce)').matches,
   },
@@ -20,6 +20,7 @@ function load(): Data {
   const f = fresh();
   try {
     const d = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    if (typeof d?.settings?.bg === 'boolean') d.settings.bg = d.settings.bg ? 'scene' : 'off'; // 舊版只有開關
     if (d?.v === 1) return { ...f, ...d, settings: { ...f.settings, ...d.settings }, stats: { ...f.stats, ...d.stats } };
   } catch { /* 無痕模式或資料毀損：從頭開始 */ }
   return f;

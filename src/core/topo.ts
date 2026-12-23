@@ -111,3 +111,14 @@ export function ray(t: Topo, cell: number, dir: number, wrap: number): number[] 
     out.push(c); seen.add(c);
   }
 }
+
+/** 箭尾朝外的方向，也就是「掉頭」時起飛的方向 */
+export function tailDir(t: Topo, cells: number[]): number {
+  for (let d = 0; d < 6; d++) { const e = t.next[cells[1] * 6 + d]; if (e >= 0 && e >> 3 === cells[0]) return e & 7; }
+  return -1;
+}
+/** 掉頭後的路線；會繞回或撞到自己時為 null */
+export function backRay(t: Topo, cells: number[], wrap: number): number[] | null {
+  const r = ray(t, cells[0], tailDir(t, cells), wrap);
+  return r && !r.some(c => cells.includes(c)) ? r : null;
+}
