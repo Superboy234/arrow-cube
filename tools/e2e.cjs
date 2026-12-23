@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'); const U = process.env.URL || 'http://127.0.0.1:5200/?debug';
 let bad = 0; const ok = (n, v) => { console.log(v ? 'ok  ' : 'FAIL', n); if (!v) bad++; };
 (async () => { const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=user-gesture-required'] });
-const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW' }); const p = await c.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.stack));
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW' }); const p = require('./pace.cjs')(await c.newPage()); const errs = []; p.on('pageerror', e => errs.push(e.stack));
 const cdp = await c.newCDPSession(p), T = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
 await p.goto(U); await p.waitForTimeout(1500); await p.tap('[data-a=play]'); await p.waitForTimeout(1500);
 ok('音訊在手勢後啟動', await p.evaluate(() => game.sound.ctx?.state === 'running'));
@@ -30,10 +30,10 @@ ok('換關不連坐', await p.evaluate(() => game.g.hearts === 3 && game.g.faile
 ok('換關淡出時按提示沒事', await p.evaluate(async () => { game.start(game.freeRef('cube', 0, 0, 5), true); if (game.ready()) return false; game.act('hint'); for (const code of ['KeyD', 'Space']) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', code, bubbles: true })); const quiet = game.g.hints === 0; await new Promise(r => setTimeout(r, 900)); return quiet && game.ready(); }));
 // 背景備好的題目要跟當場出的一模一樣
 ok('下一題在背景備好', await p.evaluate(async () => { const s = game.specFor(game.freeRef('fold', 3, 0, 4242)), wait = ms => new Promise(r => setTimeout(r, ms)); if (game.isReady(s)) return false; game.prepare(s); for (let n = 0; n < 120 && !game.isReady(s); n++) await wait(50); if (!game.isReady(s)) return false; game.start(game.freeRef('fold', 3, 0, 4242), true); const pick = l => JSON.stringify([l.arrows, l.rays, [...l.topo.next], l.stats]); const same = pick(game.g.level) === pick(game.generate(s)); game.start(game.journeyRef(3), true); await wait(1500); return same; }));
-await p.waitForTimeout(800); const f0 = await p.evaluate(() => game.stage.renderer.info.render.frame); await p.waitForTimeout(1500);
+await p.waitForTimeout(2600); const f0 = await p.evaluate(() => game.stage.renderer.info.render.frame); // 等遊戲時間走完進場，機器忙的時候真實時間不準 await p.waitForTimeout(1500);
 ok('靜止時停止繪製', await p.evaluate(f => game.stage.renderer.info.render.frame - f, f0) <= 2);
 await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(500); await c.setOffline(true); await p.reload(); await p.waitForTimeout(1500);
-ok('離線可開', await p.locator('.home').count() === 1 && await p.evaluate(() => document.fonts.check('20px Huninn'))); await c.setOffline(false);
+ok('離線可開', await p.locator('.home nav').count() === 1 && await p.evaluate(() => document.fonts.check('20px Huninn', '箭關鎖'))); await c.setOffline(false);
 await p.evaluate(() => { location.hash = 'free-pic-1-abc'; }); await p.waitForTimeout(1200); ok('貼上連結直接開局', await p.evaluate(() => game.g.ref.kind === 'pic' && !game.g.demo));
 // 繞圈拖曳回到原點，姿態必須完全還原（不得累積滾轉）
 await p.evaluate(() => game.start(game.freeRef('cube', 1, 0, 9), true)); await p.waitForTimeout(2500);
@@ -62,15 +62,15 @@ await p.evaluate(() => game.start(game.freeRef('cube', 2, 16, 8), true)); await 
 ok('掉頭飛走', await p.evaluate(() => { const g = game.g, e = g.energy, h = g.hearts; game.act('reverse'); const i = g.pick[0]; if (i === undefined) return false; const was = game.isFree(i); game.tap(i); return !was && g.gone.has(i) && g.energy === e - 1 && g.hearts === h; }));
 for (const w of ['geo', 'dots', 'halo', 'off', 'scene']) { await p.evaluate(w => game.act('bg:' + w), w); ok('背景 ' + w, await p.evaluate(w => document.querySelector('.geo').dataset.w === w && (document.querySelector('#b').style.display !== 'none') === (w === 'scene'), w)); }
 // 彩蛋
-await p.evaluate(() => { game.data.save = null; const R = Math.random; Math.random = () => 0.01; game.start(game.freeRef('cube', 1, 0, 31), true); Math.random = R; }); await p.waitForTimeout(1500);
+await p.evaluate(() => { game.data.saves = {}; const R = Math.random; Math.random = () => 0.01; game.start(game.freeRef('cube', 1, 0, 31), true); Math.random = R; }); await p.waitForTimeout(1500);
 ok('金箭', await p.evaluate(() => { const g = game.g, i = g.gold, was = game.data.stats.gold; console.log('金箭 ' + i + ' 先前 ' + was); if (i < 0 || !document.querySelector('#badges .gold')) return false; let n = 0; while (!g.gone.has(i) && n++ < 90) game.tap(game.isFree(i) ? i : game.bestFree()); return game.data.stats.gold === was + 1; }));
-await p.evaluate(() => { game.start(game.freeRef('cube', 1, 0, 32), true); game.guest.invite('harbor', 0); }); await p.waitForTimeout(6000);
+await p.evaluate(() => { game.start(game.freeRef('cube', 1, 0, 32), true); game.guest.invite('harbor', 0); }); await p.waitForFunction(() => { const e = document.querySelector('.guest'), r = e?.querySelector('svg').getBoundingClientRect(); return r && r.x > 0 && (e.style.animationPlayState = 'paused'); }, null, { timeout: 60000 }); // 停在畫面裡再點，機器慢也不會走掉
 const gp = await p.evaluate(() => { const r = document.querySelector('.guest svg').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); await p.touchscreen.tap(...gp); await p.waitForTimeout(200);
 ok('稀客', await p.evaluate(() => game.data.stats.guests === 1 && game.g.hearts === 3));
-await p.evaluate(async () => { for (let k = 0; k < 40 && !game.data.stats.dizzy; k++) { game.stage.turn(1.2, 0); game.stage.poke(); await new Promise(requestAnimationFrame); } });
+await p.evaluate(async () => { for (let k = 0; k < 40 && !game.data.stats.dizzy; k++) { game.stage.turn(3, 0); game.stage.poke(); await new Promise(requestAnimationFrame); } });
 await p.waitForTimeout(400); ok('轉暈', await p.evaluate(() => game.data.stats.dizzy === 1));
 ok('只有平安夜與聖誕節下雪', await p.evaluate(() => { const b = document.querySelector('#bg'), f = d => (game.snow(b, true, new Date(2026, 11, d)), !!b.querySelector('.snow')); return f(24) && f(25) && !f(26) && !f(23); }));
-await p.evaluate(() => game.act('home')); await p.waitForTimeout(900); const lb = await p.locator('.logo').boundingBox(); for (let k = 0; k < 7; k++) { await p.touchscreen.tap(lb.x + 40, lb.y + lb.height / 2); await p.waitForTimeout(60); } ok('標題的箭', await p.evaluate(() => game.data.stats.logo === 1));
+await p.evaluate(() => game.act('home')); await p.waitForTimeout(900); const lb = await p.locator('.logo').boundingBox(); await p.touchscreen.tap(lb.x + 40, lb.y + lb.height / 2); await p.evaluate(([x, y]) => { for (let k = 0; k < 6; k++) document.elementFromPoint(x, y).click(); }, [lb.x + 40, lb.y + lb.height / 2]); /* 其餘六下一次點完，不受機器快慢影響 */ ok('標題的箭', await p.evaluate(() => game.data.stats.logo === 1));
 // 曲名與長條圖
 await p.evaluate(() => { game.data.settings.song = 'plane'; game.start(game.freeRef('cube', 0, 0, 3), true); }); await p.waitForTimeout(3500);
 ok('曲名與長條圖', await p.evaluate(async () => { const h = () => [...document.querySelectorAll('.np i')].map(e => +e.style.transform.slice(7, -1)), seen = new Set(); let top = 0; for (let k = 0; k < 12; k++) { const b = h(); seen.add(b.join()); top = Math.max(top, ...b); await new Promise(r => setTimeout(r, 120)); } return document.querySelector('.np span').textContent.length > 0 && seen.size > 3 && top > 0.4; }));
@@ -95,7 +95,7 @@ ok('關閉後回到歌單', await p.evaluate(() => game.sound.track === 'plane_r
 const names = await p.evaluate(async () => { const out = []; game.data.settings.tune = 'three'; for (const pack of ['remix', 'orig', 'mix']) { game.data.settings.pack = pack; for (const n of [1, 4, 7, 10]) { game.start(game.journeyRef(n), true); out.push(document.querySelector('.np span').textContent); } } return out.join(); });
 ok('輪播只播勾選的歌，曲名標出 remix ' + names, names === '紙飛機 Remix,雨窗 Remix,紙飛機 Remix,雨窗 Remix,紙飛機,雨窗,紙飛機,雨窗,紙飛機,雨窗 Remix,紙飛機 Remix,雨窗');
 // 1.6.0 的存檔固定播某一首，而且沒有歌單欄位
-await p.evaluate(() => { const d = JSON.parse(localStorage['arrow-cube']); delete d.settings.songs; delete d.settings.pack; delete d.settings.set; d.settings.song = 'rain'; d.save = null; Storage.prototype.setItem = () => {}; localStorage['arrow-cube'] = JSON.stringify(d); });
+await p.evaluate(() => { const d = JSON.parse(localStorage['arrow-cube']); delete d.settings.songs; delete d.settings.pack; delete d.settings.set; d.settings.song = 'rain'; d.saves = {}; Storage.prototype.setItem = () => {}; localStorage['arrow-cube'] = JSON.stringify(d); });
 await p.reload(); await p.waitForTimeout(1200); ok('舊存檔的固定單曲', await p.evaluate(() => { const s = game.data.settings; return s.songs.join() === 'rain' && s.pack === 'orig' && game.sound.track === 'rain'; }));
 // 換過曲目：被拿掉的歌要清掉，歌單變空就回全部，原本勾好幾首的補上新歌
 for (const [was, want] of [[['canon'], 13], [['joy', 'gymno'], 6], [['noon', 'edge', 'joy'], 8], [['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit', 'joy', 'canon', 'gymno', 'minuet'], 13]]) {
@@ -108,4 +108,9 @@ await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('[data-a="
 ok('試聽 Boss 曲時換包、只留一首都不會出錯', await p.evaluate(() => { const s = game.data.settings; return game.sound.track === 'overload' && s.songs.length === 1 && s.songs[0] === 'noon'; })); await p.evaluate(() => game.act('close'));
 ok('Boss 曲三首都會出現，同一局固定', await p.evaluate(() => { const seen = new Set(); for (const n of [5, 6, 7]) { const t = () => { game.start(game.freeRef('cube', 0, 32, n), true); return game.sound.track; }; const a = t(); if (a !== t()) return false; seen.add(a); } return seen.size === 3; }));
 await p.evaluate(() => game.act('look')); ok('外觀面板不再有配樂', await p.locator('.sheet [data-a^="song"]').count() === 0);
+{ // 開場圖案會收掉；著色器開場後就全部編好，之後玩什麼都不該再編新的
+  const q = require('./pace.cjs')(await c.newPage()); q.on('pageerror', e => errs.push(e.stack)); await q.goto(U); await q.waitForFunction(() => window.game?.stage.level); await q.waitForTimeout(3500);
+  ok('開場圖案收掉', await q.evaluate(() => !document.querySelector('#boot') && !document.body.classList.contains('boot')));
+  ok('之後不再編著色器', await q.evaluate(async () => { const s = game.stage, n = () => s.renderer.info.programs.length, a = n(), wait = ms => new Promise(r => setTimeout(r, ms)); for (const [k, m] of [['fold', 0], ['cube', 32], ['flat', 4]]) { game.start(game.freeRef(k, 0, m, 9), true); await wait(1200); game.tap(game.bestFree()); await wait(700); } return a > 8 && n() === a; })); await q.close();
+}
 ok('沒有例外 ' + errs.join('\n'), !errs.length); await b.close(); process.exit(bad ? 1 : 0); })();

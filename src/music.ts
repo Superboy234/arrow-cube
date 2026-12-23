@@ -73,7 +73,7 @@ export class Music {
     <div class="scroll" data-k="music"><div class="mtop"><label class="row"><span>${t('music')}</span><input type="range" min="0" max="100" value="${vol}" style="--v:${vol}%" data-r="music"></label>
     <div><h3>${t('pack')}</h3><div class="chips">${PACKS.map(p => `<button class="chip" aria-pressed="${S.pack === p}" data-a="music:pack:${p}">${t(`p_${p}`)}</button>`).join('')}</div></div></div>
     <div class="trh"><h3>${t('tracks')}<small>${S.songs.length}/${SONG_IDS.length}</small></h3><button class="chip" data-a="music:all">${t(all ? 'pickOne' : 'pickAll')}</button></div>
-    <div class="trs">${SONG_IDS.map(id => { const on = S.songs.includes(id); return `<div class="tr${cur === id ? ' on' : ''}"><button class="ck" role="checkbox" aria-checked="${on}" data-a="music:use:${id}"><i>${on ? ic('M5.5 12.5l4.5 4.5 8.5-10') : ''}</i><span>${t(id)}</span></button>${hasRemix(id) ? listen(id, t('p_orig')) + listen(remix(id), t('p_remix')) : listen(id, t('tryIt'))}</div>`; }).join('')}</div>
+    <div class="trs">${SONG_IDS.map(id => { const on = S.songs.includes(id); return `<div class="tr${cur === id ? ' on' : ''}"><button class="ck" role="checkbox" aria-checked="${on}" data-a="music:use:${id}"><i>${on ? ic('M5.5 12.5l4.5 4.5 8.5-10') : ''}</i><span>${t(id)}</span></button>${hasRemix(id) ? listen(id, t('v_orig')) + listen(remix(id), t('p_remix')) : listen(id, t('tryIt'))}</div>`; }).join('')}</div>
     <h3 class="bossh">${t('bossSongs')}</h3><div class="trs">${BOSS_IDS.map(id => `<div class="tr"><span class="ck">${t(id)}</span>${listen(id, t('tryIt'))}</div>`).join('')}</div></div>`);
   }
 }

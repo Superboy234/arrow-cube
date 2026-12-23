@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'); const U = process.env.URL || 'http://127.0.0.1:5200/?debug';
 let bad = 0; const ok = (n, v) => { console.log(v ? 'ok  ' : 'FAIL', n); if (!v) bad++; };
 (async () => { const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=user-gesture-required'] });
-const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW' }); const p = await c.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.stack));
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW' }); const p = require('./pace.cjs')(await c.newPage()); const errs = []; p.on('pageerror', e => errs.push(e.stack));
 const cdp = await c.newCDPSession(p), T = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
 await p.goto(U); await p.waitForTimeout(1500);
 await p.evaluate(() => { game.data.seen.mboss = 1; game.start(game.freeRef('cube', 1, 0, 77), true); }); await p.waitForTimeout(1800);
@@ -41,7 +41,7 @@ await hold(2); await hitCore(); ok('Boss：光圈沒貼上時點了不算', awai
 await hold(4.2); for (let k = 0; k < 3; k++) await hitCore();
 await p.waitForTimeout(3500);
 ok('Boss：點三下打爆核心過關', await p.evaluate(() => game.data.stats.boss === 1 && !!document.querySelector('.sheet .res')));
-await p.tap('.res [data-a=medals]'); await p.waitForTimeout(400); ok('結算可以看生涯紀錄', await p.locator('.car > div').count() === 12); await p.tap('.sheet [data-a=close]'); await p.waitForTimeout(300); ok('關掉後回到結算，有回首頁', await p.locator('.res [data-a=home]').count() === 1);
+await p.tap('.res [data-a=medals]'); await p.waitForTimeout(400); ok('結算可以看生涯紀錄', await p.locator('.car > div').count() === 12); await p.tap('.sheet [data-a=close]'); await p.waitForTimeout(300); ok('關掉後回到結算，有回首頁', await p.locator('.res [data-a=home]').count() === 1); await p.tap('.res [data-a=medals]'); await p.waitForTimeout(400); await p.keyboard.press('Escape'); await p.waitForTimeout(300); ok('按 Esc 也回到結算', await p.locator('.res [data-a=home]').count() === 1);
 await p.evaluate(() => { game.act('retry'); }); await p.waitForTimeout(600); await p.evaluate(() => game.act('home')); await p.waitForTimeout(900);
 ok('離開 Boss 戰換回平常的配樂與場景', await p.evaluate(() => !['boss', 'whitenight', 'overload'].includes(game.sound.track) && getComputedStyle(document.documentElement).getPropertyValue('--bg0').trim() !== '#2a0d12'));
 await p.evaluate(() => game.start(game.freeRef('fold', 1, 0, 5), true)); await p.waitForTimeout(1500);
