@@ -240,6 +240,9 @@ const gone = (box: Element, l: Animation[]) => { const off = () => box.remove();
 /** 要離開的元素搬到介面外的圖層播完再刪；流程與焦點當下就算離開了 */
 function bye(...els: (Element | null)[]) {
   const l = els.filter(e => !!e) as HTMLElement[]; if (S.calm) for (const e of l) e.remove(); if (S.calm || !l.length) return;
+  // 面板的位置有些只在 #ui 裡、首頁在的時候才成立，搬出去就會跳到預設的正中間：先把算好的釘在身上
+  const pin = l.filter(e => e.matches('.sheet,.veil')).map(e => { const c = getComputedStyle(e); return [e, (['left', 'top', 'width', 'height', 'maxWidth', 'maxHeight', 'margin', 'translate', 'borderRadius', 'background'] as const).map(k => [k, c[k]] as const)] as const; });
+  pin.forEach(([e, s]) => { e.style.right = e.style.bottom = 'auto'; s.forEach(([k, v]) => (e.style[k] = v)); });
   const at = l.flatMap(e => [e, ...e.querySelectorAll('.scroll')]).map(e => [e, e.scrollTop] as const), box = document.createElement('div');
   box.className = 'bye'; box.inert = true; box.setAttribute('aria-hidden', 'true'); box.append(...l);
   l.forEach(e => { e.style.animation = ''; e.classList.remove('in', 're', 'swap'); }); box.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
@@ -408,7 +411,7 @@ function start(ref: Ref, fresh = false) {
     setTimeout(() => { if (!here(game)) return; if (level.layer && g.gone.size === level.arrows.length) showCore(); else intro(); }, S.calm ? 50 : 800);
   };
   badges.classList.toggle('late', again);
-  if (again) { busySwap++; seat(() => stage.rewind(level, order, won)); sound.unwind(order.length); }
+  if (again) { busySwap++; seat(() => stage.rewind(level, order, won)); sound.rewind(order.length); }
   else if (stay) { busySwap++; seat(() => stage.home(!S.calm)); }
   else void swap(turn => seat(() => stage.load(level, g.gone, true, turn, rush ? 1.5 : 1)), level.topo.shape.kind === 'box', 1, rush ? 0.1 : 0.15);
 }
@@ -868,6 +871,7 @@ let coreAt = 0;
 function coreLoop(live: boolean) {
   const now = performance.now();
   if (!live || !ready()) { if (duel.on) stopDuel(); coreAt = now + 350; return; }
+  if (duel.on && !sound.scripted) stopDuel(); // 中途換了歌，小節表沒了：重新開這一段
   if (!duel.on) {
     coreAtHit = 0; if (!coreAt) coreAt = now + 900; if (now < coreAt) return;
     const c = chartNow(), th = theme; document.body.classList.add('duel'); insets(true); sound.duel(c.lead, c.blocks.flatMap(b => b.bars));
@@ -914,7 +918,7 @@ canvas.addEventListener('webglcontextrestored', () => { clearInterval(lostT); if
 let mercy = 0;
 stage.ev = {
   onExit(i, at, heat) {
-    if (!g.demo && stage.level === g.level) { sound.exit(g.quick, heat, stage.worldToScreen(at).x / innerWidth * 1.6 - 0.8); haptics.exit(); }
+    if (!g.demo && stage.level === g.level) { sound.exit(g.quick, heat, stage.worldToScreen(at).x / W * 1.6 - 0.8); haptics.exit(); }
     for (const w of flying) if (w.i === i) w.go();
   },
   onHit(i) {
@@ -959,7 +963,7 @@ async function win(extra = 0, flown?: Map<number, number>) {
   stage.celebrate(); back.pulse('win', 1); sound.win(); haptics.win();
   await wait(S.calm ? 300 : 950); if (!here(me)) return;
   const nextA = ref.mode === 'journey' && ref.n < data.next ? ['next', t('next')] : ref.mode === 'free' ? ['another', t('another')] : ['home', t('home')];
-  sheet(`<div class="res"><div class="stars" role="img" aria-label="${stars}/3">${[0, 1, 2].map(i => star(i < stars, i)).join('')}</div><h2>${t(('win' + stars) as Key)}</h2>${g.level.layer && !S.zen ? `<p class="note">${g.hurt || g.knocks ? [g.hurt && t('bHurt', { n: g.hurt }), g.knocks && t('bKnock', { n: g.knocks })].filter(Boolean).join(S.lang === 'zh' ? '，' : ', ') : t('bClean')}</p>` : ''}
+  sheet(`<div class="res"><div class="stars" role="img" aria-label="${stars}/3">${[0, 1, 2].map(i => star(i < stars, i)).join('')}</div><h2>${t((stars === 3 && g.hurt ? 'win2' : 'win' + stars) as Key)}</h2>${g.level.layer && !S.zen ? `<p class="note">${g.hurt || g.knocks ? [g.hurt && t('bHurt', { n: g.hurt }), g.knocks && t('bKnock', { n: g.knocks })].filter(Boolean).join(S.lang === 'zh' ? '，' : ', ') : t('bClean')}</p>` : ''}
     <div class="nums"><div>${clock(g.ms)}<small>${t('time')}</small></div>${g.perfect ? `<div>${Math.round(g.perfect * 100)}%<small>${t('fine')}</small></div>` : `<div>${g.level.arrows.length + g.extra}<small>${t('arrows')}</small></div>`}${ref.mods === MOD.volley ? `<div>×${g.best}<small>${t('combo')}</small></div>` : g.topHits > 1 ? `<div>${g.topHits}<small>${t('topHits')}</small></div>` : ''}${g.met ? `<div>${g.won}/${g.met}<small>${t('parry')}</small></div>` : ''}</div>
     <button class="cta" data-a="${nextA[0]}">${nextA[1]}</button><div class="quad">${([['retry', I.redo, 'again'], ['share', I.share, 'share'], ['home', I.home, 'home'], ['medals', I.cup, 'career']] as const).filter(x => x[0] !== nextA[0]).map(([k, i, n]) => `<button data-a="${k}"><span class="round">${ic(i)}</span>${t(n)}</button>`).join('')}</div></div>`, false);
   if (nextA[0] !== 'home') $(`.cta[data-a=${nextA[0]}]`, ui).insertAdjacentHTML('beforeend', ic(I.go)); // 按下去會飛走的那支箭
@@ -1046,6 +1050,7 @@ function lookSheet() {
   insets();
 }
 function medalSheet() {
+  if (once('free')) award(); // 第一個永遠免費
   const d = { ...data, streak: streak() };
   const st = data.stats, min = Math.floor(st.ms / 60000), won = MEDALS.filter(m => data.medals[m.id]).length;
   const nums: [Key, string | number][] = [['c_arrows', data.total], ['c_clears', st.clears], ['c_stars', starSum()], ['c_time', min < 60 ? t('c_min', { n: min }) : t('c_hour', { n: (min / 60).toFixed(1) })],

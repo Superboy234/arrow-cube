@@ -446,3 +446,5 @@ body.duel .tools, body.duel .np { opacity: 0; pointer-events: none; } body.duel 
   input[type=range] { forced-color-adjust: none; --accent: Highlight; --dot: GrayText; --ink: ButtonText; }
   .top .mid, .hearts, .np span, .tools button, .home header p, .logo { background: Canvas; }
 }
+/* 極窄的直式螢幕：標題讓開愛心，連擊跳大時先收起曲名，不要疊在一起 */
+@media (max-width: 350px) and (orientation: portrait) { .top .mid { font-size: 16px; } .hearts { gap: 2px; padding-right: 2px; } .hearts svg { width: 18px; height: 18px; } .hud.hot:not(:has(.run)) .np { opacity: 0; } }

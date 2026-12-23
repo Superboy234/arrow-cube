@@ -47,7 +47,7 @@ const T = {
   c5: ['稜上有路標的地方，箭會翻到下一面', 'Arrows cross to the next side wherever an edge has a sign'],
  
   c7: ['雙指可以放大', 'Pinch to zoom'],
-  hintStar: ['第一次提示免費，之後用了，那關最多兩顆星', 'The first hint is free. Later ones cap the level at two stars'],
+  hintStar: ['第一個永遠免費，之後再用提示，那關最多兩顆星', 'The first one is always free. After that, a hint caps the level at two stars'],
   noSave: ['這個瀏覽器不讓遊戲存檔，關掉後進度會消失', 'This browser won’t let the game save. Progress is lost when you close it'],
   glLost: ['畫面中斷了', 'The picture was lost'], glLostD: ['進度已經存好，重新載入就能接著玩', 'Your progress is saved. Reload to carry on'], reload: ['重新載入', 'Reload'], secs: ['剩不到 {n} 秒', 'Under {n} seconds left'],
   selAt: ['第 {n} 支，共 {m} 支，往{d}，{s}', 'Arrow {n} of {m}, pointing {d}, {s}'], selFree: ['前面暢通', 'path is clear'], selStop: ['被擋住', 'blocked'], selLock: ['上鎖', 'locked'],
@@ -92,6 +92,7 @@ const T = {
   a_gold: ['金箭', 'Golden arrow'], a_goldD: ['放走一支稀有的金箭', 'Send off a rare golden arrow'], a_guest: ['稀客', 'Rare guest'], a_guestD: ['跟路過的稀客打招呼', 'Greet a rare passer-by'], a_guests: ['熟面孔', 'Old friends'], a_guestsD: ['五位稀客都見過了', 'Greet all five guests'],
   a_home: ['拆招牌', 'Off the sign'], a_homeD: ['親手解完標題的方塊', 'Clear the cube on the title screen yourself'], a_doll: ['裡面還有', 'One more inside'], a_dollD: ['解到最裡面那一顆', 'Reach the innermost cube'], a_peek: ['誰在那裡', 'Who’s there?'], a_peekD: ['把選單往下拉，看看後面', 'Pull the menu down and look behind it'],
   a_owl: ['夜貓子', 'Night owl'], a_owlD: ['凌晨兩點到五點之間過關', 'Clear a level between 2 and 5 a.m.'], a_white: ['白色聖誕', 'White Christmas'], a_whiteD: ['在下雪的日子過關', 'Clear a level on a snowy day'], a_burn: ['燙手', 'Hot hands'], a_burnD: ['碰到 10 顆火球', 'Touch 10 fireballs'],
+  a_free: ['第一個永遠免費', 'The first one is always free'], a_freeD: ['打開這一頁就送，下一個開始要自己賺', 'Yours for opening this page. The next one you’ll have to earn'],
   a_last: ['命懸一線', 'By a thread'], a_lastD: ['只剩一顆心打贏 Boss', 'Beat a boss with one heart left'], a_lazy: ['看它自己來', 'Hands off'], a_lazyD: ['不動手，看標題方塊連續解完三次', 'Watch the title cube clear itself three times in a row'], a_pi: ['圓周率', 'Pi'], a_piD: ['剛好 3 分 14 秒過關', 'Clear a level in exactly 3:14'],
   dollEnd: ['沒有更裡面的了，真的', 'That’s the last one. Really'],
   a_logo: ['連標題也不放過', 'Not even the title'], a_logoD: ['把標題的箭也放走', 'Send off the arrow in the title'], a_dizzy: ['天旋地轉', 'Dizzy'], a_dizzyD: ['把方塊轉到頭暈', 'Spin the cube until it gets dizzy'],

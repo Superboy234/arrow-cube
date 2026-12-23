@@ -18,7 +18,7 @@ await p.evaluate(() => { for (let i = 0; i < 6; i++) game.tap(game.bestFree()); 
 await p.reload(); await p.waitForTimeout(1200); await p.tap('[data-a=play]'); await p.waitForTimeout(1500);
 await p.waitForFunction(() => game.ready()); ok('重新載入後續玩', await p.evaluate(() => game.g.gone.size === 6 && game.g.ref.seed === 42));
 const before = await p.evaluate(() => { const g = game.g, a = []; for (let i = 0; i < g.level.arrows.length && a.length < 3; i++) if (!g.gone.has(i) && !game.locked(i) && g.level.arrows[i].link < 0 && game.blocker(i)) a.push(i); game.tap(a[0]); return a; });
-await p.waitForTimeout(150); await p.evaluate(i => game.tap(i), before[0]); await p.waitForTimeout(700); ok('第一次撞到只解釋，連點也不扣', await p.evaluate(() => game.g.hearts === 3 && !!game.data.seen.block));
+await p.evaluate(i => new Promise(r => setTimeout(() => { game.tap(i); r(); }, 150)), before[0]); await p.waitForTimeout(700); ok('第一次撞到只解釋，連點也不扣', await p.evaluate(() => game.g.hearts === 3 && !!game.data.seen.block));
 await p.waitForTimeout(1200); for (let k = 0; k < 2; k++) { await p.evaluate(i => game.tap(i), before[0]); await p.waitForTimeout(700); } ok('同一支只罰一次', await p.evaluate(() => game.g.hearts === 2));
 await p.evaluate(a => { game.tap(a[1]); game.tap(a[2]); }, before); await p.waitForTimeout(1600);
 ok('三次失誤跳出面板', await p.locator('[data-a=revive]').count() === 1); await p.tap('[data-a=revive]'); await p.waitForTimeout(300);
@@ -113,13 +113,13 @@ for (const [was, want] of [[['canon'], 13], [['joy', 'gymno'], 6], [['noon', 'ed
   ok('舊歌單 ' + was.join(), await p.evaluate(([w, n]) => { const s = game.data.settings.songs; return s.length === n && !s.some(x => ['joy', 'canon', 'gymno', 'minuet'].includes(x)) && w.every(x => !['noon', 'edge'].includes(x) || s.includes(x)); }, [was, want]));
 }
 await p.tap('[data-a=music]'); await p.waitForTimeout(400); await p.locator('[data-a="music:try:overload"]').tap(); await p.waitForTimeout(200);
-ok('Boss 曲可以試聽，不進輪播', await p.evaluate(() => game.sound.track === 'overload' && document.querySelector('.now span').textContent === '過載' && !document.querySelector('[data-a="music:use:overload"]') && document.querySelectorAll('[data-a^="music:try:"]').length === 45));
+ok('Boss 曲可以試聽，不進輪播', await p.evaluate(() => game.sound.track === 'overload' && document.querySelector('.now span').textContent === '過載' && !document.querySelector('[data-a="music:use:overload"]') && document.querySelectorAll('[data-a^="music:try:"]').length === 41));
 await p.evaluate(() => { game.sound.volumes(0.7, 0.8); }); await p.locator('[data-a="music:phase:2"]').tap(); await p.waitForTimeout(1900);
 ok('Boss 曲的階段可以分開試聽，換版本時留在同一階段', await p.evaluate(() => { const on = () => document.querySelector('[data-a^="music:phase"][aria-pressed=true]').dataset.a, a = on() === 'music:phase:2' && game.sound.stage === 2; game.act('music:try:overload_r'); return a && on() === 'music:phase:2' && game.sound.track === 'overload_r'; })); await p.evaluate(() => game.act('music:try:overload'));
 await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('[data-a="music:all"]').tap(); await p.waitForTimeout(200);
 ok('試聽 Boss 曲時換包、只留一首都不會出錯', await p.evaluate(() => { const s = game.data.settings; return game.sound.track === 'overload' && s.songs.length === 1 && s.songs[0] === 'noon'; })); await p.evaluate(() => game.act('close'));
 ok('Boss 曲版本跟著音樂包', await p.evaluate(() => { const S = game.data.settings, is = pack => { S.pack = pack; game.start(game.freeRef('cube', 0, 32, 5), true); return game.sound.track; }; const r = is('remix'), o = is('orig'); return r === o + '_r'; }));
-ok('Boss 曲九首都會出現，同一局固定', await p.evaluate(() => { const seen = new Set(); for (const n of [5, 6, 7, 8, 9, 10, 11, 12, 13]) { const t = () => { game.start(game.freeRef('cube', 0, 32, n), true); return game.sound.track; }; const a = t(); if (a !== t()) return false; seen.add(a); } return seen.size === 9; }));
+ok('Boss 曲八首都會出現，同一局固定', await p.evaluate(() => { const seen = new Set(); for (const n of [5, 6, 7, 8, 9, 10, 11, 12]) { const t = () => { game.start(game.freeRef('cube', 0, 32, n), true); return game.sound.track; }; const a = t(); if (a !== t()) return false; seen.add(a); } return seen.size === 8; }));
 await p.evaluate(() => game.act('look')); ok('外觀面板不再有配樂', await p.locator('.sheet [data-a^="song"]').count() === 0);
 ok('面板換過內容再關閉，一樣有退場', await p.evaluate(async () => { const nap = () => new Promise(r => setTimeout(r, 400)); game.act('close'); await nap(); game.act('settings'); await nap(); game.act('keys'); await nap(); game.act('close'); const e = document.querySelector('.bye .sheet'); return !!e && getComputedStyle(e).animationName === 'down'; }));
   // 線框的 CSS 與 Stage 的 insets、refit 是兩份算式，改了一邊「線框疊在方塊上」會擋

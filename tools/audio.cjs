@@ -69,7 +69,7 @@ async function theory() {
   for (const id of bosses) { for (const ph of [0, 1, 2]) jobs.push({ id, lv: 0.7, T: 16, ph }, { id, lv: 1, T: 16, ph, spam: 1 }); jobs.push({ id, lv: 0.7, T: 36, climb: [12, 24] }); }
   for (const id of ids.filter(x => !bosses.includes(x))) if (process.env.LV) jobs.push(...process.env.LV.split(',').map(v => ({ id, lv: +v, T }))); else jobs.push({ id, lv: 0.1, T }, { id, lv: 1, T }, { id, lv: 0.1, T, spam: 1 }, { id, lv: 1, T, spam: 1 });
   ids.forEach((id, i) => jobs.push({ id, lv: 1, T: 8, swap: [ids[(i + 1) % ids.length], 4] }));
-  const sfx = [['fly', 1, 8], ['fly', 7, 8], ['pair', 3], ['face'], ['fuse', 5], ['fuse', 1], ['burn'], ['pierceReady'], ['pierce'], ['rushTick', 9], ['rushTick', 1], ['rushNext'], ['medal'], ['win'], ['hit'], ['locked'], ['press'], ['ui', 'tap'], ['ui', 'close'], ['ui', 'on'], ['fly', 9, 16, 0, undefined, 2], ['fly', 12, 8, 0, undefined, 4], ['rank', 1], ['rank', 4], ['snap', 40], ['unwind', 1], ['unwind', 12], ['star', 2, true],
+  const sfx = [['fly', 1, 8], ['fly', 7, 8], ['pair', 3], ['face'], ['fuse', 5], ['fuse', 1], ['burn'], ['pierceReady'], ['pierce'], ['rushTick', 9], ['rushTick', 1], ['rushNext'], ['medal'], ['win'], ['hit'], ['locked'], ['press'], ['ui', 'tap'], ['ui', 'close'], ['ui', 'on'], ['fly', 9, 16, 0, undefined, 2], ['fly', 12, 8, 0, undefined, 4], ['rank', 1], ['rank', 4], ['snap', 40], ['rewind', 1], ['rewind', 12], ['star', 2, true],
     ...['tap', 'swipe', 'hold', 'bend', 'twin'].map(k => ['strike', k, true, 64]), ['slip'], ['thud', 1], ['shatter', 1.2], ['heart'], ['repel'], ['regrow', 5], ['reroute'], ['warn'], ['shield'], ['clang']];
   for (const solo of sfx) jobs.push({ id: 'noon', lv: 0, T: 4, solo });
   // 整個曲式跑完一輪，涵蓋每種旋律處理與過門
