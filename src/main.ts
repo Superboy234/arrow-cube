@@ -70,7 +70,7 @@ function applySettings() {
   stage.sense = S.sense; stage.glide = S.glide; stage.setGlass({ dim: 0.94, mid: 0.86, clear: 0.72 }[S.glass] ?? 0.86); stage.setQuality(S.quality); keepAwake();
   for (const [c, on] of [['no-np', !S.np], ['no-cb', !S.combo]] as const) document.body.classList.toggle(c, on);
   sound.volumes(S.music, S.sfx); haptics.on = S.haptic; stage.calm = S.calm; stage.setSkin(S.skin);
-  back.setCalm(S.calm); back.setPaused(S.bg !== 'scene'); $('#b').style.display = S.bg === 'scene' ? '' : 'none';
+  back.ease(S.quality === 'save'); back.setCalm(S.calm); back.setPaused(S.bg !== 'scene'); $('#b').style.display = S.bg === 'scene' ? '' : 'none';
   document.body.classList.toggle('calm', S.calm);
   document.documentElement.lang = S.lang === 'zh' ? 'zh-Hant' : 'en';
   if (S.haptic && hapticKind === 'tick') field.htmlFor = 'sw'; else field.htmlFor = 'none';
@@ -636,6 +636,7 @@ function endRush() {
   sheet(`<div class="res"><h2>${t(rec ? 'newBest' : 'timeUp')}</h2><div class="nums huge"><div>${r.score}<small>${t('score')}</small></div></div><div class="nums"><div>${r.cubes}<small>${t('cubes')}</small></div><div>${data.stats.rush}<small>${t('bestIs', { n: '' }).trim()}</small></div></div>
     <button class="cta" data-a="rush">${t('again')}</button><button class="cta alt" style="margin-top:10px" data-a="home">${t('home')}</button></div>`, false);
 }
+stage.relief = () => back.ease();
 stage.ev = {
   onExit() {},
   onHit(i) {

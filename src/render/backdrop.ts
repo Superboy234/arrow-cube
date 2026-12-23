@@ -358,7 +358,7 @@ export class Backdrop {
     const c = this.canvas; if (!this.gl) return;
     this.w = c.clientWidth || innerWidth; this.h = c.clientHeight || innerHeight;
     // 大螢幕以總像素封頂
-    const s = Math.min(this.scale, this.scale * 2 * Math.sqrt(3e5 / (this.w * this.h))), w = Math.max(2, Math.round(this.w * s)), h = Math.max(2, Math.round(this.h * s));
+    const s = Math.min(this.scale, Math.sqrt(Math.min(6e5, 1.2e6 * this.scale ** 2) / (this.w * this.h))), w = Math.max(2, Math.round(this.w * s)), h = Math.max(2, Math.round(this.h * s));
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; const q = this.cur && !this.lost && this.ready(this.cur.id); if (q) this.draw(q); } // 改尺寸會清空畫布，立刻補一張免得閃
     this.touch();
   }
@@ -399,12 +399,18 @@ export class Backdrop {
     const q = this.ready(this.cur.id); if (!q) return;
     const dt = Math.min(.1, (now - this.last) / 1000); this.last = now; this.step(dt); this.dirty = false; this.draw(q);
   };
-  /** 持續低於 25 fps 就降解析度；降到底還是慢，就停成靜止畫面 */
+  /** 解析度從一半起跳，跑得順就往上調，一變慢就退回來、不再試；持續低於 25 fps 再往下降，降到底還是慢，就停成靜止畫面 */
+  private top = 1; private best = 99;
   private measure(d: number) {
     if (d > 500) return; this.slow += d; if (++this.count < 50) return;
-    const avg = this.slow / this.count; this.slow = this.count = 0; if (avg < 40) return;
-    if (this.scale > .26) { this.scale = Math.max(.25, this.scale * .78); this.resize(); } else if (avg > 70) this.setCalm(true);
+    const avg = this.slow / this.count; this.slow = this.count = 0; this.best = Math.min(this.best, avg);
+    if (this.scale > .5) { if (avg > this.best * 1.35 + 2) return this.sharpen(this.top = this.scale - .25); } // 跟這台裝置最順的時候比，120 Hz 的螢幕也適用
+    else if (avg >= 40) { if (this.scale > .26) this.sharpen(Math.max(.25, this.scale * .78)); else if (avg > 70) this.setCalm(true); return; }
+    if (this.scale >= .5 && this.scale < this.top && avg < Math.min(19, this.best * 1.15 + 1)) this.sharpen(this.scale + .25);
   }
+  private sharpen(v: number) { this.scale = v; this.resize(); }
+  /** 省電時固定一半；方塊那邊開始掉格時也先從背景讓起。有退到才回 true */
+  ease(on = true) { this.top = on ? .5 : 1; if (!on || this.scale <= .5) return false; this.sharpen(.5); return true; }
   private step(dt: number) {
     if (this.still) { this.fade = 1; this.old = null; this.prog = this.goal; if (this.calm) this.vx = this.vy = 0; return; }
     this.time += dt; const e = (r: number) => 1 - Math.exp(-dt * r);
