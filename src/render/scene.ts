@@ -283,7 +283,7 @@ const dotMat = () => new ShaderMaterial({
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Q = new Quaternion(), MAXP = 1.35, WHITE = new Color('#ffffff');
 
 /** 翻稜磚的長（跨稜方向）與寬 */
-const FOLD_L = 0.94, FOLD_W = 0.62;
+const FOLD_L = 1, FOLD_W = 0.8;
 /** 翻稜的位置：從格 a 翻到格 b；同一處可能兩個方向都有箭要走。users 為還會用到的箭 */
 interface Fold { a: number; b: number; users: [Set<number>, Set<number>] }
 function foldsOf(level: Level, gone: Set<number>): Map<string, Fold> {
@@ -330,25 +330,29 @@ function tileMesh(t: Topo, folds: Fold[]): Mesh {
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
   g.setAttribute('aOut', new BufferAttribute(new Float32Array(out), 2)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3)); g.setAttribute('aId', new BufferAttribute(new Float32Array(id), 1)); g.setIndex(idx);
   const m = new Mesh(g, new ShaderMaterial({
-    side: DoubleSide, transparent: true, depthWrite: false, uniforms: { uLo: { value: new Color() }, uHi: { value: new Color() }, uOn: { value: new Color() }, uSel: { value: -9 }, uTime: { value: 0 } },
-    vertexShader: 'attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vK = step(-0.5, aId); vS = 1.0 - step(0.5, abs(aId - uSel)); vA = 1.0 - smoothstep(0.0, 0.35, uTime - aOut); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: /* glsl */`varying float vF; uniform vec3 uLo; uniform vec3 uHi; uniform vec3 uOn; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS;
+    side: DoubleSide, transparent: true, depthWrite: false, uniforms: { uLo: { value: new Color() }, uHi: { value: new Color() }, uOn: { value: new Color() }, uSel: { value: -9 }, uTime: { value: 0 }, uInk: { value: new Color() }, uBorn: { value: -9 } },
+    vertexShader: 'attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; uniform float uBorn; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vK = step(-0.5, aId); float q = uTime - uBorn - 0.5 - fract(aId * 0.618) * 0.4; vS = max(1.0 - step(0.5, abs(aId - uSel)), smoothstep(0.0, 0.1, q) * (1.0 - smoothstep(0.14, 0.55, q))); vA = 1.0 - smoothstep(0.0, 0.35, uTime - aOut); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: /* glsl */`varying float vF; uniform vec3 uLo; uniform vec3 uHi; uniform vec3 uOn; uniform vec3 uInk; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS;
       float cov(float d){ float w = fwidth(d) * 0.75 + 0.002; return 1.0 - smoothstep(-w, w, d); }
       float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
-      float chev(vec2 p){ p.x = abs(p.x); vec2 a = p - vec2(0.0, 0.33), d = vec2(0.15, -0.15); return length(a - d * clamp(dot(a, d) / dot(d, d), 0.0, 1.0)) - 0.042; }
+      // 實心箭頭：尖端在 0.41，底邊在 0.13。遠看時實心比線條好認得多
+      float head(vec2 p){ return max(dot(vec2(abs(p.x), p.y - 0.39), vec2(0.8, 0.6)), 0.15 - p.y) - 0.02; }
       void main(){
-        float plate, line, al = 1.0;
+        float plate, icon, al = 1.0;
         if (vK < 0.5) {
           // 跟箭的軌跡同一條線：直走到格子中間，圓角半徑 TURN
           vec2 q = vU.x + vU.y < 0.0 ? vU + 0.5 : 0.5 - vU, e = q - ${(0.5 - TURN).toFixed(3)};
           float r = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - ${TURN.toFixed(3)};
-          plate = box(vU, vec2(0.46), 0.12); line = cov(abs(r) - 0.066);
+          plate = box(vU, vec2(0.47), 0.13); icon = cov(abs(r) - 0.088);
         } else {
-          al = max(vA.x, vA.y); plate = box(vU, vec2(${(FOLD_W / 2 - 0.02).toFixed(3)}, ${(FOLD_L / 2 - 0.02).toFixed(3)}), 0.12);
-          line = max(max(cov(chev(vU)) * vA.x, cov(chev(-vU)) * vA.y), cov(box(vU, vec2(0.042, 0.29), 0.04)));
+          al = max(vA.x, vA.y); plate = box(vU, vec2(${(FOLD_W / 2 - 0.02).toFixed(3)}, ${(FOLD_L / 2 - 0.02).toFixed(3)}), 0.14);
+          // 粗箭跨過稜線：沒有箭要去的那一頭只留箭尾
+          float stem = cov(box(vU, vec2(0.075, mix(0.3, 0.2, min(vA.x, vA.y))), 0.03));
+          icon = max(stem, max(cov(head(vU)) * vA.x, cov(head(-vU)) * vA.y));
         }
-        float pa = cov(plate); line *= pa; float a = max(pa * mix(0.5, 0.78, vS), line * 0.95) * al * mix(0.1, 1.0, smoothstep(-0.02, 0.12, vF)); if (a < 0.01) discard;
-        gl_FragColor = vec4(mix(uLo, mix(uHi, uOn, vS), line), a);${COLOR_OUT}
+        float pa = cov(plate), rim = pa * cov(-plate - 0.045) ; icon *= pa;
+        float a = max(pa * 0.86, max(icon, rim * 0.9)) * al * mix(0.1, 1.0, smoothstep(-0.02, 0.12, vF)); if (a < 0.01) discard;
+        gl_FragColor = vec4(mix(mix(mix(uLo, uOn, vS), uHi, rim * 0.75), mix(uHi, uInk, vS), icon), a);${COLOR_OUT}
       }` }));
   m.frustumCulled = false; m.renderOrder = 0.5;
   return m;
@@ -694,7 +698,10 @@ export class Stage {
   private tint() {
     if (!this.tiles) return;
     const u = (this.tiles.material as ShaderMaterial).uniforms, t = this.theme, f = new Color(t.face);
-    u.uLo.value.copy(f).multiplyScalar(t.dark ? 0.4 : 0.34); u.uHi.value.set(t.dot).lerp(new Color(t.ink), t.dark ? 0.6 : 0.9); u.uOn.value.set(t.accent);
+    // glow 跟該主題每一種箭色都分得開：深色主題拿它畫圖案，淺色主題拿它當底
+    if (t.dark) { u.uLo.value.copy(f).multiplyScalar(0.32); u.uHi.value.set(t.glow); } else { u.uLo.value.set(t.glow); u.uHi.value.copy(f); }
+    u.uInk.value.set(t.onAccent);
+    u.uOn.value.set(t.accent);
   }
   setSkin(id: string) { this.skin = SKINS.find(k => k.id === id) ?? SKINS[0]; this.head = headShape(this.skin); if (this.theme) this.setTheme(this.theme); }
   private paint(it: Item, i: number) { it.color.set(it.key === 3 ? GOLD : this.theme.arrows[this.level!.arrows[i].color]); }
@@ -759,7 +766,7 @@ export class Stage {
     this.sweep = new Array(6 * Math.max(1, this.sizes.length)).fill(0); this.openT = [...this.sweep];
     this.core.visible = sh.kind === 'box'; this.core.scale.setScalar(sh.kind === 'box' ? sh.a * 0.62 : 1);
     this.folds = [...foldsOf(level, gone).values()];
-    if (this.folds.length || topo.bend.some(b => b >= 0)) { this.tiles = tileMesh(topo, this.folds); if (this.theme) this.tint(); this.spin.add(this.tiles); }
+    if (this.folds.length || topo.bend.some(b => b >= 0)) { this.tiles = tileMesh(topo, this.folds); if (this.theme) this.tint(); if (intro && !this.calm) (this.tiles.material as ShaderMaterial).uniforms.uBorn.value = this.clock; this.spin.add(this.tiles); }
     const solid = [...topo.solid.keys()].filter(c => topo.solid[c]);
     this.dots = new InstancedMesh(new CircleGeometry(0.06, 16), this.dMat, solid.length);
     this.dots.frustumCulled = false;

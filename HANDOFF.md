@@ -54,7 +54,7 @@
 - **連擊** 在 `main.ts` 的 `hitCombo`，3 秒內接著放走才算，到 5、10、20、35 升級。數字固定在進度條正下方（橫向手機在左上），曲名往下讓，不要做成浮動字。
 - **清空一面** 的字在 `main.ts` 的 `stamp`，用 `stage.faceMatrix` 印在面上並跟著轉；Boss 與看不到的面改放方塊上方。
 - **設定選項** 的型別與預設值在 `store.ts` 的 `Prefs`、`PREFS`；多選一的列在 `main.ts` 的 `OPTS`，開關列在 `Tog`，加一項只要補這些、i18n 與 `settingsSheet` 的一行。換歌規則在 `songFor`。備份碼由 `backup`、`restore` 處理，還原會擋掉型別不對或夾帶標籤字元的內容。
-- **路標磚** 在 `scene.ts` 的 `tileMesh`：彎道畫的就是 `Track` 的圓角（`TURN`），翻稜的磚由 `foldsOf` 從每支箭的路線算出，沒有箭要用就淡掉，背面的壓到一成。
+- **路標磚** 在 `scene.ts` 的 `tileMesh`：彎道畫的就是 `Track` 的圓角（`TURN`），翻稜的磚由 `foldsOf` 從每支箭的路線算出，沒有箭要用就淡掉，背面的壓到一成。顏色用主題的 `glow`（跟所有箭色都分得開）：深色主題畫圖案，淺色主題當底。玩家嫌過細線不顯眼，圖案要保持實心、粗、有描邊。
 - **所有箭共用一個幾何。** 動到哪支才重算哪支。靜止時停止繪製，持續播放的裝飾請用 CSS，不要讓 3D 場景一直醒著。
 - **特效會自己收斂。** `heat` 記錄短時間內起飛的數量，越多，每支的光環與碎片越少。
 - **解析度會自己調。** 最高 2.5 倍，普通螢幕也至少 1.5 倍。持續掉幀才降到七成；降了沒有變快就還原（`scene.ts` 的 `adapt`）。
@@ -91,6 +91,7 @@ URL='http://127.0.0.1:5200/?debug' node tools/promo.cjs    # 重拍 README 與�
 npx vite --port 5311 --strictPort --host 127.0.0.1         # 音訊檢查要連開發伺服器
 node tools/audio.cjs                                       # 音量、破音、沒停的聲音；SET=orig、remix、new、boss、sfx 可分開平行跑
 node tools/balance.ts                                      # 齊發玩法平衡
+URL='http://127.0.0.1:5200/?debug' node tools/perf.cjs     # 效能：載入、每幀耗時、上傳量、外洩；JSON= 存檔，BASE= 跟舊的比
 ```
 
 網址加 `?debug` 會開放 `window.game`。`tools/` 底下的 `.cjs` 需要 Playwright，它沒有列在 `package.json`。改特效時，把舊版另外建置起來，同一個時間點逐格並排最看得出好壞。
