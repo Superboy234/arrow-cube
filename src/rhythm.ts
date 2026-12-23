@@ -194,7 +194,8 @@ export class Duel {
   }
 
   // ── 畫面 ──
-  private clear() { this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.clearRect(0, 0, this.el.width, this.el.height); this.drawn = false; }
+  /** 打完就把畫布縮到最小：三倍螢幕的全螢幕畫布占 12 MB，不還回去會一直留著 */
+  private clear() { this.el.width = this.el.height = 1; this.W = 0; this.drawn = false; }
   /** 視窗大小只在變了之後才讀：每格讀 innerWidth，剛改過文字的那一格就會被迫當場排版 */
   private resized = true;
   private size() { if (!this.resized) return; this.resized = false; const W = innerWidth, H = innerHeight, d = Math.min(devicePixelRatio || 1, 3); if (W === this.W && H === this.H && d === this.dpr) return; this.W = W; this.H = H; this.dpr = d; this.el.width = Math.round(W * d); this.el.height = Math.round(H * d); }

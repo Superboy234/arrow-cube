@@ -425,14 +425,14 @@ export class Backdrop {
     const q = this.ready(this.cur.id); if (!q) return;
     const dt = Math.min(.1, (now - this.last) / 1000); this.last = now; this.step(dt); this.dirty = false; if (idle || this.still) this.draw(q); else this.half(q);
   };
-  private best = 99; private was = 0; private free = 0; private hold = 0; private up = 0; private wait = 2e4; private eco = false; private stuck = false;
+  private best = 99; private was = 0; private free = 0; private hold = 0; private vain = 0; private up = 0; private wait = 2e4; private eco = false; private stuck = false;
   /** 剛換關的三秒在準備盤面，掉格不算背景的 */
   fresh() { this.free = performance.now() + 3000; this.slow = this.count = this.was = 0; }
   /** 每 50 格看一次平均：跑得順就升一檔，變慢就退一檔、過一陣子再試；降了沒有變快代表不是背景的錯，還回去。降到底還是慢就停成靜止畫面，半分鐘後再試 */
   private measure(d: number, now: number) {
     if (d > 500 || now < this.free) return; this.slow += Math.min(d, 90); if (++this.count < 50) return; // 夾住單次的大卡頓，免得一格就拖垮平均
     const avg = this.slow / this.count, was = this.was, base = this.at <= 2; this.slow = this.count = this.was = 0; this.best = Math.min(this.best, avg);
-    if (was && avg > was * .85) { this.hold = this.up = now + 6e4; this.go(this.at + 1); return; }
+    if (was && avg > was * .85) { this.hold = this.up = now + 6e4 * 4 ** Math.min(2, this.vain++); this.go(this.at + 1); return; }
     if (base ? avg >= 25 : avg > Math.min(18.5, this.best * 1.35 + 2) && avg > this.best * 1.1 + .4) { // 底線是 60 fps；跟這台裝置最順的時候比，才不會怪到只有 30 Hz 的螢幕
       if (base && now < this.hold) return;
       if (!this.at) { if (avg > 70) { this.stuck = true; setTimeout(() => { this.stuck = false; this.fresh(); this.touch(); }, 3e4); } return; }
