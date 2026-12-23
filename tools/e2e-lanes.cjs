@@ -1,5 +1,5 @@
 // 音遊小遊戲（四軌與箭頭）：音符與長條真的有畫出來、改按鍵有效、真的按鍵與四指觸控打得到、暫停接得回來、離開後首頁照常。
-// 用法同 e2e.cjs（URL 指到 ?debug）。ONLY=desk、touch、arrow、swipe、mute 可以分開平行跑
+// 用法同 e2e.cjs（URL 指到 ?debug）。ONLY=desk、touch、arrow、swipe、mouse、mute 可以分開平行跑
 const { chromium } = require('playwright'); const U = process.env.URL || 'http://127.0.0.1:5200/?debug'; let bad = 0; const ok = (n, c, x = '') => { console.log(c ? 'ok  ' : 'FAIL', n, x); if (!c) bad++; };
 const run = k => !process.env.ONLY || process.env.ONLY === k;
 const ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
@@ -80,6 +80,13 @@ const shade = ([lane, s]) => { const L = game.lanes, y = L.y1 - (s - L.now) / (L
     let tap = 0, flick = 0; for (let k = 0; k < 3; k++) { const n = await go(want, 'tap'), x = await X(n.lane); await at(n.t, 5); await touch('touchStart', x, 700); await touch('touchEnd'); if (await go(i => game.lanes.live[i].got === 2, n.i)) tap++; const s = await go(want, 'swipe'), y = await X(s.lane), [dx, dy] = V[s.dir]; await at(s.t, 25); await touch('touchStart', y, 700); await touch('touchMove', y + dx * 14, 700 + dy * 14); await touch('touchMove', y + dx * 34, 700 + dy * 34); await touch('touchEnd'); if (await go(i => game.lanes.live[i].got === 2, s.i)) flick++; } ok('手指點得到完美', tap === 3, `${tap}/3`); ok('手指滑得到完美', flick === 3, `${flick}/3`);
     const h = await go(want, 'hold'); await at(h.t, 5); await touch('touchStart', await X(h.lane), 700); for (const q of h.path) { await at(q.t, 5); await touch('touchMove', await X(q.lane), 700); } await at(h.end, 5); await touch('touchEnd'); ok('手指跟著長帶轉彎到底', await go(([i, k]) => game.lanes.live[i].k === k && game.lanes.live[i].tail === 2, [h.i, h.path.length])); const m = await go(() => game.lanes.miss);
     const h2 = await go(want, 'hold'); await at(h2.t, 5); await touch('touchStart', await X(h2.lane), 700); await until(t => game.lanes.now > t, h2.path[0].t + 0.3); await touch('touchEnd'); ok('手指沒跟過去，那個彎算漏', (await go(() => game.lanes.miss)) > m && await go(i => game.lanes.live[i].k > 0, h2.i)); ok('箭頭觸控沒有丟出錯誤', !errs.length, errs[0] ?? ''); await c.close();
+  }
+  if (run('mouse')) { // ── 箭頭玩法：滑鼠。按下當格就亮、滑到一半就判定，都不等放開 ──
+    const { c, p, errs, go, until, L, enter, at } = await page(b, { viewport: { width: 1000, height: 700 } }), V = { L: [-1, 0], R: [1, 0], U: [0, -1], D: [0, 1] }, X = l => go(l => game.lanes.view.laneX(l), l); await enter(); await L('mode:arrow'); await L('level:1'); await L('song:plane'); await L('go'); await until(() => game.lanes.now > 0);
+    await p.mouse.move(await X(1), 560); await go(() => { window.lit = null; addEventListener('pointerdown', () => { window.lit = game.lanes.glow[1]; }, { once: true }); }); await p.mouse.down(); ok('按下當下落點就亮，不等下一格', await go(() => lit === 1)); await p.mouse.up();
+    let tap = 0, flick = 0; for (let k = 0; k < 3; k++) { const n = await go(want, 'tap'); await p.mouse.move(await X(n.lane), 560); await at(n.t, 4); await p.mouse.down(); if (await go(i => game.lanes.live[i].got === 2 && game.lanes.held.some(h => h.size), n.i)) tap++; await p.mouse.up();
+      const s = await go(want, 'swipe'), x = await X(s.lane), [dx, dy] = V[s.dir]; await p.mouse.move(x, 560); await at(s.t, 20); await p.mouse.down(); await p.mouse.move(x + dx * 12, 560 + dy * 12); await p.mouse.move(x + dx * 30, 560 + dy * 30); if (await go(i => game.lanes.live[i].got === 2 && game.lanes.fingers.size === 1, s.i)) flick++; await p.mouse.up(); }
+    ok('滑鼠按下就判定，還沒放開就算完美', tap === 3, `${tap}/3`); ok('滑鼠滑到一半就判定，還沒放開就算完美', flick === 3, `${flick}/3`); ok('滑鼠沒有丟出錯誤', !errs.length, errs[0] ?? ''); await c.close();
   }
   if (run('mute')) { // ── 聽音樂校正：固定晚 80 毫秒點，量出來就該是 80 左右 ──
     const { c, go, until, L, enter } = await page(b, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, locale: 'en-US' }); await enter(); await L('setup'); await L('tap'); await until(() => game.lanes.screen === 'tap' && game.sound.place().lead > 1);

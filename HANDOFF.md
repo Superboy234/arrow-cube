@@ -128,7 +128,7 @@ URL='http://127.0.0.1:5200/?debug' node tools/e2e.cjs      # 互動流程，也�
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-boss.cjs # 連擊與 Boss 戰，可以跟上一個同時跑
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-settings.cjs # 設定頁
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-safe.cjs     # 存檔、返回鍵、鍵盤與朗讀、畫面中斷
-URL='http://127.0.0.1:5200/?debug' node tools/e2e-lanes.cjs    # 音遊；會用真的按鍵對拍，機器太忙會誤判。ONLY=desk、touch、arrow、swipe、mute 可分開跑
+URL='http://127.0.0.1:5200/?debug' node tools/e2e-lanes.cjs    # 音遊；會用真的按鍵對拍，機器太忙會誤判。ONLY=desk、touch、arrow、swipe、mouse、mute 可分開跑
 URL='http://127.0.0.1:5200/?debug' node tools/play.cjs     # 用觸控把幾關玩到底
 node tools/film.cjs                                        # 重拍影片、動圖、主視覺與分享圖，不用先建置；見 tools/film/README.md
 npx vite --port 5311 --strictPort --host 127.0.0.1         # 音訊檢查要連開發伺服器
