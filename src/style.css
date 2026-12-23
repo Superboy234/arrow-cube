@@ -161,7 +161,7 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; bord
 .home.in > header, .hud.in .top { animation: in-top .32s var(--out) backwards; } .home.in > nav, .hud.in .tools { animation: in-bot .32s var(--out) backwards; } .hud.in .bar, .hud.in .np, .hud.re .mid { animation: fade .3s backwards; }
 @keyframes in-top { from { opacity: 0; transform: translateY(-14px); } } @keyframes in-bot { from { opacity: 0; transform: translateY(18px); } }
 .sheet.swap { animation: none; } .sheet.swap > * { animation: swap .18s; } @keyframes swap { from { opacity: .3; } }
-#badges i, #chains { animation: fade .25s .15s backwards; }
+#badges i, #chains { animation: fade .25s .15s backwards; } #badges.late i, #badges.late #chains { animation-delay: .55s; }
 .cta .ic { display: inline-block; width: 1.15em; height: 1.15em; margin-left: .35em; vertical-align: -.2em; stroke-width: 2.8; }
 
 /* 橫向手機：工具列移到右側，面板走捲動 */

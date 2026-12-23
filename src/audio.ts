@@ -1890,6 +1890,11 @@ export class Sound {
     this.run(t, kind === 'close' ? 0.08 : 0.12, seq);
   }
   private lastFly = -1;
+  /** 重來：放走的 n 支箭飛回來，撥音由高往低 */
+  rewind(n: number) {
+    if (!this.ok) return; const t = this.now, m = Math.min(n, 6), top = this.climb(n);
+    this.whoosh(t, 0.42, 0, 0.05); this.run(t + 0.04, 0.2, Array.from({ length: m }, (_, k): [number, number] => [Math.max(0, top - k), k * 0.05]), 0.6);
+  }
   /** 放箭：卡榫彈開、箭身「咚」一下、帶風飛走，再加上跟著連放往上爬的那個音。hot 是連擊層級 0..4，越高越亮、越厚 */
   fly(combo: number, long: number, pan = 0, t = this.ok ? this.now : 0, hot = 0) {
     if (!this.ok) return;

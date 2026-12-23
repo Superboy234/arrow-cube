@@ -12,6 +12,8 @@ import { SKINS, type Skin } from '../skins.ts';
 import { Track, EDGE, TURN, type Frame } from './track.ts';
 import { Arrows, COLOR_OUT, TIP, TAIL } from './arrows.ts';
 
+/** 重來時箭飛回來：每支 T_BACK 秒，全部 REWIND 秒內到齊 */
+const T_BACK = 0.34, REWIND = 0.6;
 const PULL = 0.16, T_PULL = 0.06, V0 = 12, ACC = 150, VMAX = 50; // 起飛：先往後縮，再加速到上限（格/秒）
 const GLIDE = 3.6, SLOW = 0.7; // 放手滑行的衰減率；打爆核心後慢動作幾秒
 const T_FLIP = 0.26, T_LOCK = 0.55, T_BLOCK = 0.62;
@@ -30,7 +32,7 @@ function when(d: number) {
   return b;
 }
 
-type Mode = 'rest' | 'wait' | 'flip' | 'fly' | 'bump' | 'gone' | 'intro';
+type Mode = 'rest' | 'wait' | 'flip' | 'fly' | 'bump' | 'gone' | 'intro' | 'back';
 interface Item {
   track: Track; mode: Mode; t: number; delay: number;
   hitAt: number; hitDone: boolean; by: number; exited: boolean; streak: number; back?: { dir: number; ray: number[] };
@@ -40,6 +42,8 @@ interface Item {
   jolt: number; push: V3; wall?: V3;
   /** 後座力給過了 */
   kicked?: boolean;
+  /** 掉過頭才飛走的；重來時從多遠的地方飛回來 */
+  turned?: boolean; from?: number;
 }
 
 // 半透明外殼：箭先畫，外殼再蓋上去，所以背面的箭會隔著一層透出來；
@@ -222,7 +226,7 @@ function tileMesh(t: Topo, folds: Fold[], bends: Map<number, Set<number>>, sizes
 }
 const tileMat = () => new ShaderMaterial({
     side: DoubleSide, transparent: true, depthWrite: false, uniforms: { uLo: { value: new Color() }, uHi: { value: new Color() }, uOn: { value: new Color() }, uSel: { value: -9 }, uTime: { value: 0 }, uInk: { value: new Color() }, uBorn: { value: -9 }, uPop: { value: 1 } },
-    vertexShader: 'attribute vec4 aCut; varying vec4 vC; attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; uniform float uBorn; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vC = aCut; vK = step(-0.5, aId); float q = uTime - uBorn - 0.5 - fract(aId * 0.618) * 0.4; vS = max(1.0 - step(0.5, abs(aId - uSel)), smoothstep(0.0, 0.1, q) * (1.0 - smoothstep(0.14, 0.55, q))); vA = 1.0 - smoothstep(0.0, 0.35, uTime - aOut); gl_Position = projectionMatrix * mv; }',
+    vertexShader: 'attribute vec4 aCut; varying vec4 vC; attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; uniform float uBorn; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vC = aCut; vK = step(-0.5, aId); float q = uTime - uBorn - 0.5 - fract(aId * 0.618) * 0.4; vS = max(1.0 - step(0.5, abs(aId - uSel)), smoothstep(0.0, 0.1, q) * (1.0 - smoothstep(0.14, 0.55, q))); vA = mix(1.0 - smoothstep(0.0, 0.35, uTime - aOut), smoothstep(0.0, 0.35, uTime + aOut + 100.0), step(aOut, vec2(-50.0))); gl_Position = projectionMatrix * mv; }',
     fragmentShader: /* glsl */`varying vec4 vC; varying float vF; uniform float uPop; uniform vec3 uLo; uniform vec3 uHi; uniform vec3 uOn; uniform vec3 uInk; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS;
       float cov(float d){ float w = fwidth(d) * 0.75 + 0.002; return 1.0 - smoothstep(-w, w, d); }
       float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
@@ -528,7 +532,7 @@ export interface SceneEvents { onExit(i: number, at: V3, heat: number): void; on
 export interface LaunchOpts { back?: { dir: number; ray: number[] }; delay?: number; streak?: number }
 
 /** 還留在盤面上、可以點選的箭 */
-const onBoard = (it: Item) => it.mode === 'rest' || it.mode === 'bump' || it.mode === 'intro';
+const onBoard = (it: Item) => it.mode === 'rest' || it.mode === 'bump' || it.mode === 'intro' || it.mode === 'back';
 
 const GOLD = '#ffb81f';
 const SIDES = ['top', 'bottom', 'left', 'right'] as const;
@@ -893,6 +897,25 @@ export class Stage {
     if (this.calm) return;
     grown.forEach((i, k) => { const it = this.items[i]; it.mode = 'intro'; it.t = 0; it.delay = 0.05 + k * 0.045; });
     this.hitV = 0.5; this.edge = 0.8; this.punchV += 2.4; this.poke(2);
+  }
+  /** 同一題重來：放走的箭沿原路滑回來，order 裡排前面的先到，REWIND 秒內全部歸位。視角與取景留在原地；square 時順便轉回正面 */
+  rewind(level: Level, order: number[], square: boolean) {
+    const { yaw, pitch, viewT, zoom, panX, panY, side, edge } = this, was = this.items, open = [...this.bMat.uniforms.uOpen.value as number[]];
+    this.load(level, new Set(), false);
+    Object.assign(this, { yaw, pitch, viewT, zoom, panX, panY, side }); this.orient(); this.bMat.uniforms.uOpen.value = open; this.bMat.uniforms.uEdge.value = this.edge = edge;
+    if (square) this.home();
+    order.forEach((i, k) => {
+      const it = this.items[i], o = was[i], far = it.track.exit + 12, back = o.turned || !!o.back, air = o.mode === 'fly' || o.mode === 'wait';
+      // 還在飛的從當下的位置折回來；掉頭走的不是從箭頭那邊離開，就在原地長回來
+      it.mode = back ? 'intro' : 'back'; it.t = 0; it.delay = air ? 0 : k / order.length * (REWIND - T_BACK); it.from = air ? o.mode === 'fly' ? Math.min(far, Math.max(0, travel(o.t))) : 0 : far;
+      if (!back) for (const c of level.arrows[i].cells) this.show.setX(this.dotOf.get(c)!, -9);
+    });
+    // 收掉的路標跟著浮回來
+    if (this.tiles) {
+      const all = new Set(order), at = this.tiles.geometry.getAttribute('aOut') as BufferAttribute, ids = this.tiles.geometry.getAttribute('aId'), born = -100 - this.clock, lost = (u: Set<number>) => u.size > 0 && [...u].every(i => all.has(i));
+      for (let v = 0; v < ids.count; v++) { const k = ids.getX(v); if (k > BEND) this.folds[k]?.users.forEach((u, n) => { if (lost(u)) at.setComponent(v, n, born); }); else if (lost(this.bends.get(BEND - k) ?? new Set())) at.setXY(v, born, born); }
+    }
+    this.poke(1.5);
   }
   /** 這幾支箭的路變了：抖一下、亮一下 */
   stir(ids: number[]) { for (const i of ids) { this.items[i].shake = 1; this.items[i].flash = 1; this.items[i].dirty = true; } this.poke(1.2); }
@@ -1401,13 +1424,18 @@ export class Stage {
         const u = Math.min(1, Math.max(0, (it.t - it.delay) * this.pace / 0.42)), e = 1 - (1 - u) ** 3;
         scale = Math.max(0.001, e * (1 + 0.18 * Math.sin(u * Math.PI)));
         if (u >= 1) it.mode = 'rest';
+      } else if (it.mode === 'back') {
+        busy = true; it.t += dt; if (it.t < it.delay) continue; // 還沒輪到的在畫面外
+        const u = Math.min(1, (it.t - it.delay) / T_BACK); it.dirty = true;
+        shift = it.from! * (1 - u) ** 3 - (u > 0.8 ? PULL * Math.sin((u - 0.8) * 5 * Math.PI) : 0);
+        if (u >= 1) { it.mode = 'rest'; shift = 0; for (const c of this.level.arrows[i].cells) this.show.setX(this.dotOf.get(c)!, 1e9); this.show.needsUpdate = true; }
       } else if (it.mode === 'wait') {
         busy = true; it.t += dt;
         if (it.t >= it.delay) { it.t -= it.delay; if (it.back) it.mode = 'flip'; else this.liftoff(i); }
       } else if (it.mode === 'flip') {
         it.t += dt; it.dirty = true;
         const u = Math.min(1, it.t / T_FLIP);
-        if (u >= 0.5 && it.back) { it.track = new Track(this.level!.topo, [...this.level!.arrows[i].cells].reverse(), it.back.dir, it.back.ray); this.arrows.lay(i, it.track); it.back = undefined; }
+        if (u >= 0.5 && it.back) { it.track = new Track(this.level!.topo, [...this.level!.arrows[i].cells].reverse(), it.back.dir, it.back.ray); this.arrows.lay(i, it.track); it.back = undefined; it.turned = true; }
         const v = Math.abs(u * 2 - 1); it.head = Math.max(0.001, u < 0.5 ? v * v : v * (1 + 0.5 * (1 - v)));
         if (u >= 1) { it.head = 1; it.t = 0; this.liftoff(i); }
       }

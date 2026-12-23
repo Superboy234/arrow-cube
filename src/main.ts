@@ -337,7 +337,10 @@ function start(ref: Ref, fresh = false) {
   closeSheet(); setCoach(null); fx.innerHTML = ''; calls.reset(); sound.clear();
   if (ref.mode !== 'rush') rush = null;
   if (dealt?.seed === ref.seed) dealt = null;
-  result = ''; const save = ref.mode === 'rush' ? null : saved(ref.mode), back2 = !fresh && save?.key === refKey(ref) && !!save.round, level = take(back2 ? roundSpec(ref) : specFor(ref));
+  result = ''; const save = ref.mode === 'rush' ? null : saved(ref.mode), back2 = !fresh && save?.key === refKey(ref) && !!save.round;
+  // 同一題重來，而且放走過箭：不換場，讓箭沿原路飛回來
+  const again = fresh && !!g && !g.demo && ref.mode !== 'rush' && !g.level.layer && !S.calm && g.gone.size > 0 && ready() && refKey(g.ref) === refKey(ref), order = again ? [...g.gone].reverse() : [], won = again && order.length === g.level.arrows.length;
+  const level = again ? g.level : take(back2 ? roundSpec(ref) : specFor(ref));
   const wasHome = !g || g.demo;
   leaving = false; g = setup(ref, level, false); g.energy = ref.mods === MOD.reverse ? MAX_EN : ref.mods === MOD.volley ? 1 : 0; sel = -1;
   if (!fresh && save && save.key === refKey(ref)) {
@@ -358,17 +361,20 @@ function start(ref: Ref, fresh = false) {
     <div class="tools">${tool('restart', I.redo, 'restart')}${tool('hint', I.bulb, 'hint')}${ref.mods === MOD.volley || ref.mods === MOD.reverse ? `<div class="skills">${ref.mods === MOD.volley ? tool('volley', I.volley, 'volley') : tool('reverse', I.reverse, 'reverse')}<div class="en" id="en" role="img"></div></div>` : tool('view', I.view, 'view')}</div></div>`;
   applyTheme(chapterOf(ref)); dizzy.reset(); guest.leave();
   if (!rush && !level.layer && Math.random() < GUEST_ODDS) guest.invite(theme.id);
-  sound.play(songFor(ref)); armed = -1; keepAwake(); paintHud(); paintRun(); paintEnergy();
+  sound.play(songFor(ref)); armed = -1; keepAwake(); if (again) { const b = $('#prog', ui); b.style.transform = `scaleX(${order.length / level.arrows.length})`; void b.offsetWidth; } paintHud(); paintRun(); paintEnergy();
   const game = g;
-  void swap(turn => {
-    insets(); stage.autoSpin = 0; stage.form = formNow()[0]; stage.load(level, g.gone, true, turn, rush ? 1.5 : 1); back.fresh();
+  const seat = (load: () => void) => {
+    insets(); stage.autoSpin = 0; stage.form = formNow()[0]; load(); back.fresh();
     g.failed.forEach(i => { if (!g.gone.has(i)) stage.markFailed(i); });
     stage.setProgress(g.gone.size / level.arrows.length);
     if (rush) rush.hold = performance.now() + (S.calm ? 100 : 700);
     makeBadges(); live.textContent = `${title}${dot()}${rush ? t('rushTip') : t('left', { n: level.arrows.length - g.gone.size })}`;
     setTimeout(() => { if (here(game)) prepare(specFor(nextRef(ref))); }, 1500);
     setTimeout(() => { if (!here(game)) return; if (level.layer && g.gone.size === level.arrows.length) showCore(); else intro(); }, S.calm ? 50 : 800);
-  }, level.topo.shape.kind === 'box', 1, rush ? 0.1 : 0.15);
+  };
+  badges.classList.toggle('late', again);
+  if (again) { busySwap++; seat(() => stage.rewind(level, order, won)); sound.rewind(order.length); }
+  else void swap(turn => seat(() => stage.load(level, g.gone, true, turn, rush ? 1.5 : 1)), level.topo.shape.kind === 'box', 1, rush ? 0.1 : 0.15);
 }
 const hpBar = (l: Level) => l.spec.nest!.map(() => '<b><u></u><i></i></b>').join('') + '<b class="core"><u></u><i></i></b>';
 let leftShown = '';
