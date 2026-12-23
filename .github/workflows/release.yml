@@ -48,5 +48,14 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/download-artifact@v4
         with: { pattern: '{html,ipa}', merge-multiple: true }
-      - run: node --experimental-strip-types tools/notes.ts > notes.md && gh release create "$GITHUB_REF_NAME" arrow-cube-v*.html arrow-cube-v*.ipa --title "箭頭方塊 $GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+      - run: |
+          node --experimental-strip-types tools/notes.ts > notes.md
+          T="箭頭方塊 $GITHUB_REF_NAME"
+          # 在網頁上按「發布」會先有空的 Release，這時補上說明與檔案；只推標籤則由這裡建立
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$T" --notes-file notes.md
+            gh release upload "$GITHUB_REF_NAME" arrow-cube-v*.html arrow-cube-v*.ipa --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" arrow-cube-v*.html arrow-cube-v*.ipa --title "$T" --notes-file notes.md --verify-tag
+          fi
         env: { GH_TOKEN: '${{ github.token }}' }

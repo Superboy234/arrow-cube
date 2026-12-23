@@ -46,7 +46,7 @@
 - **最後一層** 不會一面一面開：`crackShell` 依剩下的箭加裂痕（`uCrack`），全清掉才由 `wakeCore` 一起揭開。
 - **離線版**：`npm run build:offline` 用 vite 的 `offline` 模式把音色與字型塞進程式，再由 `tools/offline.mjs` 併成一個 HTML。這個模式不註冊 service worker，分享連結指向線上版。
 - **iOS 外殼** 在 `ios/`：一個 Swift 檔，載入同一份 HTML，提供 `haptic` 與 `share` 兩個訊息通道。`build.sh` 直接呼叫 swiftc，不用 Xcode 專案；`test.sh` 在模擬器開兩次驗證。`.ipa` 沒有簽章。
-- **發行**：版本推上 `main` 後打 `v版本號` 標籤，`release.yml` 會建置、測 iOS、建立 Release；說明文字由 `tools/notes.ts` 產生。
+- **發行**：版本推上 `main` 後打 `v版本號` 標籤（或在 GitHub 的 Releases 頁新增同名標籤並發布；雲端 session 不能推標籤），`release.yml` 會建置、測 iOS、建立 Release；說明文字由 `tools/notes.ts` 產生。
 - **旅程抽玩法** 在 `levels.ts` 的 `journeyMods`，由關卡編號決定，同一關固定。改機率或順序要把 `genOf` 裡旅程那個數字加一，不然舊存檔會對不上。
 - **Boss 與連擊的特效要簡潔**：格片原地揭開、一圈細光、核心的面往外滑。彩色碎片、翻滾的大板子、粗光環都拿掉了，別加回來。
 - **連擊** 在 `main.ts` 的 `hitCombo`，3 秒內接著放走才算，到 5、10、20、35 升級。數字固定在進度條旁，不要做成浮動字。
