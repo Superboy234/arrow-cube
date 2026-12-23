@@ -1,8 +1,8 @@
 // 每幀成本：把時鐘、亂數與計時器都換成假的，一格一格推，兩個版本才會畫到同一瞬間。
 // 量 JS 時間（CPU 節流）、draw call、上傳量、uniform 次數、2D 畫布的筆劃與新配置的記憶體。軟體繪圖的時間只能拿來前後比較。
-// 用法：URL='A網址 B網址' 會交錯量（ROUNDS 輪）；CPU=4；ONLY=首頁,核心戰；SHOT=資料夾 只存兩個畫布的逐格畫面（給 same.cjs 比對）
+// 用法：URL='A網址 B網址' 會交錯量（ROUNDS 輪）；CPU=4；ONLY=首頁,核心戰；THEME、SKIN 指定配色與箭的樣式；SHOT=資料夾 只存兩個畫布的逐格畫面（給 same.cjs 比對）
 const { chromium } = require('playwright'), fs = require('fs');
-const URLS = (process.env.URL || 'http://127.0.0.1:5200/?debug').split(' '), RATE = +(process.env.CPU || 4), DPR = +(process.env.DPR || 1), SHOT = process.env.SHOT, ROUNDS = SHOT ? 1 : +(process.env.ROUNDS || 3), W = +(process.env.W || 390), H = +(process.env.H || 844), THEME = process.env.THEME;
+const URLS = (process.env.URL || 'http://127.0.0.1:5200/?debug').split(' '), RATE = +(process.env.CPU || 4), DPR = +(process.env.DPR || 1), SHOT = process.env.SHOT, ROUNDS = SHOT ? 1 : +(process.env.ROUNDS || 3), W = +(process.env.W || 390), H = +(process.env.H || 844), THEME = process.env.THEME, SKIN = process.env.SKIN, SHOTS = +(process.env.SHOTS || 6);
 const mid = a => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 0, q95 = a => [...a].sort((x, y) => x - y)[Math.floor(a.length * .95)] ?? 0, r = (x, d = 2) => +x.toFixed(d);
 const CLEAR = 'let k = 0; while (game.bestFree() >= 0 && k++ < 400) { game.g.stun = 9e9; game.g.atk = null; game.tap(game.bestFree()); }';
 // 名稱：[開局, 暖身幾格, 量幾格, 每格做的事]
@@ -14,11 +14,13 @@ const SC = {
   平面: ["game.start(game.freeRef('flat', 2, 0, 7), true)", 90, 60, 'if (i % 8 === 0) game.tap(game.bestFree())'],
   Boss火球: ["game.start(game.freeRef('cube', 3, 32, 7), true)", 90, 60, "game.g.stun = 9e9; if (i === 0) game.stage.orbit(3, 5, 60); if (i % 20 === 5) game.tap(game.bestFree())"],
   Boss出招: ["game.start(game.freeRef('cube', 2, 32, 5), true)", 90, 60, "if (i === 0) { game.tap(game.bestFree()); game.g.stun = 0; game.g.turn = 0; game.g.charge = 0.999; }"],
+  破殼: ["game.start(game.freeRef('cube', 1, 32, 7), true)", 90, 150, 'game.g.stun = 9e9; game.g.atk = null; if (i % 2 === 0 && game.bestFree() >= 0) game.tap(game.bestFree()); if (i === 60) game.stage.guard(true)'],
+  清空: ["game.start(game.freeRef('fold', 0, 0, 7), true)", 90, 90, 'if (i % 3 === 0 && game.bestFree() >= 0) game.tap(game.bestFree()); if (i === 40) game.stage.markFailed(game.g.level.arrows.findIndex((a, k) => !game.g.gone.has(k)))'],
   核心戰: ["game.data.seen.duel = 1; game.start(game.freeRef('cube', 3, 32, 7), true)", 90, 90, 'game.duel.auto = true', CLEAR],
   過場: ["game.data.seen.duel = 1; game.start(game.freeRef('cube', 3, 32, 7), true)", 90, 90, 'game.duel.auto = true', CLEAR, true],
 };
-function fake({ theme }) {
-  localStorage.setItem('arrow-cube', JSON.stringify({ v: 1, ver: 'x', ...(theme && { settings: { theme } }), seen: Object.fromEntries(['mboss', 'mturn', 'mvolley', 'mlock', 'mpair', 'cube', 'fold', 'zoom', 'hold', 'energy', 'block', 'hintStar', 'duel'].map(k => [k, 1])) }));
+function fake({ theme, skin }) {
+  localStorage.setItem('arrow-cube', JSON.stringify({ v: 1, ver: 'x', settings: { ...(theme && { theme }), ...(skin && { skin }) }, seen: Object.fromEntries(['mboss', 'mturn', 'mvolley', 'mlock', 'mpair', 'cube', 'fold', 'zoom', 'hold', 'energy', 'block', 'hintStar', 'duel'].map(k => [k, 1])) }));
   const real = performance.now.bind(performance), st = window.setTimeout.bind(window); let t = 1000, id = 1, seed = 7, frames = new Map(), timers = new Map();
   Math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   performance.now = () => t; const d0 = 1.76e12; Date.now = () => d0 + t;
@@ -43,7 +45,7 @@ function fake({ theme }) {
     const c = await b.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR, hasTouch: true, isMobile: true, locale: 'zh-TW', serviceWorkers: 'block' });
     for (const [name, [go, warm, len, act, then, cut]] of Object.entries(SC)) {
       if (process.env.ONLY && !process.env.ONLY.split(',').includes(name)) continue;
-      const p = await c.newPage(), cdp = await c.newCDPSession(p); p.on('pageerror', e => console.log('ERR', name, e.stack.slice(0, 300))); if (SHOT) await p.addInitScript(() => { window.__shot = 1; }); await p.addInitScript(fake, { theme: THEME });
+      const p = await c.newPage(), cdp = await c.newCDPSession(p); p.on('pageerror', e => console.log('ERR', name, e.stack.slice(0, 300))); if (SHOT) await p.addInitScript(() => { window.__shot = 1; }); await p.addInitScript(fake, { theme: THEME, skin: SKIN });
       const T = Date.now(), lap = k => process.env.V && console.log('  ', k, Date.now() - T); await p.goto(U); await p.waitForFunction(() => window.game, null, { polling: 50 }); lap('載入');
       await p.evaluate(async ([go, warm, then, cut]) => {
         const run = async n => { for (let i = 0; i < n; i++) { __step(); if (i % 8 === 0) await __sleep(1); } }, s = game.stage;
@@ -56,7 +58,7 @@ function fake({ theme }) {
       }, [go, warm, then, !!cut]);
       lap('暖身'); if (SHOT) {
         const dir = `${SHOT}/${n}`; fs.mkdirSync(dir, { recursive: true });
-        for (let f = 0; f < 6; f++) { const l = await p.evaluate(([f, len, act]) => { const go = new Function('i', act), m = Math.floor(len / 6); for (let i = f * m; i < (f + 1) * m; i++) { go(i); __step(); } return ['#b', '#c', '#duel'].map(k => document.querySelector(k).toDataURL('image/png')); }, [f, len, act]); l.forEach((d, i) => fs.writeFileSync(`${dir}/${name}-${f}-${'bcd'[i]}.png`, Buffer.from(d.split(',')[1], 'base64'))); }
+        for (let f = 0; f < SHOTS; f++) { const l = await p.evaluate(([f, len, act, SHOTS]) => { const go = new Function('i', act), m = Math.floor(len / SHOTS); for (let i = f * m; i < (f + 1) * m; i++) { window.__skip = i < (f + 1) * m - 4; go(i); __step(); } return ['#b', '#c', '#duel'].map(k => document.querySelector(k).toDataURL('image/png')); }, [f, len, act, SHOTS]); l.forEach((d, i) => fs.writeFileSync(`${dir}/${name}-${f}-${'bcd'[i]}.png`, Buffer.from(d.split(',')[1], 'base64'))); }
         await p.close(); continue;
       }
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: RATE });

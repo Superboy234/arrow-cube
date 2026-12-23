@@ -51,17 +51,22 @@ const DITHER = 'gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.x
 /** 場景的燈；內外層外殼、底板與格片共用同一份，換主題只改這裡 */
 const rig = { uLight: { value: new Vector3() }, uLit: { value: new Vector3() }, uShade: { value: new Vector3() }, uSky: { value: new Color() }, uGround: { value: new Color() }, uLine: { value: new Color() }, uLineK: { value: 0 }, uTube: { value: new Color() } };
 const RIG = 'uniform vec3 uLight; uniform vec3 uLit; uniform vec3 uShade; uniform vec3 uSky; uniform vec3 uGround; uniform vec3 uLine; uniform float uLineK; uniform vec3 uTube;';
+/** 外殼的圓角分幾段；一面有幾個頂點 */
+const SHELL = 6, SIDE_N = (SHELL * 2 + 1) ** 2 * 6;
 const boxMat = () => new ShaderMaterial({
   transparent: true, depthWrite: true,
   uniforms: { ...rig, uCol: { value: new Color() }, uAlpha: { value: 0.86 }, uGone: { value: [0, 0, 0, 0, 0, 0] }, uEdge: { value: 0 }, uCrack: { value: 0 }, uHit: { value: 0 }, uGuard: { value: 0 }, uBad: { value: new Color() }, uSweep: { value: [0, 0, 0, 0, 0, 0] }, uOpen: { value: [0, 0, 0, 0, 0, 0] }, uHot: { value: new Color() }, uHalf: { value: 1 } },
+  // 每面的三角形連號，所以頂點的編號就知道是哪一面；打掉的面在這裡整面收掉，片段不用再判斷
   vertexShader: /* glsl */`
-    uniform float uHalf; varying vec3 vN; varying vec3 vO; varying vec3 vP; varying vec3 vM; varying vec3 vB; varying vec3 vD; varying vec2 vQ;
+    uniform float uHalf; uniform float uGone[6]; uniform float uSweep[6]; uniform float uOpen[6]; flat varying int vF; flat varying vec2 vW;
+    varying vec3 vO; varying vec3 vP; varying vec3 vN; varying vec3 vM; varying vec3 vB; varying vec3 vD; varying vec2 vQ;
     void main(){
+      int f = gl_VertexID / ${SIDE_N}; vF = f; vW = vec2(uSweep[f], uOpen[f]);
       vO = normal; vP = position; vN = normalize(normalMatrix * normal);
       vec3 q = position / uHalf; vB = normalMatrix * (normal + 0.20 * (q - normal * dot(q, normal))); // 當作面微微鼓起，明暗才會在面內走動
       vec4 mv = modelViewMatrix * vec4(position, 1.0); vM = mv.xyz; float k = length(modelViewMatrix[0].xyz);
       vD = position + transpose(mat3(modelViewMatrix)) * modelViewMatrix[3].xyz / (k * k);           // 物件座標裡從鏡頭看過來的方向
-      vQ = (mv.xy - modelViewMatrix[3].xy) / (k * uHalf); gl_Position = projectionMatrix * mv;
+      vQ = (mv.xy - modelViewMatrix[3].xy) / (k * uHalf); gl_Position = uGone[f] > 0.5 ? vec4(0.0, 0.0, 9.0, 1.0) : projectionMatrix * mv;
     }`,
   fragmentShader: /* glsl */`
     // 裂痕：三維的細胞邊界，跨過稜線也接得起來；uCrack 越大露出越多、越寬
@@ -69,16 +74,15 @@ const boxMat = () => new ShaderMaterial({
     float crack(vec3 p, float k){ vec3 i = floor(p), f = fract(p); float a = 9.0, b = 9.0; vec3 id = vec3(0.0);
       for (int x = -1; x < 2; x++) for (int y = -1; y < 2; y++) for (int z = -1; z < 2; z++) { vec3 g = vec3(float(x), float(y), float(z)), h = h3(i + g); vec3 r = g + h - f; float d = dot(r, r); if (d < a) { b = a; a = d; id = h; } else if (d < b) b = d; }
       float e = sqrt(b) - sqrt(a), w = 0.012 + 0.05 * k * k; return smoothstep(w + fwidth(e), w * 0.4, e) * smoothstep(id.x - 0.02, id.x + 0.1, k * 1.12); }
-    ${RIG} uniform vec3 uCol; uniform float uAlpha; uniform float uEdge; uniform float uCrack; uniform float uHit; uniform float uGuard; uniform vec3 uBad; uniform float uGone[6]; uniform float uSweep[6]; uniform float uOpen[6]; uniform vec3 uHot; uniform float uHalf;
+    ${RIG} uniform vec3 uCol; uniform float uAlpha; uniform float uEdge; uniform float uCrack; uniform float uHit; uniform float uGuard; uniform vec3 uBad; flat varying int vF; flat varying vec2 vW; uniform vec3 uHot; uniform float uHalf;
     varying vec3 vN; varying vec3 vO; varying vec3 vP; varying vec3 vM; varying vec3 vB; varying vec3 vD; varying vec2 vQ;
     void main(){
-      vec3 w = abs(vO); int f = w.x > w.y && w.x > w.z ? (vO.x > 0. ? 0 : 1) : w.y > w.z ? (vO.y > 0. ? 2 : 3) : (vO.z > 0. ? 4 : 5);
-      float t = 0.0, open = 0.0; for (int i = 0; i < 6; i++) if (i == f) { if (uGone[i] > 0.5) discard; t = uSweep[i]; open = uOpen[i]; }
+      vec3 w = abs(vO); int f = vF; float t = vW.x, open = vW.y;
       if (!gl_FrontFacing) { gl_FragColor = vec4(uCol * 0.55 + uHot * uEdge * 0.05, 0.62);${COLOR_OUT} return; } // 外殼內壁
       vec3 p = vP / uHalf; vec2 q = f < 2 ? p.zy : f < 4 ? vec2(p.x, -p.z) : p.xy;
       float m = max(abs(q.x), abs(q.y));
       vec3 n = normalize(vN), b = normalize(vB), V = normalize(-vM); float d = dot(n, uLight), nv = clamp(dot(n, V), 0.0, 1.0);
-      float fres = pow(1.0 - nv, 3.0), rimE = smoothstep(0.86, 1.0, m), flat_ = max(w.x, max(w.y, w.z)); // flat_：1 是平面、0.707 是圓角正中央
+      float fres = (1.0 - nv) * (1.0 - nv) * (1.0 - nv), rimE = smoothstep(0.86, 1.0, m), flat_ = max(w.x, max(w.y, w.z)); // flat_：1 是平面、0.707 是圓角正中央
       // 玻璃磚：三階明暗、上下環境光、斜向的反光，再加上看得到的背後稜線
       vec3 c = uCol * mix(uShade, uLit, smoothstep(-0.62, 0.95, dot(b, uLight)));
       c += mix(uGround, uSky, smoothstep(-0.75, 0.75, reflect(-V, b).y)) * (0.055 + 0.30 * fres);
@@ -89,12 +93,15 @@ const boxMat = () => new ShaderMaterial({
       c += uCol * rimE * 0.14;
       c = mix(c, uLine, smoothstep(0.90, 0.735, flat_) * mix(0.18, 1.0, smoothstep(-0.5, 0.95, d)) * uLineK);
       // 清空一面：光從中心往外盪開，稜線跟著亮一下，之後這面留得更透
-      float band = t > 0.0 ? exp(-pow((length(q) - t * 1.9) * 3.4, 2.0)) * (1.0 - t * 0.5) + (1.0 - t) * (1.0 - t) * 0.25 : 0.0;
-      // 連擊：稜線中央一條白熱的芯，往面內漸淡
-      float ek = max(uEdge, t > 0.0 ? sin(t * 3.14159) * 0.6 : 0.0);
-      float add = clamp(band * 0.62 + ek * (pow(smoothstep(0.52, 1.0, m), 2.6) * 0.50 + smoothstep(0.96, 0.74, flat_) * 0.55), 0.0, 0.92);
-      if (uCrack > 0.0) add = max(add, crack(vP * 1.05 + 5.3, uCrack) * 0.95);
-      c = mix(mix(c, uHot, add), uTube, smoothstep(0.86, 0.72, flat_) * ek * 0.85);
+      float add = 0.0;
+      if (t > 0.0 || uEdge > 0.0 || uCrack > 0.0) {
+        float band = t > 0.0 ? exp(-pow((length(q) - t * 1.9) * 3.4, 2.0)) * (1.0 - t * 0.5) + (1.0 - t) * (1.0 - t) * 0.25 : 0.0;
+        // 連擊：稜線中央一條白熱的芯，往面內漸淡
+        float ek = max(uEdge, t > 0.0 ? sin(t * 3.14159) * 0.6 : 0.0);
+        add = clamp(band * 0.62 + ek * (pow(smoothstep(0.52, 1.0, m), 2.6) * 0.50 + smoothstep(0.96, 0.74, flat_) * 0.55), 0.0, 0.92);
+        if (uCrack > 0.0) add = max(add, crack(vP * 1.05 + 5.3, uCrack) * 0.95);
+        c = mix(mix(c, uHot, add), uTube, smoothstep(0.86, 0.72, flat_) * ek * 0.85);
+      }
       // 護盾：整顆罩上警戒色，邊緣最亮；挨打：閃一下白
       float gd = uGuard * clamp(0.15 + fres * 0.45 + smoothstep(0.62, 0.98, m) * 0.85, 0.0, 1.0);
       gl_FragColor = vec4(mix(mix(c, uBad, gd), vec3(1.0), uHit * 0.62), min(1.0, uAlpha - open * 0.13 + rimE * open * 0.12 + fres * 0.1 + add * 0.2 + uHit * 0.2));${COLOR_OUT}
@@ -250,7 +257,7 @@ const tileMat = () => new ShaderMaterial({
 
 /** 外殼的幾何依邊長共用，換關不必重建 */
 const shells = new Map<string, BufferGeometry>();
-const shell = (a: number, b = a, c = a) => { const k = `${a},${b},${c}`; let g = shells.get(k); if (!g) shells.set(k, g = new RoundedBoxGeometry(a, b, c, 6, EDGE)); return g; };
+const shell = (a: number, b = a, c = a) => { const k = `${a},${b},${c}`; let g = shells.get(k); if (!g) shells.set(k, g = new RoundedBoxGeometry(a, b, c, SHELL, EDGE)); return g; };
 
 // ── 粒子：柔邊光點與拉長的火花，兩種共用一批 ──
 const PMAX = 360;
