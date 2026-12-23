@@ -1,19 +1,42 @@
 // 全程序化音訊：沒有任何音檔。
-// 配樂分層隨清盤進度疊加；每支箭離弦的音高沿著當下和弦所屬的五聲音階往上爬，
+// 配樂分層隨清盤進度疊加；每支箭飛出去的音高沿著當下的和弦音往上爬，
 // 所以連續解題時，玩家其實是在幫配樂彈主旋律。
 
 import { rng } from './core/rng.ts';
 
 export type TrackId = 'home' | 'flat' | 'pic' | 'cube' | 'fold';
-interface Song { bpm: number; chords: number[][]; bass: number[]; scale: number[]; root: number; swing: number; seed: number }
+/** 每小節：和弦、低音、旋律 [十六分音符位置, MIDI 音高] */
+interface Bar { c: number[]; b: number; m: [number, number][] }
+interface Song { bpm: number; bars: Bar[]; key: number; swing: number; seed: number }
 
-const MAJ = [0, 2, 4, 7, 9], MIN = [0, 3, 5, 7, 10];
+// 主題：F–G–Em–Am / Dm–G7–C–E7，明亮但帶一點懸念，尾巴的 E7 把人推回開頭
+const THEME: Bar[] = [
+  { c: [53, 60, 64, 69], b: 41, m: [[0, 76], [3, 72], [6, 74], [8, 76], [12, 79]] },
+  { c: [55, 59, 62, 65], b: 43, m: [[0, 74], [6, 71], [8, 74], [11, 76], [14, 74]] },
+  { c: [52, 59, 62, 67], b: 40, m: [[0, 71], [4, 74], [6, 76], [10, 79], [12, 76]] },
+  { c: [57, 60, 64, 67], b: 45, m: [[0, 72], [8, 69], [11, 71], [14, 72]] },
+  { c: [50, 57, 60, 65], b: 38, m: [[0, 77], [3, 76], [6, 74], [8, 72], [12, 74]] },
+  { c: [55, 59, 62, 65], b: 43, m: [[0, 71], [4, 74], [8, 77], [10, 76], [14, 74]] },
+  { c: [48, 55, 59, 64], b: 36, m: [[0, 76], [6, 72], [8, 67], [12, 72]] },
+  { c: [52, 56, 59, 62], b: 40, m: [[0, 74], [4, 71], [8, 68], [12, 71]] },
+];
+// 翻稜：D 小調，較緊
+const FOLD: Bar[] = [
+  { c: [50, 57, 60, 65], b: 38, m: [[0, 69], [3, 72], [6, 74], [10, 77], [14, 76]] },
+  { c: [58, 62, 65, 69], b: 46, m: [[0, 74], [6, 70], [8, 74], [12, 72]] },
+  { c: [53, 57, 60, 64], b: 41, m: [[0, 72], [3, 69], [6, 72], [8, 76], [12, 77]] },
+  { c: [52, 55, 60, 67], b: 36, m: [[0, 76], [4, 72], [8, 67], [12, 72]] },
+  { c: [55, 58, 62, 65], b: 43, m: [[0, 74], [3, 77], [6, 79], [8, 77], [12, 74]] },
+  { c: [50, 57, 60, 65], b: 38, m: [[0, 77], [6, 74], [8, 69], [14, 72]] },
+  { c: [58, 62, 65, 69], b: 46, m: [[0, 74], [4, 77], [8, 81], [12, 77]] },
+  { c: [57, 61, 64, 67], b: 45, m: [[0, 76], [4, 73], [8, 69], [12, 73]] },
+];
 const SONGS: Record<TrackId, Song> = {
-  home: { bpm: 72, chords: [[53, 60, 64, 67], [52, 59, 62, 67], [50, 57, 60, 65], [48, 55, 59, 64]], bass: [41, 40, 38, 36], scale: MAJ, root: 60, swing: 0.12, seed: 5 },
-  flat: { bpm: 80, chords: [[53, 60, 64, 67], [55, 59, 62, 69], [52, 59, 62, 67], [57, 60, 64, 67]], bass: [41, 43, 40, 45], scale: MAJ, root: 60, swing: 0.14, seed: 12 },
-  pic: { bpm: 84, chords: [[55, 59, 62, 66], [52, 59, 62, 66], [48, 55, 59, 64], [50, 57, 60, 66]], bass: [43, 40, 36, 38], scale: MAJ, root: 55, swing: 0.16, seed: 31 },
-  cube: { bpm: 90, chords: [[51, 58, 62, 65], [48, 55, 58, 62], [56, 60, 63, 67], [53, 58, 62, 65]], bass: [39, 36, 44, 46], scale: MAJ, root: 63, swing: 0.1, seed: 47 },
-  fold: { bpm: 96, chords: [[50, 57, 60, 64], [55, 59, 62, 65], [58, 62, 65, 69], [57, 60, 64, 67]], bass: [38, 43, 46, 45], scale: MIN, root: 62, swing: 0.08, seed: 63 },
+  home: { bpm: 74, bars: THEME, key: 0, swing: 0.2, seed: 5 },
+  cube: { bpm: 86, bars: THEME, key: 0, swing: 0.2, seed: 47 },
+  fold: { bpm: 94, bars: FOLD, key: 0, swing: 0.14, seed: 63 },
+  flat: { bpm: 80, bars: THEME, key: -2, swing: 0.22, seed: 12 },
+  pic: { bpm: 82, bars: THEME, key: 3, swing: 0.22, seed: 31 },
 };
 const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
 
@@ -24,7 +47,7 @@ export class Sound {
   private song: Song = SONGS.home; private id: TrackId = 'home';
   private step = 0; private next = 0;
   private intensity = 0; private level = 0;
-  private motif: (number | null)[] = [];
+  private lead!: GainNode; private chord: number[] = THEME[0].c;
   musicVol = 0.7; sfxVol = 0.8;
 
   /** 必須在使用者手勢內呼叫 */
@@ -50,6 +73,7 @@ export class Sound {
     this.master = g(0.9, lim);
     this.duck = g(1, this.master);
     this.music = g(this.musicVol * 0.62, this.duck);
+    this.lead = g(1, this.music);
     this.sfx = g(this.sfxVol, this.master);
 
     const len = Math.floor(ctx.sampleRate * 2.6), ir = ctx.createBuffer(2, len, ctx.sampleRate), r = rng(9);
@@ -83,21 +107,15 @@ export class Sound {
   setIntensity(v: number) { this.level = v; }
 
   private compose() {
-    const r = rng(this.song.seed + Math.floor(this.step / 128) * 101);
-    const line = (dens: number) => {
-      let deg = 5 + ((r() * 3) | 0);
-      return Array.from({ length: 16 }, (_, i) => {
-        const strong = i % 4 === 0 ? 0.35 : i % 2 === 0 ? 0.12 : -0.22;
-        if (r() > dens + strong) return null;
-        deg = Math.max(3, Math.min(11, deg + (((r() * 5) | 0) - 2)));
-        return deg;
-      });
-    };
-    const a = line(0.4), b = line(0.5), c = line(0.34);
-    this.motif = [...a, ...b, ...a, ...c];
+    this.chord = this.song.bars[0].c.map(n => n + this.song.key);
     if (this.ctx) this.delay.delayTime.setTargetAtTime((60 / this.song.bpm) * 0.75, this.ctx.currentTime, 0.05);
   }
-  private note(deg: number) { const { scale, root } = this.song; return root + 12 * Math.floor(deg / 5) + scale[((deg % 5) + 5) % 5] - 12; }
+  /** 當下和弦的第 i 個和弦音，由低往上爬 */
+  private tone(i: number) {
+    const pc = [...new Set(this.chord.map(n => n % 12))].sort((x, y) => x - y), out: number[] = [];
+    for (let m = 64; out.length <= i; m++) if (pc.includes(m % 12)) out.push(m);
+    return out[i];
+  }
 
   /** 往前排程；離線算圖測試時傳入結束時間 */
   pump(until?: number) {
@@ -110,24 +128,30 @@ export class Sound {
       const t = this.next + (this.step % 2 ? six * this.song.swing : 0);
       if (this.musicVol > 0.001) this.tick(this.step, t, six);
       this.step++; this.next += six;
-      if (this.step % 128 === 0) this.compose();
     }
   }
 
   private tick(s: number, t: number, six: number) {
-    const bar = Math.floor(s / 16), k = s % 16, ci = bar % 4, x = this.intensity, home = this.id === 'home';
-    const r = rng(this.song.seed * 977 + s * 13);
+    const { bars, key, seed } = this.song, bar = Math.floor(s / 16), k = s % 16, B = bars[bar % 8], pass = Math.floor(bar / 8) % 4;
+    const x = this.intensity, home = this.id === 'home', r = rng(seed * 977 + s * 13), ch = B.c.map(n => n + key);
     if (k === 0) {
-      this.padLp.frequency.setTargetAtTime(560 + x * 900 + (bar % 8) * 40, t, 1.4);
-      this.song.chords[ci].forEach((n, i) => this.pad(n + (i === 0 ? 0 : 0), t + i * 0.03, six * 16));
+      this.chord = ch;
+      this.padLp.frequency.setTargetAtTime(520 + x * 800, t, 1.4);
+      ch.forEach((n, i) => this.pad(n, t + i * 0.03, six * 16));
     }
-    const deg = this.motif[s % 64];
-    if (deg !== null && deg !== undefined && (home ? k % 2 === 0 : true)) this.kalimba(this.note(deg), t + r() * 0.008, 0.1 + (k % 4 === 0 ? 0.05 : 0) + r() * 0.025, (r() - 0.5) * 0.7, this.music, 0.5);
-    if (x > 0.12 && (k === 0 || k === 10 || (k === 7 && r() > 0.5))) this.bass(this.song.bass[ci] + (k === 7 ? 12 : 0), t, six * (k === 0 ? 7 : 4), 0.2 * Math.min(1, 0.5 + x));
-    if (x > 0.3) { if (k === 0 || k === 8 || (k === 11 && bar % 2)) this.kick(t, 0.3); if (k === 4 || k === 12) this.rim(t, 0.09); }
-    if (x > 0.45 && k % 2 === 0) this.hat(t, (k % 4 === 2 ? 0.05 : 0.024) * (0.7 + r() * 0.5));
-    if (x > 0.62 && k % 4 === 2) { const c = this.song.chords[ci]; this.kalimba(c[(s >> 2) % 4] + 24, t, 0.05, k < 8 ? -0.6 : 0.6, this.music, 0.8); }
-    if (x > 0.8 && k % 2 === 1) this.hat(t, 0.014);
+    // 電鋼琴切分伴奏
+    const comp = home ? [0] : x < 0.35 ? [0, 10] : bar % 2 ? [0, 6, 10] : [0, 7, 12];
+    if (comp.includes(k)) ch.forEach((n, i) => this.keys(n + (n < 55 ? 12 : 0), t + i * 0.012, (k ? 0.034 : 0.05) * (0.9 + r() * 0.2), six * (k ? 3 : 6), (i - 1.5) * 0.25));
+    // 旋律：第三遍休息，讓耳朵喘口氣
+    const hit = B.m.find(m => m[0] === k);
+    if (hit && pass !== 2 && (!home || k % 4 === 0 || r() > 0.5)) this.kalimba(hit[1] + key - (pass === 3 ? 12 : 0), t + r() * 0.006, k % 4 ? 0.14 : 0.18, 0.12, this.lead, 0.45);
+    // 分散和弦在後半段補滿空隙
+    if ((x > 0.5 || pass === 2) && k % 2 === 0 && !hit) this.kalimba(ch[[0, 2, 1, 3][(k >> 1) % 4]] + 12, t, 0.045 + r() * 0.015, k % 4 ? -0.55 : 0.55, this.music, 0.5);
+    if (!home && (k === 0 || k === 10 || (k === 7 && bar % 2))) this.bass(B.b + key + (k === 7 ? 12 : 0), t, six * (k === 0 ? 6 : 4), 0.17 + 0.06 * x);
+    if (x > 0.2) { if (k === 0 || k === 8 || (k === 11 && bar % 2)) this.kick(t, 0.26); if (k === 4 || k === 12) this.snare(t, 0.05 + x * 0.04); }
+    if (x > 0.4 && k % 2 === 0) this.hat(t, (k % 4 === 2 ? 0.036 : 0.016) * (0.7 + r() * 0.5));
+    if (x > 0.75 && k % 4 === 3) this.hat(t, 0.012);
+    if (x > 0.2 && bar % 8 === 7 && k >= 13) this.snare(t, 0.03 + (k - 13) * 0.014);
   }
 
   // ── 音色 ──
@@ -157,6 +181,12 @@ export class Sound {
     const h = this.env(v * 0.16, t, 0.002, 0.28, out); this.osc('sine', f * 5.4, t, t + 0.32, h);
   }
   private bass(m: number, t: number, d: number, v: number) { const g = this.env(v, t, 0.012, d, this.music); this.osc('sine', hz(m), t, t + d + 0.05, g); const h = this.env(v * 0.3, t, 0.01, d * 0.6, this.music); this.osc('triangle', hz(m + 12), t, t + d, h); }
+  private keys(m: number, t: number, v: number, d: number, pan: number) {
+    const f = hz(m), g = this.env(v, t, 0.006, d + 0.5, this.panned(pan, this.music)), o = this.osc('sine', f, t, t + d + 0.55, g);
+    this.osc('sine', f, t, t + d + 0.55, this.env(f * 1.3, t, 0.002, 0.35, o.frequency as unknown as AudioNode));
+    const s = this.ctx!.createGain(); s.gain.value = 0.3; g.connect(s); s.connect(this.rev);
+  }
+  private snare(t: number, v: number) { this.nz(t, 0.13, v, 'bandpass', 2300, 0.6, this.music); this.osc('triangle', 190, t, t + 0.09, this.env(v * 0.9, t, 0.001, 0.07, this.music)); }
   private kick(t: number, v: number) { const g = this.env(v, t, 0.002, 0.24, this.music), o = this.osc('sine', 118, t, t + 0.28, g); o.frequency.exponentialRampToValueAtTime(44, t + 0.12); }
   private nz(t: number, d: number, v: number, type: BiquadFilterType, f: number, q: number, to: AudioNode, a = 0.001) {
     const s = this.ctx!.createBufferSource(); s.buffer = this.noise; s.loop = true;
@@ -164,18 +194,19 @@ export class Sound {
     s.connect(b); b.connect(this.env(v, t, a, d, to)); s.start(t, (t * 7.3) % 0.8); s.stop(t + a + d + 0.05); return b;
   }
   private hat(t: number, v: number) { this.nz(t, 0.045, v, 'highpass', 7800, 0.5, this.music); }
-  private rim(t: number, v: number) { this.nz(t, 0.05, v, 'bandpass', 1900, 2.5, this.music); this.osc('triangle', 420, t, t + 0.05, this.env(v * 0.7, t, 0.001, 0.04, this.music)); }
 
   // ── 音效 ──
   private get ok() { return !!this.ctx && this.sfxVol > 0.001; }
   private get now() { return this.ctx!.currentTime + 0.001; }
   press() { if (this.ok) this.nz(this.now, 0.018, 0.12, 'bandpass', 3200, 1.4, this.sfx); }
-  ui() { if (this.ok) this.kalimba(this.note(7), this.now, 0.12, 0, this.sfx); }
+  ui() { if (this.ok) this.kalimba(this.tone(3), this.now, 0.12, 0, this.sfx); }
   fly(combo: number, long: number, pan = 0, t = this.ok ? this.now : 0) {
     if (!this.ok) return;
-    const up = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 9, 8, 10][Math.min(combo - 1, 10) + (combo > 11 ? (combo - 11) % 4 : 0)];
-    this.kalimba(this.note(6 + up), t, 0.32, pan * 0.5, this.sfx, 0.7);
-    if (combo >= 4) this.kalimba(this.note(6 + up - 2), t + 0.012, 0.13, -pan * 0.5, this.sfx, 0.5);
+    const up = Math.min(combo - 1, 6) + (combo > 7 ? [1, 2, 1, 0][(combo - 8) % 4] : 0);
+    this.kalimba(this.tone(up), t, 0.3, pan * 0.5, this.sfx, 0.6);
+    if (combo >= 4) this.kalimba(this.tone(up - 2), t + 0.012, 0.12, -pan * 0.5, this.sfx, 0.4);
+    // 玩家出手時配樂旋律退後，換玩家當主旋律
+    this.lead.gain.cancelScheduledValues(t); this.lead.gain.setTargetAtTime(0.3, t, 0.03); this.lead.gain.setTargetAtTime(1, t + 0.7, 0.5);
     const d = 0.2 + Math.min(long, 12) * 0.025, b = this.nz(t, d, 0.13, 'bandpass', 700, 0.8, this.panned(pan, this.sfx), 0.05);
     b.frequency.exponentialRampToValueAtTime(5200, t + d);
   }
@@ -187,8 +218,8 @@ export class Sound {
     this.duck.gain.cancelScheduledValues(t); this.duck.gain.setTargetAtTime(0.35, t, 0.02); this.duck.gain.setTargetAtTime(1, t + 0.18, 0.35);
   }
   locked() { if (!this.ok) return; const t = this.now; for (const d of [0, 0.07]) this.osc('triangle', d ? 1180 : 1480, t + d, t + d + 0.07, this.env(0.12, t + d, 0.001, 0.05, this.sfx)); }
-  unlockChime() { if (!this.ok) return; const t = this.now; [8, 10, 12].forEach((n, i) => this.kalimba(this.note(n), t + 0.08 + i * 0.055, 0.13, 0, this.sfx, 0.4)); }
-  win() { if (!this.ok) return; const t = this.now + 0.05; [3, 5, 7, 8, 10, 13].forEach((n, i) => this.kalimba(this.note(n), t + i * 0.075, 0.24, (i / 5 - 0.5) * 0.8, this.sfx, 0.8)); this.nz(t, 0.9, 0.05, 'highpass', 6000, 0.4, this.sfx, 0.3); }
-  star(i: number) { if (this.ok) this.kalimba(this.note(8 + i * 2), this.now, 0.24, (i - 1) * 0.4, this.sfx, 0.6); }
-  lose() { if (!this.ok) return; const t = this.now; [6, 4, 2, 0].forEach((n, i) => this.kalimba(this.note(n), t + i * 0.14, 0.2, 0, this.sfx, 0.6)); }
+  unlockChime() { if (!this.ok) return; const t = this.now; [3, 5, 6].forEach((n, i) => this.kalimba(this.tone(n), t + 0.08 + i * 0.055, 0.13, 0, this.sfx, 0.4)); }
+  win() { if (!this.ok) return; const t = this.now + 0.05; [0, 1, 2, 3, 4, 7].forEach((n, i) => this.kalimba(this.tone(n), t + i * 0.075, 0.24, (i / 5 - 0.5) * 0.8, this.sfx, 0.8)); this.nz(t, 0.9, 0.05, 'highpass', 6000, 0.4, this.sfx, 0.3); }
+  star(i: number) { if (this.ok) this.kalimba(this.tone(3 + i), this.now, 0.24, (i - 1) * 0.4, this.sfx, 0.6); }
+  lose() { if (!this.ok) return; const t = this.now; [5, 3, 1, 0].forEach((n, i) => this.kalimba(this.tone(n), t + i * 0.14, 0.2, 0, this.sfx, 0.6)); }
 }

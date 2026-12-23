@@ -4,7 +4,7 @@ import { MASKS } from './masks.ts';
 import { hash, rng } from './rng.ts';
 
 export type Kind = 'flat' | 'pic' | 'cube' | 'fold';
-export const KINDS: Kind[] = ['flat', 'pic', 'cube', 'fold'];
+export const KINDS: Kind[] = ['cube', 'fold', 'flat', 'pic'];
 export const CHAPTER = 10;
 
 const SHAPES = Object.keys(MASKS);
@@ -26,12 +26,8 @@ export function makeSpec(kind: Kind, x: number, seed: number, locks = 0): Spec {
     }
     len = [2, Math.round(lerp(4, 11, x) + r() * 3)];
   } else {
-    const n = lerp(3, 8, x);
-    const cut = r();
-    const j = (k: number) => Math.max(3, Math.round(n * k));
-    shape = cut < 0.58 || x < 0.12 ? { kind: 'box', a: j(1), b: j(1), c: j(1) }
-      : cut < 0.8 ? { kind: 'box', a: j(0.78), b: j(1.3), c: j(0.78) }
-      : { kind: 'box', a: j(1.14), b: j(0.7), c: j(1.14) };
+    const n = Math.round(lerp(3, 8, x));
+    shape = { kind: 'box', a: n, b: n, c: n };
     len = [2, Math.round(lerp(4, 11, x) + r() * 3)];
   }
   return { shape, wrap: kind === 'fold' ? 1 : 0, len, bend, hard, locks, seed };
@@ -41,12 +37,10 @@ export interface Ref { mode: 'journey' | 'daily' | 'free'; n: number; kind: Kind
 
 /** 旅程的曲線：每十關一章，章內鋸齒爬升，第 10 關是大關，下一章開頭放鬆。 */
 export function journeyKind(n: number): Kind {
-  if (n <= 4) return 'flat';
   const i = (n - 1) % CHAPTER, ch = Math.floor((n - 1) / CHAPTER);
-  if (ch === 0) return (['flat', 'flat', 'flat', 'flat', 'cube', 'flat', 'cube', 'pic', 'flat', 'cube'] as Kind[])[i];
-  if (ch === 1) return (['pic', 'cube', 'flat', 'cube', 'fold', 'pic', 'fold', 'cube', 'flat', 'fold'] as Kind[])[i];
-  const seq: Kind[] = ['flat', 'cube', 'pic', 'fold', 'cube', 'flat', 'fold', 'pic', 'cube', ch % 2 ? 'fold' : 'cube'];
-  return seq[i];
+  if (ch === 0) return 'cube';
+  // 主角永遠是正方體；每章只有一關平面當喘息
+  return (['cube', 'cube', 'fold', 'cube', 'fold', ch % 2 ? 'pic' : 'flat', 'cube', 'fold', 'cube', 'fold'] as Kind[])[i];
 }
 
 export function journeyX(n: number): number {
@@ -58,7 +52,7 @@ export function journeyX(n: number): number {
 
 export function specFor(ref: Ref): Spec {
   if (ref.mode === 'journey') {
-    if (ref.n === 1) return { shape: { kind: 'flat', w: 4, h: 4 }, wrap: 0, len: [2, 4], bend: 0.2, hard: 0.1, locks: 0, seed: 11 };
+    if (ref.n === 1) return { shape: { kind: 'box', a: 2, b: 2, c: 2 }, wrap: 0, len: [2, 4], bend: 0.2, hard: 0.1, locks: 0, seed: 11 };
     const ch = Math.floor((ref.n - 1) / CHAPTER), i = (ref.n - 1) % CHAPTER;
     const locks = ch >= 2 && (i === 3 || i === 5 || i === 8) ? 0.12 : 0;
     return makeSpec(ref.kind, journeyX(ref.n), hash('journey' + ref.n), locks);
@@ -75,7 +69,7 @@ export function dayKey(d = new Date()): string {
 export function dailyRef(key = dayKey()): Ref {
   const seed = hash('daily' + key);
   const [y, m, d] = key.split('-').map(Number);
-  return { mode: 'daily', n: Number(key.replaceAll('-', '')), kind: KINDS[Math.floor(Date.UTC(y, m - 1, d) / 864e5) % 4], diff: 2, seed };
+  return { mode: 'daily', n: Number(key.replaceAll('-', '')), kind: KINDS[Math.floor(Date.UTC(y, m - 1, d) / 864e5) % 2], diff: 2, seed };
 }
 export const freeRef = (kind: Kind, diff: number, seed = (Math.random() * 2 ** 31) | 0): Ref => ({ mode: 'free', n: 0, kind, diff, seed });
 

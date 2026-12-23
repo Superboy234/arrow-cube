@@ -122,7 +122,7 @@ function goHome() {
   const s = data.save, r = s && parseRef(s.key), today = data.daily[dayKey()], k = streak();
   const mainRef = r ?? journeyRef(data.next);
   const label = mainRef.mode === 'journey' ? t('level', { n: mainRef.n }) : mainRef.mode === 'daily' ? t('daily') : t(mainRef.kind);
-  ui.innerHTML = `<main class="home"><header><div><h1 class="logo">離弦${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t('tagline')}</p></div>
+  ui.innerHTML = `<main class="home"><header><div><h1 class="logo">箭頭方塊${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t('tagline')}</p></div>
     <button class="round" data-a="settings" aria-label="${t('settings')}">${ic(I.gear)}</button></header>
     <nav><button class="go" data-a="play"><span>${label}<small>${s ? t('resume') : t(mainRef.kind)}</small></span>${ic(I.go)}</button>
     <div class="tri"><button data-a="daily">${t('daily')}<small>${today ? t('done') : k ? t('streak', { n: k }) : t(dailyRef().kind)}</small></button>
@@ -215,9 +215,9 @@ const headCell = (i: number) => { const c = g.level.arrows[i].cells; return c[c.
 function intro() {
   if (g.over || g.demo) return;
   const { ref } = g;
-  if (ref.mode === 'journey' && ref.n === 1 && !g.gone.size) { const i = bestFree(); if (i >= 0) setCoach('tap', 'c1', headCell(i)); }
-  else if (ref.mode === 'journey' && ref.n === 2 && once('hold')) setCoach('hold', 'c3', headCell(0));
-  else if (ref.kind === 'cube' && once('cube')) setCoach('spin', 'c4');
+  if (ref.kind === 'cube' && once('cube')) setCoach('spin', 'c4');
+  else if (ref.mode === 'journey' && ref.n === 1 && !g.gone.size) { const i = bestFree(); if (i >= 0) setCoach('tap', 'c1', headCell(i)); }
+  else if (ref.mode === 'journey' && ref.n === 2 && once('hold')) setCoach('hold', 'c3', headCell(bestFree()));
   else if (ref.kind === 'fold' && once('fold')) setCoach('fold', 'c5', -1, 6500);
   else if (badgeEls.length && once('lock')) setCoach('lock', 'c6', -1, 6500);
   else if (stage.cellPx < 25 && hapticKind !== 'none' && once('zoom')) setCoach('zoom', 'c7', -1, 4500);
@@ -252,13 +252,13 @@ function tap(i: number) {
   const cells = g.level.arrows[i].cells, x = stage.project(cells[cells.length - 1]).x;
   g.gone.add(i); for (const c of cells) g.occ[c] = -1;
   stage.launch(i);
-  if (!g.demo || S.sfx) sound.fly(g.combo, g.level.rays[i].length + cells.length, (x / innerWidth) * 1.6 - 0.8);
+  sound.fly(g.combo, g.level.rays[i].length + cells.length, (x / innerWidth) * 1.6 - 0.8);
   haptics.fly(g.combo);
   if (g.demo) return;
   data.total++;
   if (g.combo >= 3) { const c = $('#combo'); c.textContent = '×' + g.combo; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); }
   refreshLocks(); paintHud();
-  if (coach === 'tap' || coach === 'hold') { if (g.ref.n === 1 && once('block')) setCoach('block', 'c2', -1, 5500); else setCoach(null); }
+  if (coach === 'tap' || coach === 'hold' || coach === 'spin') { if (g.ref.n === 1 && once('block')) setCoach('block', 'c2', -1, 5500); else setCoach(null); }
   if (g.gone.size === g.level.arrows.length) { g.over = true; store(); void win(); return; }
   store();
   if (stage.isBox) { const me = g; setTimeout(() => { if (g === me && !g.over && !stage.anyVisible()) { const n = bestFree(); if (n >= 0) stage.focus(n); } }, 420); }
@@ -352,7 +352,7 @@ async function share() {
   const l = g.ref.mode === 'journey' ? t('level', { n: g.ref.n }) : g.ref.mode === 'daily' ? t('daily') : t(g.ref.kind);
   const text = t('shareTxt', { l, s: '★'.repeat($('.stars', ui)?.querySelectorAll('.yes').length ?? 0), t: clock(g.ms) });
   try {
-    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: '離弦', text, url });
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: '箭頭方塊', text, url });
     else { await navigator.clipboard.writeText(`${text} ${url}`); toast(t('copied')); }
   } catch { /* 使用者取消分享 */ }
 }
@@ -434,7 +434,7 @@ canvas.addEventListener('pointermove', e => {
   if (!p || !down) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   if (pts.size === 1) {
-    if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > slop(e)) { down.moved = true; clearTimeout(down.peek); stage.setHold(null); if (coach === 'spin' && !g.demo) setCoach(null); }
+    if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > slop(e)) { down.moved = true; clearTimeout(down.peek); stage.setHold(null); if (coach === 'spin' && !g.demo) { setCoach(null); if (g.ref.n === 1) coachTimer = window.setTimeout(intro, 900); } }
     if (down.moved) { stage.drag(dx, dy); hist.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (hist.length > 6) hist.shift(); p.x = e.clientX; p.y = e.clientY; }
     return;
   }
@@ -514,5 +514,5 @@ goHome();
 if (link) { history.replaceState(null, '', location.pathname + location.search); start(link); }
 requestAnimationFrame(loop);
 
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { lixian: { get g() { return g; }, stage, tap, blocker, isFree, bestFree, start, journeyRef, freeRef, dailyRef, data, sound } });
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { game: { get g() { return g; }, stage, tap, blocker, isFree, bestFree, start, journeyRef, freeRef, dailyRef, data, sound } });
 if (import.meta.env.PROD && 'serviceWorker' in navigator) addEventListener('load', () => void navigator.serviceWorker.register('./sw.js').catch(() => {}));

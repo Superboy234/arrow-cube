@@ -65,14 +65,17 @@ const shadowMat = () => new ShaderMaterial({
     }`,
   transparent: true, depthWrite: false, side: DoubleSide,
 });
+// 半透明外殼：箭先畫，外殼再蓋上去，所以背面的箭會隔著一層透出來；
+// 外殼同時寫入深度，正面的影子才不會落到背面。
 const boxMat = () => new ShaderMaterial({
-  uniforms: { uCol: { value: new Color() }, uLight: { value: new Vector3(-0.45, 0.85, 0.6).normalize() }, uFade: { value: 1 } },
+  transparent: true, depthWrite: true,
+  uniforms: { uCol: { value: new Color() }, uLight: { value: new Vector3(-0.45, 0.85, 0.6).normalize() }, uAlpha: { value: 0.85 } },
   vertexShader: `varying vec3 vN; void main(){ vN = normalize(normalMatrix*normal); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader: /* glsl */`
-    uniform vec3 uCol; uniform vec3 uLight; varying vec3 vN;
+    uniform vec3 uCol; uniform vec3 uLight; uniform float uAlpha; varying vec3 vN;
     void main(){
       float d = dot(normalize(vN), uLight);
-      gl_FragColor = vec4(uCol * mix(0.62, 1.1, smoothstep(0.05, 0.95, d)), 1.0);
+      gl_FragColor = vec4(uCol * mix(0.62, 1.1, smoothstep(0.05, 0.95, d)), uAlpha);
       #include <colorspace_fragment>
     }`,
 });

@@ -5,7 +5,7 @@ export interface Data {
   daily: Record<string, { stars: number; ms: number }>;
   save: Save | null; seen: Record<string, 1>; settings: Settings; total: number;
 }
-const KEY = 'lixian';
+const KEY = 'arrow-cube';
 const fresh = (): Data => ({
   v: 1, next: 1, stars: {}, daily: {}, save: null, seen: {}, total: 0,
   settings: {
