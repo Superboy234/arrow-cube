@@ -461,7 +461,9 @@ class Core {
       return;
     }
     const u = this.u, goal = 1.25 * (1 - 0.62 * this.squeeze); if (this.squeeze) this.t = 0;
-    this.sizeV += ((goal - this.size) * 90 - this.sizeV * (calm ? 19 : 9)) * dt; if (this.awake && !this.squeeze && this.size < 0.9 && this.sizeV < 0) this.sizeV = 0; this.size += this.sizeV * dt; // 連續挨打又掉幀時，不能一路縮成一點
+    this.sizeV += ((goal - this.size) * 90 - this.sizeV * (calm ? 19 : 9)) * dt;
+    // 連續挨打又掉幀時，不能一路縮成一點：小到這裡就停住往回彈（剛現身時本來就比較小，從那裡往上長）
+    const low = this.awake && !this.squeeze ? Math.min(this.size, 0.68) : 0; this.size += this.sizeV * dt; if (this.size < low) { this.size = low; this.sizeV = Math.max(0, this.sizeV); }
     this.group.scale.setScalar(this.size * (calm ? 1 : 1 + Math.sin(this.t * 3.2) * 0.025));
     if (!calm) { this.group.rotation.y += dt * (0.7 + this.gapT * 3 + this.squeeze * 16); this.group.rotation.x += dt * 0.35; }
     u.uGap.value += (this.gapT - u.uGap.value) * (1 - Math.exp(-dt * 12)); u.uFlash.value *= Math.exp(-dt * 5); u.uAwake.value += (1 - u.uAwake.value) * (1 - Math.exp(-dt * 4));
@@ -667,6 +669,8 @@ export class Stage {
   private tuck() { this.insets = { ...this.insT }; this.insV = { top: 0, bottom: 0, left: 0, right: 0 }; }
   /** 同上，核心戰進出時滑得慢一點 */
   slideTo(top: number, bottom: number, left = 0, right = 0) { this.setInsets(top, bottom, left, right, 9); }
+  /** 核心戰：打中的那一刻核心就往反方向一頓；x、y 是從哪一邊打來的（y 往下） */
+  knock(x: number, y: number, w: number) { if (this.calm || !this.gem?.awake) return; this.offV.x -= x * this.fit * 9 * w; this.offV.y += y * this.fit * 9 * w; this.punchV -= 1.1 * w; this.poke(0.4); }
   /** 核心戰：打回去的箭碰到核心，亮一下、縮一下、噴幾片碎光；w 為力道 */
   struck(w: number) {
     if (!this.gem?.awake) return; this.gem.hit(w); this.poke(0.5); if (this.calm) return;

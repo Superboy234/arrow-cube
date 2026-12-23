@@ -268,7 +268,7 @@ function insets(glide = false) {
     if (!wide) { stage.setInsets((!res ? 24 : innerHeight > 760 ? 76 : 50) + safe.t, innerHeight - s.offsetTop + ($('.stars,.hearts3,.cup', s) ? 50 : 10)); return; }
   }
   // 核心戰：核心在中間偏上，光圈從四周收進來，拇指擱在下面兩角
-  if (g?.core && !g.over && duel.on || glide && document.body.classList.contains('duel')) { const h = innerHeight, mid = h * (wide ? 0.52 : 0.43), half = Math.min(h * (land ? 0.36 : 0.2), innerWidth * 0.3); stage.slideTo(mid - half, h - mid - half); return; }
+  if (g?.core && !g.over && duel.on || glide && document.body.classList.contains('duel')) { const h = innerHeight, mid = h * (land ? 0.52 : wide ? 0.545 : 0.43), half = Math.min(h * (land ? 0.3 : 0.17), innerWidth * 0.24); stage.slideTo(mid - half, h - mid - half); return; }
   if (g?.demo) {
     // 桌機首頁：選單在右欄（400＋左右留白），方塊佔左邊；數字跟 style.css 最後一段對著
     const m = Math.max(0, (innerWidth - 1240) / 2);
@@ -820,7 +820,8 @@ function chartNow() {
 let fine = 0;
 const duel = new Duel($('#duel'), {
   place: () => sound.place(), go: () => sound.go(), core: () => stage.coreSpot(),
-  hit(part, perfect, n, pan) {
+  hit(part, perfect, n, pan, x, y) {
+    stage.knock(x, y, part === 'bend' ? 0.4 : perfect ? 1 : 0.6); // 跟打擊聲同一格
     if (perfect) data.stats.fine = Math.max(data.stats.fine, fine + 1); if (perfect) calls.big('fine', t('fine'), { ms: 620, steps: [10, 25, 50, 90] }, ++fine); else { fine = 0; calls.big('good', t('good'), { ms: 420 }, 1); } sound.strike(part, perfect, n.pitch, pan); sound.leadTo(perfect ? 1.2 : 1); haptics.strike(part, perfect); hitCombo(1); g.lastFly = performance.now();
     if (n.heavy || part === 'twin') { sound.thud(0.45); back.pulse('hit', 0.5); } coreBar();
   },
@@ -875,7 +876,7 @@ function coreLoop(live: boolean) {
   if (!duel.on) {
     coreAtHit = 0; if (!coreAt) coreAt = now + 900; if (now < coreAt) return;
     const c = chartNow(), th = theme; document.body.classList.add('duel'); insets(true); sound.duel(c.lead, c.blocks.flatMap(b => b.bars));
-    duel.start(c, { ink: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#fff', soft: th.soft, accent: th.accent, bad: th.bad, arrows: th.vivid, form: formNow()[0], next: formNow()[1] }, { from: Math.min(Math.max(first(), g.block), c.blocks.length - 1), teach: !data.seen.duel, zen: S.zen, calm: S.calm });
+    duel.start(c, { ink: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#fff', soft: th.soft, accent: th.accent, bad: th.bad, arrows: th.vivid, form: formNow()[0], next: formNow()[1] }, { from: Math.min(Math.max(first(), g.block), c.blocks.length - 1), teach: !data.seen.duel, zen: S.zen, calm: S.calm, mouse: matchMedia('(hover: hover) and (pointer: fine)').matches });
   }
 }
 function stopDuel() { duel.stop(); sound.endDuel(); coreAt = 0; if (document.body.classList.contains('duel')) { document.body.classList.remove('duel'); if (g?.core && !g.over) insets(true); } }
@@ -1248,7 +1249,7 @@ let armed = -1;
 const slop = (e: PointerEvent) => (e.pointerType === 'mouse' ? 5 : 11);
 
 canvas.addEventListener('pointerdown', e => {
-  if (g.core && !g.demo) { if (!sheetOpen && (e.pointerType !== 'mouse' || e.button === 0)) { try { canvas.setPointerCapture(e.pointerId); } catch { /* 同下 */ } if (duel.down(e.pointerId, e.clientX, e.clientY, e.timeStamp)) hitTap = true; } return; }
+  if (g.core && !g.demo) { if (!sheetOpen && (e.pointerType !== 'mouse' || e.button === 0)) { try { canvas.setPointerCapture(e.pointerId); } catch { /* 同下 */ } if (duel.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, e.pointerType === 'mouse')) hitTap = true; } return; }
   if (sheetOpen || (e.pointerType === 'mouse' && e.button !== 0) || pts.size > 1) return; // 第三指不理
   const press = (i: number): Press => ({ id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, i, moved: false, peek: 0, multi: false });
   const show = (i: number) => stage.setHold({ i, blocked: locked(i) ? -1 : blocker(i)?.by ?? -1, k: blocker(i)?.k });
@@ -1275,7 +1276,7 @@ function hover(x: number, y: number) {
   hoverF = requestAnimationFrame(() => { hoverF = 0; if (!pts.size) { const off = g.over || g.demo || sheetOpen || !ready(), i = off || g.core ? -1 : stage.pick(x, y); canvas.style.cursor = off ? '' : i >= 0 ? 'pointer' : 'grab'; pairUp(i); } });
 }
 canvas.addEventListener('pointermove', e => {
-  if (duel.on) { if (duel.move(e.pointerId, e.clientX, e.clientY, e.timeStamp)) hitTap = true; return; }
+  if (duel.on) { if (duel.move(e.pointerId, e.clientX, e.clientY, e.timeStamp, e.pointerType === 'mouse')) hitTap = true; return; }
   const p = pts.get(e.pointerId);
   if (!p || !down) { if (e.pointerType === 'mouse') hover(e.clientX, e.clientY); return; }
   if (down.moved) canvas.style.cursor = 'grabbing';
