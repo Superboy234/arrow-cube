@@ -1,6 +1,6 @@
 export interface Settings { music: number; sfx: number; haptic: boolean; theme: string; lang: 'zh' | 'en'; calm: boolean; zen: boolean; bg: 'geo' | 'scene' | 'dots' | 'halo' | 'off'; skin: string; song: string; keys: Record<string, string> }
 export interface Save { key: string; gone: number[]; failed: number[]; hearts: number; ms: number; hints: number; revived: boolean; gen?: number; energy?: number; tone?: number; combo?: number; gold?: number }
-export interface Stats { flawless: number; chain: number; faces: number; volley: number; reverses: number; keys: number; pairs: number; bends: number; rush: number; cubes: number; gold: number; /** 見過的稀客，每位一個位元 */ guests: number; logo: number; dizzy: number }
+export interface Stats { /** 最長連擊、打贏的 Boss、其中三層的 */ hits: number; boss: number; boss3: number; flawless: number; chain: number; faces: number; volley: number; reverses: number; keys: number; pairs: number; bends: number; rush: number; cubes: number; gold: number; /** 見過的稀客，每位一個位元 */ guests: number; logo: number; dizzy: number }
 export interface Data {
   /** 看過更新紀錄的版本 */
   ver?: string;
@@ -11,7 +11,7 @@ export interface Data {
 const KEY = 'arrow-cube';
 const fresh = (): Data => ({
   v: 1, next: 1, stars: {}, daily: {}, save: null, seen: {}, total: 0, medals: {},
-  stats: { flawless: 0, chain: 0, faces: 0, volley: 0, reverses: 0, keys: 0, pairs: 0, bends: 0, rush: 0, cubes: 0, gold: 0, guests: 0, logo: 0, dizzy: 0 },
+  stats: { flawless: 0, chain: 0, faces: 0, volley: 0, reverses: 0, keys: 0, pairs: 0, bends: 0, rush: 0, cubes: 0, gold: 0, guests: 0, logo: 0, dizzy: 0, hits: 0, boss: 0, boss3: 0 },
   settings: {
     music: 0.7, sfx: 0.8, haptic: true, theme: 'auto', zen: false, bg: 'scene', skin: 'round', song: 'auto', keys: {},
     lang: /^zh/i.test(navigator.language) ? 'zh' : 'en',

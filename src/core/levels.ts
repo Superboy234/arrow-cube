@@ -11,7 +11,7 @@ const SHAPES = Object.keys(MASKS);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** 玩法變化。一局只開一種，每種只有一條規則；旅程、每日與衝刺都是經典玩法 */
-export const MOD = { lock: 1, pair: 2, turn: 4, volley: 8, reverse: 16 } as const;
+export const MOD = { lock: 1, pair: 2, turn: 4, volley: 8, reverse: 16, boss: 32 } as const;
 export type Mod = keyof typeof MOD;
 export const MODS = Object.keys(MOD) as Mod[];
 /** 關卡內容改版時加一：舊存檔的箭編號對不上，必須作廢 */
@@ -38,6 +38,10 @@ export function makeSpec(kind: Kind, x: number, seed: number, mods = 0): Spec {
     const n = Math.round(lerp(3, 8, x));
     shape = { kind: 'box', a: n, b: n, c: n };
     len = [2, Math.round(lerp(4, 11, x) + r() * 3)];
+  }
+  if (mods & MOD.boss) {
+    const sizes = x < 0.25 ? [4, 2] : x < 0.5 ? [5, 3] : x < 0.8 ? [6, 4] : [6, 4, 2], n = sizes[0];
+    return { shape: { kind: 'box', a: n, b: n, c: n }, nest: sizes, wrap: 0, len, bend, hard, seed, locks: 0, links: 0, turns: 0 };
   }
   const cells = shape.kind === 'box' ? 6 * shape.a * shape.a : shape.w * shape.h;
   return {
@@ -93,6 +97,6 @@ export function parseRef(s: string): Ref | null {
   const p = s.split('-');
   if (p[0] === 'journey' && +p[1] >= 1 && +p[1] < 1e6) return journeyRef(+p[1] | 0);
   if (p[0] === 'daily' && /^\d{8}$/.test(p[1] ?? '')) return dailyRef(`${p[1].slice(0, 4)}-${p[1].slice(4, 6)}-${p[1].slice(6)}`);
-  if (p[0] === 'free' && KINDS.includes(p[1] as Kind) && /^[0-3]$/.test(p[2] ?? '') && /^[0-9a-z]{1,7}$/.test(p[3] ?? '') && /^\d{0,2}$/.test(p[4] ?? '')) return freeRef(p[1] as Kind, +p[2], +(p[4] ?? 0) & 31, parseInt(p[3], 36));
+  if (p[0] === 'free' && KINDS.includes(p[1] as Kind) && /^[0-3]$/.test(p[2] ?? '') && /^[0-9a-z]{1,7}$/.test(p[3] ?? '') && /^\d{0,2}$/.test(p[4] ?? '')) return freeRef(p[1] as Kind, +p[2], +(p[4] ?? 0) & 63, parseInt(p[3], 36));
   return null;
 }

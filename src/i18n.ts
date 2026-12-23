@@ -40,6 +40,11 @@ const T = {
   volley: ['齊發', 'Volley'], reverse: ['掉頭', 'Reverse'], energy: ['剩餘次數', 'Uses left'], volleyOn: ['選一個顏色，能飛的同色箭全部出發', 'Pick a colour. Every arrow of it that can fly, flies'], reverseOn: ['亮著的箭可以從尾巴那邊飛走，選一支', 'Lit arrows can leave tail first. Pick one'], noEnergy: ['連續放走四支同色的箭，換一次齊發', 'Send off four of one colour in a row to earn a Volley'], noTurns: ['掉頭的次數用完了', 'No reversals left'], noReverse: ['現在沒有箭需要掉頭', 'No arrow can use this right now'],
  
  c11: ['換到一次「齊發」，按下面的按鈕用掉', 'You earned a Volley. Use it below'],
+  mboss: ['Boss 戰', 'Boss'], mbossD: ['清空一面就打破外殼，露出裡面那層。外牆沒破，裡面的箭飛不出去', 'Clear a side to smash its wall and reach the cube inside. Inner arrows cannot fly through a standing wall'], wallT: ['撞到外牆了，先清掉那一面', 'Hit the outer wall. Clear that side first'],
+  freeD: ['Boss 戰等玩法', 'Boss and more'], hits: ['連擊', ' combo'], topHits: ['最長連擊', 'Best combo'],
+  layerNext: ['外殼全破！裡面還有一層', 'Shell destroyed! Another one inside'], layerLast: ['只剩核心了！', 'Only the core is left!'],
+  a_hits: ['停不下來', 'On a roll'], a_hitsD: ['連擊 10 支', 'Reach a 10 combo'], a_hits2: ['行雲流水', 'In the flow'], a_hits2D: ['連擊 30 支', 'Reach a 30 combo'],
+  a_boss: ['破殼', 'Shell breaker'], a_bossD: ['打贏一場 Boss 戰', 'Win a boss fight'], a_boss3: ['直搗核心', 'To the core'], a_boss3D: ['打贏三層的極限 Boss', 'Beat the three-layer boss'],
   mods: ['玩法', 'Mode'], m0: ['經典', 'Classic'], m0D: ['點一下，讓它飛走', 'Tap to send it off'], mlock: ['鑰匙', 'Keys'], mlockD: ['先找到帶鑰匙的箭，才能打開鎖住的', 'Find the key arrow to open the padlock'], mpair: ['連動', 'Pairs'], mpairD: ['綁在一起的兩支要同時飛走', 'Chained arrows must leave together'], mturn: ['彎道', 'Curves'], mturnD: ['箭經過彎道會轉 90 度', 'Curves turn passing arrows by 90°'], mvolley: ['齊發', 'Volley'], mvolleyD: ['連放四支同色，換一次同色齊發', 'Four of a colour in a row earn a volley'], mreverse: ['掉頭', 'Reverse'], mreverseD: ['有三次機會讓箭從尾巴飛走', 'Three times, an arrow may leave tail first'],
   
   timeUp: ['時間到', 'Time’s up'], score: ['分數', 'Score'], cubes: ['方塊', 'Cubes'], newBest: ['新紀錄', 'New best'], bestIs: ['最佳 {n}', 'Best {n}'], gotMedal: ['成就：{n}', 'Medal: {n}'],

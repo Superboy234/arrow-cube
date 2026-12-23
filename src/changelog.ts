@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.7.0', date: '2026-12-23',
+    zh: ['新玩法「Boss 戰」：方塊裡面還有方塊，清空一面就炸開外殼，一路打到核心', '內層的箭會撞上還沒打破的外牆，先拆哪一面要想一下', '連擊回來了：3 秒內接著放走就累加，方塊邊框越來越亮', '新增 4 個成就'],
+    en: ['New Boss mode: cubes within cubes. Clear a side to blow its wall open and fight down to the core', 'Inner arrows hit walls that still stand, so choose which side to break first', 'Combos are back: keep sending arrows within 3 seconds and the cube edges light up', 'Four new medals'] },
   { v: '1.6.0', date: '2026-12-23',
     zh: ['箭的模型更圓滑，畫面解析度提高', '修正卡頓一次之後畫面就一直變模糊', '有新版本會自動換上，不再停在舊版', '遊玩時顯示曲名，旁邊的長條圖跟著音樂跳', '加上版本號與更新紀錄'],
     en: ['Smoother arrow models at a higher resolution', 'Fixed graphics staying blurry after one slow moment', 'New versions now load automatically', 'The current tune is shown while playing, with live level bars', 'Added a version number and update log'] },

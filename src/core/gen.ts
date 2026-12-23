@@ -6,6 +6,7 @@
 
 import { makeTopo, ray, type Shape, type Topo } from './topo.ts';
 import { MASKS } from './masks.ts';
+import { nest } from './nest.ts';
 import { rng, shuffle, type Rng } from './rng.ts';
 
 export interface Arrow {
@@ -34,6 +35,9 @@ export interface Spec {
   turns: number;
   /** 顏色有意義的模式：相依的箭盡量同色，連發才接得起來 */
   chain?: boolean;
+  /** 巢狀方塊由外到內的邊長，相鄰兩層差 2 */
+  nest?: number[];
+  walled?: boolean;
   seed: number;
 }
 
@@ -42,12 +46,16 @@ export interface Level {
   topo: Topo;
   arrows: Arrow[];
   rays: number[][];
+  /** 巢狀方塊才有：路線中屬於自己那層的格數、所在層、露出來之前必須先離開的箭 */
+  own?: number[]; layer?: number[]; need?: number[][];
+  /** 起飛後依序要穿過的外牆，以 層*6+面 編號；牆上還有箭就還沒打破 */
+  wall?: number[][];
   stats: Solve & { fill: number };
 }
 
 export interface Solve { ok: boolean; order: number[]; rounds: number; open: number; avgOpen: number }
 
-export function solve(arrows: Arrow[], rays: number[][], occ: Int32Array): Solve {
+export function solve(arrows: Arrow[], rays: number[][], occ: Int32Array, need?: number[][]): Solve { // need：每支箭要等哪些箭先離開
   const o = occ.slice();
   const left = new Set(arrows.keys());
   const order: number[] = [];
@@ -55,7 +63,7 @@ export function solve(arrows: Arrow[], rays: number[][], occ: Int32Array): Solve
   while (left.size) {
     const free: number[] = [];
     for (const i of left) {
-      if (left.has(arrows[i].key)) continue;
+      if (left.has(arrows[i].key) || need?.[i].some(k => left.has(k))) continue;
       if (rays[i].every(c => o[c] < 0 || o[c] === i)) free.push(i);
     }
     // 連動的兩支要都能走才算數
@@ -235,8 +243,9 @@ function build(spec: Spec, t: Topo, seed: number): Level {
 }
 
 export function generate(spec: Spec): Level {
+  if (spec.nest) return nest(spec, spec.nest.map((n, l) => generate({ ...spec, nest: undefined, shape: { kind: 'box', a: n, b: n, c: n }, walled: l > 0, len: [2, Math.min(spec.len[1], n + 2)], seed: spec.seed + l * 101 })));
   const mask = spec.shape.kind === 'flat' && spec.shape.mask ? MASKS[spec.shape.mask] : undefined;
-  const topo = makeTopo(spec.shape, mask);
+  const topo = makeTopo(spec.shape, mask, spec.walled);
   if (spec.turns) {
     const r = rng(spec.seed ^ 0x51ed27);
     let left = spec.turns;

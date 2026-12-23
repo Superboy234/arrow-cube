@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generate, solve } from '../src/core/gen.ts';
 import { makeTopo, ray, backRay, tailDir, DIRS } from '../src/core/topo.ts';
-import { KINDS, dailyRef, dayKey, freeRef, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
+import { KINDS, MOD, dailyRef, dayKey, freeRef, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
 import { MASKS } from '../src/core/masks.ts';
 import { Track } from '../src/render/track.ts';
 import { readFileSync } from 'node:fs';
@@ -114,4 +114,25 @@ test('版本號：更新紀錄由新到舊，並與 package.json 一致', () => 
   const n = LOG.map(r => r.v.split('.').reduce((s, x) => s * 1000 + +x, 0));
   assert.ok(n.every((x, i) => !i || x < n[i - 1]));
   for (const r of LOG) assert.ok(/^\d{4}-\d\d-\d\d$/.test(r.date) && r.zh.length && r.zh.length === r.en.length);
+});
+
+test('Boss 戰：每層都有箭、跨層路線正確、任何順序都解得完', () => {
+  for (let diff = 0; diff < 4; diff++) for (let s = 1; s <= 12; s++) {
+    const l = generate(specFor(freeRef('cube', diff, MOD.boss, s * 7919))), sizes = l.spec.nest!, t = l.topo;
+    assert.deepEqual([...new Set(l.layer!)], sizes.map((_, i) => i));
+    l.rays.forEach((r, i) => {
+      assert.ok(r.every(c => c >= 0 && c < t.count));
+      assert.equal(r.length - l.own![i], l.layer![i]);
+      r.slice(l.own![i]).forEach((c, k) => assert.equal(t.lay![c], l.layer![i] - 1 - k));
+      if (l.layer![i]) assert.equal(new Set(l.arrows[i].cells.map(c => t.nor[c])).size, 1);
+    });
+    // 隨機順序走到底
+    const occ = new Int32Array(t.count).fill(-1), left = new Set(l.arrows.keys()); l.arrows.forEach((a, i) => a.cells.forEach(c => (occ[c] = i)));
+    let x = s * 31 + diff;
+    while (left.size) {
+      const f = [...left].filter(i => !l.need![i].some(k => left.has(k)) && l.rays[i].every(c => occ[c] < 0 || occ[c] === i) && !l.wall![i].some(w => [...left].some(k => l.arrows[k].cells.some(c => t.lay![c] * 6 + t.nor[c] === w))));
+      assert.ok(f.length, `卡死 ${diff}/${s}`);
+      x = (x * 1103515245 + 12345) % 2147483648; const i = f[x % f.length]; left.delete(i); l.arrows[i].cells.forEach(c => (occ[c] = -1));
+    }
+  }
 });

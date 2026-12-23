@@ -11,6 +11,8 @@ export const MEDALS: Medal[] = [
   { id: 'face', goal: 50, now: d => d.stats.faces }, { id: 'key', goal: 10, now: d => d.stats.keys },
   { id: 'pair', goal: 10, now: d => d.stats.pairs }, { id: 'bend', goal: 30, now: d => d.stats.bends },
   { id: 'rush', goal: 80, now: d => d.stats.rush }, { id: 'rush2', goal: 200, now: d => d.stats.rush },
+  { id: 'hits', goal: 10, now: d => d.stats.hits }, { id: 'hits2', goal: 30, now: d => d.stats.hits },
+  { id: 'boss', goal: 1, now: d => d.stats.boss }, { id: 'boss3', goal: 1, now: d => d.stats.boss3 },
   { id: 'day', goal: 7, now: d => d.streak }, { id: 'far', goal: 31, now: d => d.next },
   { id: 'gold', goal: 1, now: d => d.stats.gold, secret: true }, { id: 'guest', goal: 1, now: d => bits(d.stats.guests), secret: true },
   { id: 'guests', goal: 5, now: d => bits(d.stats.guests), secret: true }, { id: 'logo', goal: 1, now: d => d.stats.logo, secret: true },

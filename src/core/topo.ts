@@ -23,11 +23,14 @@ export interface Topo {
   solidCount: number;
   /** 彎道：-1 無；0／1 為兩種 Truchet 磚（兩段四分之一圓弧），進來的箭一律轉 90° */
   bend: Int8Array;
+  /** 巢狀方塊每格屬於哪一層，0 為最外層；一般盤面沒有 */
+  lay?: number[];
 }
 
 export type MaskFn = (x: number, y: number) => boolean;
 
-export function makeTopo(shape: Shape, mask?: MaskFn): Topo {
+/** walled：箭身不能跨過稜線，每一面各自獨立 */
+export function makeTopo(shape: Shape, mask?: MaskFn, walled = false): Topo {
   const pos: V3[] = [], nor: number[] = [], solid: boolean[] = [];
   if (shape.kind === 'flat') {
     const { w, h } = shape;
@@ -72,7 +75,7 @@ export function makeTopo(shape: Shape, mask?: MaskFn): Topo {
       q[ax] += s;
       if (Math.abs(q[ax]) < dim[ax] / 2) {
         next[c * 6 + d] = at.get(key(q, n))! * 8 + d;
-      } else {
+      } else if (!walled) {
         // 翻過稜線：新面的法線就是原本的前進方向，前進方向變成「往下」
         q[ax] = s * dim[ax] / 2;
         q[nax] = (n & 1 ? -1 : 1) * (dim[nax] / 2 - 0.5);
