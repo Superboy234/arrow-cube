@@ -453,14 +453,11 @@ function paintHud(pop = false) {
 }
 /** 血條一段：變短就震一下，歸零那一刻整段炸開 */
 const hpWas = new WeakMap<Element, number>();
-/** 血條一抖。用 animate 重播，不必像換 class 那樣逼瀏覽器當場排版：連放時每支箭都會扣一次 */
-const SHAKE = ['none', '-5px 2px', '5px -2px', '-3px 1px', 'none'].map((translate, i) => ({ translate, offset: [0, 0.2, 0.45, 0.7, 1][i] })); let shaken: Animation | null = null;
 function segment(e: HTMLElement, v: number, l: number, at: number, core: boolean) {
   const was = hpWas.get(e); hpWas.set(e, v); e.classList.toggle('broke', !v); e.classList.toggle('now', core ? g.core > 0 : l === at); e.classList.toggle('low', !!v && v < 0.3 && !core);
-  if (was === undefined || was === v) return; if (!v && !core) { sound.shatter(1); stage.quakeBy(0.7); haptics.smash(); } if (S.calm) return; const hp = e.parentElement!, kick = (ms: number, n: number) => { shaken?.cancel(); shaken = hp.animate(SHAKE, { duration: ms, iterations: n }); };
+  if (was === undefined || was === v) return; if (!v && !core) { sound.shatter(1); stage.quakeBy(0.7); haptics.smash(); } if (S.calm) return;
   if (v > was) { e.classList.remove('grow'); void e.offsetWidth; e.classList.add('grow'); return; }
-  if (v) { kick(260, 1); return; }
-  kick(130, 4); burst(e.getBoundingClientRect(), core ? theme.accent : theme.bad, fx, core ? 34 : 24);
+  if (!v) burst(e.getBoundingClientRect(), core ? theme.accent : theme.bad, fx, core ? 34 : 24);
 }
 function paintClock() { const c = $('#clock', ui); if (c && rush) { const n = Math.ceil(rush.left / 1000), l = t('secs', { n: n > 30 ? 60 : n > 10 ? 30 : n > 5 ? 10 : 5 }), h = $('#hearts'); if (h.getAttribute('aria-label') !== l) h.setAttribute('aria-label', l); c.textContent = (Math.max(0, rush.left) / 1000).toFixed(rush.left < 10000 ? 1 : 0); c.classList.toggle('hurry', rush.left < 10000); } }
 function paintEnergy(pop = false) {
