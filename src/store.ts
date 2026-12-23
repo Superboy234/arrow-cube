@@ -2,7 +2,7 @@ import { SONG_IDS } from './audio.ts';
 /** 設定頁的新選項；預設值在 fresh() */
 export interface Prefs {
   /** 換歌：每關、每三關、隨機、不換 */ tune: 'each' | 'three' | 'random' | 'keep';
-  np: boolean; combo: boolean; clock: boolean; faceText: boolean;
+  np: boolean; combo: boolean; clock: boolean; fps: boolean; faceText: boolean;
   /** 轉動靈敏度 0.5～2 */ sense: number; glide: boolean; /** 按住多久算預覽 */ hold: 'short' | 'mid' | 'long'; /** 點兩下才放箭 */ twice: boolean;
   /** 背面的箭有多明顯 */ glass: 'dim' | 'mid' | 'clear'; quality: 'auto' | 'save' | 'max'; awake: boolean;
   autoNext: boolean; autoTurn: boolean; askRestart: boolean; pace: 'slow' | 'mid' | 'fast';
@@ -18,7 +18,7 @@ export interface Data {
   save: Save | null; seen: Record<string, 1>; settings: Settings; total: number; stats: Stats; medals: Record<string, 1>;
 }
 const KEY = 'arrow-cube';
-export const PREFS: Prefs = { tune: 'each', np: true, combo: true, clock: false, faceText: true, sense: 1, glide: true, hold: 'mid', twice: false, glass: 'mid', quality: 'auto', awake: true, autoNext: false, autoTurn: true, askRestart: true, pace: 'mid' };
+export const PREFS: Prefs = { tune: 'each', np: true, combo: true, clock: false, fps: false, faceText: true, sense: 1, glide: true, hold: 'mid', twice: false, glass: 'mid', quality: 'auto', awake: true, autoNext: false, autoTurn: true, askRestart: true, pace: 'mid' };
 const fresh = (): Data => ({
   v: 1, next: 1, stars: {}, daily: {}, save: null, seen: {}, total: 0, medals: {},
   stats: { flawless: 0, chain: 0, faces: 0, volley: 0, reverses: 0, keys: 0, pairs: 0, bends: 0, rush: 0, cubes: 0, gold: 0, guests: 0, logo: 0, dizzy: 0, hits: 0, boss: 0, boss3: 0, clears: 0, ms: 0, bossMs: 0 },

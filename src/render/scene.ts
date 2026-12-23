@@ -1195,22 +1195,26 @@ export class Stage {
   }
 
   private settle = 0; private until = 0; private good = 0; private need = 8;
-  /** 掉幀累計超過一秒就降解析度；在低檔順了 need 秒再升回來，撐不住就隔三倍久再試。wall 是真實經過的秒數 */
+  /** 現在的解析度倍率，給 FPS 顯示用 */
+  get res() { return this.dpr; }
+  /** 底線是 60 fps。slow 累計比 57 fps 多花掉的時間：背景先讓，還不夠才分兩段降到七成；順了 need 秒升一段，撐不住就隔三倍久再試。wall 是真實經過的秒數 */
   private adapt(wall: number) {
     const now = performance.now(); if (this.quality !== 'auto' || wall > 0.25 || ++this.frames < 40 || now < this.settle) return;
     this.dtAvg += (wall - this.dtAvg) * 0.05;
-    const full = this.fullDpr(), part = full * 0.7, low = part < 1.1 ? 1 : part, set = (v: number) => { this.dpr = v; this.slow = this.good = 0; this.applySize(); };
+    const full = this.fullDpr(), step = [full, full * 0.84, full * 0.7].map((v, i) => (i && v < 1.1 ? 1 : v)), at = step.findIndex(v => v <= this.dpr + 0.01), set = (i: number) => { this.dpr = step[i]; this.slow = this.good = 0; this.applySize(); };
+    const next = step.findIndex(v => v < this.dpr - 0.01);
     if (this.trial > 0) {
-      // 省電模式或 30 Hz 螢幕降了也不會變快，那就把畫質還回去，一分鐘內不再試
-      if (--this.trial === 0 && this.dtAvg > this.dtWas * 0.85) { this.until = now + 6e4; set(full); }
+      // 降一段沒變快可能只是還跨不過螢幕更新的門檻，再降一段看看；到底了還是沒用（省電模式、30 Hz），就把畫質還回去，一分鐘內不再試
+      if (--this.trial === 0 && this.dtAvg > this.dtWas * 0.93) { if (next > 0) { this.trial = 90; set(next); } else { this.until = now + 6e4; set(0); } }
       return;
     }
-    const bad = wall > 0.0235; this.slow = Math.max(0, this.slow + (bad ? wall : -wall * 0.9)); this.good = bad ? Math.max(0, this.good - wall * 4) : this.good + wall;
-    if (this.dpr < full) { if (this.good > this.need) { this.need = Math.min(120, this.need * 3); set(full); } return; }
-    if (this.good > 60) this.need = 8;
-    if (now < this.until) return;
-    if (this.slow > 0.5 && this.relief()) this.slow = 0;
-    if (this.slow > 1.2 && this.dpr > low) { this.dtWas = this.dtAvg; this.trial = 90; set(low); }
+    const lost = Math.min(0.05, Math.max(0, wall - 1 / 57)); this.slow = Math.max(0, this.slow + lost - wall * 0.05);
+    this.good = lost > 0.004 ? Math.max(0, this.good - wall * 4) : this.good + wall;
+    if (at > 0 && this.good > this.need) { this.need = Math.min(120, this.need * 3); set(at - 1); return; }
+    if (at <= 0 && this.good > 60) this.need = 8;
+    if (now < this.until) { this.slow = 0; return; }
+    if (this.slow > 0.15 && this.relief()) this.slow = 0;
+    if (this.slow > 0.4 && next > 0) { this.dtWas = this.dtAvg; this.trial = 90; set(next); }
   }
   private drawGuide() {
     const h = this.hold!, it = this.items[h.i], tk = it.track;
