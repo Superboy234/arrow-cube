@@ -1,6 +1,11 @@
 import './style.css';
 import { Stage } from './render/scene.ts';
-import { generate, type Level } from './core/gen.ts';
+import { chart, mirror, type Chart } from './core/chart.ts';
+import { Duel } from './rhythm.ts';
+import { before, plan, ROWS, type Attack } from './core/assault.ts';
+import { burst, Callouts } from './callout.ts';
+import { clears } from './core/twist.ts';
+import { generate, type Level, type Spec } from './core/gen.ts';
 import { backRay, tailDir } from './core/topo.ts';
 import { CHAPTER, genOf, KINDS, MOD, MODS, dailyRef, dayKey, freeRef, journeyKind, journeyRef, parseRef, refKey, rushRef, specFor, type Kind, type Ref } from './core/levels.ts';
 import { LAIR, THEMES } from './themes.ts';
@@ -14,24 +19,29 @@ import { ACTIONS, actionOf, bind, bindable, keyOf, label, type Action } from './
 import { MEDALS } from './medals.ts';
 import { Dizzy, GOLD_ODDS, GUEST_ODDS, Guest, snow } from './eggs.ts';
 import { haptics, hapticKind } from './haptics.ts';
-import { data, persist, wipe, backup, restore, PREFS } from './store.ts';
+import { data, noDisk, persist, sync, wipe, backup, restore, PREFS, type SaveMode } from './store.ts';
 import { t, type Key } from './i18n.ts';
+import { isReady, prepare, take } from './maker.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
-const ui = $('#ui'), canvas = $<HTMLCanvasElement>('#c'), field = $<HTMLLabelElement>('#field'), badges = $('#badges'), live = $('#live');
+const ui = $('#ui'), canvas = $<HTMLCanvasElement>('#c'), field = $<HTMLLabelElement>('#field'), badges = $('#badges'), live = $('#live'), fpsEl = $('#fps');
+let raf = 0, nap = 0, idle = false;
 const S = data.settings;
 const sound = new Sound();
 const back = new Backdrop($<HTMLCanvasElement>('#b'));
 const geo = new Geo($('#bg')), guest = new Guest($('#bg')), dizzy = new Dizzy();
 const fx = $('#fx');
+const calls = new Callouts($('#calls .notes'), $('#calls'));
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 let stage: Stage;
-try { stage = new Stage(canvas); } catch (e) { ui.innerHTML = `<p style="padding:30vh 24px;text-align:center;font-size:19px">${t('noGl')}</p>`; throw e; }
+try { stage = new Stage(canvas); } catch (e) { document.body.classList.remove('boot'); $('#boot').remove(); ui.innerHTML = `<p style="padding:30vh 24px;text-align:center;font-size:19px">${t('noGl')}</p>`; throw e; }
 
 // ── 圖示 ──
 const ic = (d: string, c = 'ic') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = {
+  share: 'M12 15V4M8 7.8 12 3.8l4 4M5 12.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6.5', home: 'M4 11.5 12 4.5l8 7M6.5 9.8V19.5h11V9.8', bend: 'M6 20V11a5 5 0 0 1 5-5h7M14 2.2 18.2 6 14 9.8', clock: 'M12 7.5V12l3 2M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16z',
+  bolt: 'M13 3.5 6.5 13.5H11L10.5 20.5 17.5 10.5H13z', day: 'M5 6.5h14V20H5zM5 11h14M8.5 4v4M15.5 4v4', flag: 'M6.5 21V4.5h11L14.8 8.6l2.7 4.1h-11', gem: 'M12 3.5 19.5 12 12 20.5 4.5 12zM12 8.5 15.2 12 12 15.5 8.8 12z',
   gear: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5', go: 'M5 12h13M12 5.5 18.5 12 12 18.5', back: 'M15 5l-7 7 7 7', x: 'M6 6l12 12M18 6 6 18',
   bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5.9 1.1.9 1.7h5.4c0-.6.3-1.2.9-1.7A6 6 0 0 0 12 3z', view: 'M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4M12 12h.01',
   redo: 'M4.5 12a7.5 7.5 0 1 0 2.4-5.5M4 4.5v4.2h4.2', heart: 'M12 20.3C5.2 15.6 3 12.4 3 8.9 3 6.2 5.1 4.2 7.6 4.2c1.8 0 3.4 1 4.4 2.6 1-1.6 2.6-2.6 4.4-2.6 2.5 0 4.6 2 4.6 4.7 0 3.5-2.2 6.7-9 11.4z',
@@ -49,11 +59,16 @@ function applyTheme(chapter: number, lair = !!g && !g.demo && g.ref.mods === MOD
   const base = lair ? LAIR : THEMES.find(x => x.id === S.theme) ?? THEMES[chapter % THEMES.length];
   const th = theme = g && !g.demo && g.ref.mods === MOD.volley ? { ...base, arrows: base.vivid } : base;
   const r = document.documentElement.style;
-  const v: Record<string, string> = { bg0: th.bg[0], bg1: th.bg[1], face: th.face, dot: th.dot, ink: th.ink, soft: th.soft, accent: th.accent, on: th.onAccent, bad: th.bad, heart: th.id === 'persimmon' ? '#fff4e0' : th.bad, star: th.dark ? th.accent : '#eba417' };
+  const v: Record<string, string> = { bg0: th.bg[0], bg1: th.bg[1], face: th.panel ?? th.face, dot: th.dot, ink: th.ink, soft: th.soft, accent: th.accent, on: th.onAccent, bad: th.bad, heart: th.id === 'persimmon' ? '#fff4e0' : th.id === 'harbor' ? '#ff6378' : th.bad, star: th.dark ? th.accent : '#eba417',
+    // 別改用 light-dark()：建置時會被改寫成吃不到這裡設的 color-scheme
+    danger: th.dark ? 'color-mix(in srgb, var(--bad) 26%, var(--ink))' : th.bad, disc: th.dark ? 'color-mix(in srgb, var(--ink) 13%, var(--face))' : 'var(--face)',
+    // 沒拿到的星星、用完的心：亮色主題要往深處混，不然會化在天空裡
+    empty: th.dark ? 'color-mix(in srgb, var(--dot) 70%, var(--face))' : 'color-mix(in srgb, var(--dot) 84%, var(--ink))' };
   for (const k in v) r.setProperty('--' + k, v[k]);
   r.colorScheme = th.dark ? 'dark' : 'light';
   $<HTMLMetaElement>('meta[name=theme-color]').content = th.bg[0];
   stage.setTheme(th); back.setTheme(th.id, th); geo.set(S.bg, th);
+  try { localStorage.setItem('arrow-cube-look', JSON.stringify({ t: t('tagline'), v: Object.fromEntries(['--bg0', '--bg1', '--ink', '--soft', '--accent', 'color-scheme'].map(k => [k, r.getPropertyValue(k)])) })); } catch { /* 下次開場用預設色 */ }
 }
 const chapterOf = (r: Ref) => (r.mode === 'journey' ? Math.floor((r.n - 1) / CHAPTER) : r.mode === 'daily' || r.mode === 'rush' ? r.n % 5 : KINDS.indexOf(r.kind));
 /** 遊玩時不讓螢幕自動關掉 */
@@ -64,13 +79,17 @@ async function keepAwake() {
   if (wake || waking || !navigator.wakeLock) return;
   waking = true; try { const w = await navigator.wakeLock.request('screen'); w.addEventListener('release', () => { if (wake === w) wake = null; }); if (want()) wake = w; else void w.release(); } catch { /* 省電模式會拒絕 */ } waking = false;
 }
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+/** 系統的「減少動態」變了就跟著變；沒變就尊重玩家自己的開關 */
+function followSystem() { if (still.matches === S.sys) return; S.sys = S.calm = still.matches; applySettings(); persist(); }
+still.addEventListener('change', followSystem);
 function applySettings() {
   stage.sense = S.sense; stage.glide = S.glide; stage.setGlass({ dim: 0.94, mid: 0.86, clear: 0.72 }[S.glass] ?? 0.86); stage.setQuality(S.quality); keepAwake();
   for (const [c, on] of [['no-np', !S.np], ['no-cb', !S.combo]] as const) document.body.classList.toggle(c, on);
   sound.volumes(S.music, S.sfx); haptics.on = S.haptic; stage.calm = S.calm; stage.setSkin(S.skin);
-  back.setCalm(S.calm); back.setPaused(S.bg !== 'scene'); $('#b').style.display = S.bg === 'scene' ? '' : 'none';
+  fpsEl.hidden = !S.fps; wakeUp(); back.setEco(S.quality === 'save'); back.setCalm(S.calm); back.setPaused(S.bg !== 'scene'); $('#b').style.display = S.bg === 'scene' ? '' : 'none';
   document.body.classList.toggle('calm', S.calm);
-  document.documentElement.lang = S.lang === 'zh' ? 'zh-Hant' : 'en';
+  document.documentElement.lang = S.lang === 'zh' ? 'zh-Hant' : 'en'; document.title = t('title');
   if (S.haptic && hapticKind === 'tick') field.htmlFor = 'sw'; else field.htmlFor = 'none';
 }
 
@@ -86,6 +105,12 @@ interface Game {
   /** tone：目前連發的顏色；combo：同色連發數 */
   /** 這一局的金箭，-1 為沒有 */
   gold: number;
+  /** 核心戰：打到第幾段、完美的比例、同一段續了幾次、悄悄降了幾級 */
+  block: number; perfect: number; tries: number; eased: number;
+  /** 原本的盤面（Boss 會改路）、被核心震回來幾次、這一局擊破幾面 */
+  base: Level; knocks: number; broke: number;
+  /** 極限 Boss 復活後是 1；掉過幾顆心、反擊幾次 */
+  round: number; hurt: number; /** 復活前那幾層的箭數 */ extra: number;
   /** quick：短時間內連續出手，只影響音高 */
   quick: number; lastFly: number;
   /** 連擊：COMBO_S 秒內接著放走就累加，撞到歸零 */
@@ -95,7 +120,6 @@ interface Game {
   /** Boss 出招：集氣（0..1，-1 為還沒開打）、喘息剩幾秒、進行中的招、第幾招、這一局說明過的招 */
   charge: number; stun: number; atk: Attack | null; turn: number; told: Record<string, boolean>;
   /** 核心階段的拍位，每四拍光圈貼上一次 */
-  pos: number;
   tone: number; combo: number; best: number; over: boolean;
 }
 type Skill = 'volley' | 'reverse';
@@ -119,13 +143,14 @@ function songFor(r: Ref): TrackId {
   tune = { key, id }; return id;
 }
 function floater(text: string, x: number, y: number, cls = '') {
-  const e = document.createElement('b'); e.textContent = text; e.className = cls; e.style.left = Math.max(50, Math.min(innerWidth - 50, x)) + 'px'; e.style.top = Math.max(110, y) + 'px';
+  const e = document.createElement('b'); e.textContent = text; e.className = cls; e.style.left = Math.max(50, Math.min(W - 50, x)) + 'px'; e.style.top = Math.max(110, y) + 'px';
   fx.append(e); setTimeout(() => e.remove(), 1000);
   while (fx.childElementCount > 8) fx.firstElementChild!.remove();
 }
 /** 清空一面：字印在那一面上，跟著方塊轉。Boss 的裡層還有箭，看不到的面也一樣，改放在方塊上方 */
 let stamps: { el: HTMLElement; n: number }[] = [];
 function stamp(n: number, boss: boolean) {
+  if (boss) { calls.big('face', t('faceBrk'), { keep: 1e9, steps: [2, 4, 6, 9] }, g.broke); return; }
   const e = document.createElement('div'); e.className = 'stamp'; e.innerHTML = `<span>${t(boss ? 'faceBrk' : 'faceClr')}</span>`;
   const m = boss ? null : stage.faceMatrix(n);
   // 字寬約佔這一面的七成
@@ -140,7 +165,7 @@ function setup(ref: Ref, level: Level, demo: boolean): Game {
   level.arrows.forEach((a, i) => a.cells.forEach(c => (occ[c] = i)));
   const faces: number[] = new Array(6 * (level.spec.nest?.length ?? 1)).fill(0);
   if (level.topo.shape.kind === 'box') level.arrows.forEach((_, i) => facesOf(level, i).forEach(n => faces[n]++));
-  return { ref, level, demo, occ, faces, gold: -1, energy: 0, quick: 0, lastFly: -9e9, hits: 0, topHits: 0, core: 0, charge: -1, stun: 0, atk: null, turn: 0, told: {}, pos: 0, skill: null, pick: [], tone: -1,
+  return { ref, level, demo, occ, faces, gold: -1, energy: 0, quick: 0, lastFly: -9e9, hits: 0, topHits: 0, core: 0, charge: -1, stun: 0, atk: null, turn: 0, told: {}, block: 0, perfect: 0, tries: 0, eased: 0, base: level, knocks: 0, broke: 0, round: 0, hurt: 0, extra: 0, skill: null, pick: [], tone: -1,
     backs: level.arrows.map(a => ({ dir: tailDir(level.topo, a.cells), ray: backRay(level.topo, a.cells, level.spec.wrap) })), gone: new Set(), failed: new Set(), hearts: 3, ms: 0, hints: 0, revived: false, combo: 0, best: 0, over: false };
 }
 /** 箭壓著哪些面；巢狀方塊以 層*6+面 編號 */
@@ -168,35 +193,50 @@ const isFree = (i: number) => !g.gone.has(i) && !covered(i) && !locked(i) && !bl
 const canReverse = (i: number) => !g.gone.has(i) && !locked(i) && mate(i) < 0 && !isFree(i) && !!g.backs[i].ray?.every(c => g.occ[c] < 0);
 
 /** 還能續玩的進度；產生器改版後的舊進度不算 */
-const saved = () => { const s = data.save, r = s && parseRef(s.key); return s && r && s.gen === genOf(r) ? s : null; };
+const saved = (m: SaveMode) => { const s = data.saves[m], r = s && parseRef(s.key); return s && r && s.gen === genOf(r) && (m !== 'daily' || s.key === refKey(dailyRef())) ? s : null; };
+/** 首頁主按鈕要接的那一局：旅程優先 */
+const resumable = () => { const s = saved('journey') ?? saved('daily') ?? saved('free'); return s && parseRef(s.key); };
 function store() {
-  if (g.demo || rush) { persist(); return; }
-  data.save = g.over || (!g.gone.size && g.hearts === 3) ? null
-    : { key: refKey(g.ref), gone: [...g.gone], failed: [...g.failed], hearts: g.hearts, ms: g.ms, hints: g.hints, revived: g.revived, gen: genOf(g.ref), gold: g.gold, energy: g.energy, tone: g.tone, combo: g.combo };
+  if (g.demo || rush) { bankRush(); persist(); return; }
+  const m = g.ref.mode as SaveMode;
+  const out = g.over && g.hearts <= 0; // 沒心時關掉頁面，回來就當作選了補滿愛心
+  if ((g.over && !out) || (!g.gone.size && g.hearts === 3)) delete data.saves[m];
+  else data.saves[m] = { key: refKey(g.ref), gone: [...g.gone], failed: [...g.failed], hearts: out ? 3 : g.hearts, ms: g.ms, hints: g.hints, revived: g.revived || out, gen: genOf(g.ref), gold: g.gold, energy: g.energy, tone: g.tone, combo: g.combo, ...(g.block && { block: g.block }), ...(g.knocks && { knocks: g.knocks }), ...(g.round && { round: g.round }), ...(g.hurt && { hurt: g.hurt }) };
   persist();
 }
 
+/** 按下首頁到首頁的方塊換上之間，g 還是上一局；延後執行的事都要先問一聲「還在這一局嗎」 */
+let leaving = false;
+const here = (x: Game) => g === x && !leaving;
+/** 換場的淡出期間，畫面上還是上一關，這時不能出手也不能要提示 */
+const ready = () => stage.level === g.level && !leaving;
 async function swap(fn: () => void) {
   const me = ++busySwap;
   canvas.classList.add('dim'); badges.innerHTML = ''; badgeEls = []; chains = [];
-  await wait(S.calm ? 0 : 170);
+  // 第一次沒有東西要淡出，讓首頁先畫出來就好
+  await (stage.level ? wait(S.calm ? 0 : 170) : new Promise(r => requestAnimationFrame(() => setTimeout(r))));
   if (me !== busySwap) return;
   fn();
   canvas.classList.remove('dim');
 }
 
-function insets() {
-  const land = innerHeight <= 480 && innerWidth > innerHeight, safe = safeArea();
-  if (g?.demo) {
-    if (land) stage.setInsets(8, 8, innerWidth * 0.17, Math.min(380, innerWidth * 0.44) + 24);
-    else if ($('[data-k=look]', ui) && innerWidth < 620) stage.setInsets(14 + safe.t, $('.sheet', ui).offsetHeight + 6);
-    else stage.setInsets(138 + safe.t, 236 + safe.b);
-    return;
+function insets(glide = false) {
+  const wide = innerWidth > innerHeight, land = innerHeight <= 480 && wide, safe = safeArea(), s = $('.sheet', ui), res = s && $('.res', s);
+  // 結算與外觀：面板在旁邊或下面，方塊讓到剩下空間的正中央。用 offset 量，進場動畫的位移才不會算進去
+  if (s && (res || $('[data-k=look]', s))) {
+    const k = land ? 12 : 60;
+    if (land || wide && innerWidth >= 700) { stage.setInsets(k + safe.t, k + safe.b, 0, innerWidth - s.offsetLeft + 10); return; }
+    if (!wide) { stage.setInsets((!res ? 24 : innerHeight > 620 ? 76 : 50) + safe.t, innerHeight - s.offsetTop + ($('.stars,.hearts3,.cup', s) ? 50 : 10)); return; }
   }
-  const res = $('.sheet .res', ui)?.closest<HTMLElement>('.sheet');
-  if (res && !land && innerWidth < 620) stage.setInsets(84 + safe.t, res.offsetHeight + 6);
-  else if (land) stage.setInsets(58 + safe.t, 8 + safe.b);
-  else stage.setInsets(84 + safe.t, 104 + safe.b);
+  // 核心戰：核心讓到上面，下面留給音符
+  if (g?.core && !g.over && duel.on || glide && document.body.classList.contains('duel')) { const k = wide ? 0.5 : 0.53; stage.slideTo((land ? 26 : 84) + safe.t, innerHeight * k + safe.b); return; }
+  if (g?.demo) {
+    // 桌機首頁：選單在右欄（400＋左右留白），方塊佔左邊；數字跟 style.css 最後一段對著
+    const m = Math.max(0, (innerWidth - 1240) / 2);
+    if (land) stage.setInsets(8, 8, innerWidth * 0.17, Math.min(380, innerWidth * 0.44) + 24);
+    else if (wide && innerWidth >= 1000 && innerHeight >= 560) stage.setInsets(56, 56, m + 24, m + 472);
+    else stage.setInsets(138 + safe.t, 236 + safe.b);
+  } else { const set = (a: number, b: number) => (glide ? stage.slideTo(a, b) : stage.setInsets(a, b)); if (land) set(8 + safe.t, 8 + safe.b); else set(84 + safe.t, 104 + safe.b); }
 }
 function safeArea() {
   const d = document.createElement('div');
@@ -212,90 +252,111 @@ function streak() {
   while (data.daily[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
+const demoSpec = (): Spec => ({ shape: { kind: 'box', a: 5, b: 5, c: 5 }, wrap: 0, len: [3, 8], bend: 0.5, hard: 0.3, locks: 0, links: 0, turns: 0, seed: (Math.random() * 1e9) | 0 });
+let demo = demoSpec(); prepare(demo);
 function loadDemo() {
-  g = setup(freeRef('cube', 0), generate({ shape: { kind: 'box', a: 5, b: 5, c: 5 }, wrap: 0, len: [3, 8], bend: 0.5, hard: 0.3, locks: 0, links: 0, turns: 0, seed: (Math.random() * 1e9) | 0 }), true);
+  leaving = false; g = setup(freeRef('cube', 0), take(demo), true); prepare(demo = demoSpec());
   insets(); stage.load(g.level, g.gone); stage.autoSpin = S.calm ? 0 : 0.28; demoAt = performance.now() + 1800;
 }
+/** 首頁畫的是哪一天的每日 */
+let homeDay = '';
 /** 新版已經就緒，等回首頁時換上 */
 let stale = false;
 function goHome() {
   if (stale) { location.reload(); return; }
-  closeSheet(); setCoach(null); rush = null; guest.leave(); snow($('#bg'), !S.calm); award(); fx.innerHTML = ''; music.home(); back.setProgress(0.6); geo.setProgress(0.6);
-  const s = saved(), r = s && parseRef(s.key), today = data.daily[dayKey()], k = streak();
+  leaving = true;
+  homeDay = dayKey(); closeSheet(); setCoach(null); sound.clear(); bankRush(); rush = null; guest.leave(); snow($('#bg'), !S.calm); award(); fx.innerHTML = ''; calls.reset(); music.home(); back.setProgress(0.6); geo.setProgress(0.6);
+  const r = resumable(), today = data.daily[dayKey()], k = streak();
   const mainRef = r ?? journeyRef(data.next);
   const label = mainRef.mode === 'journey' ? t('level', { n: mainRef.n }) : mainRef.mode === 'daily' ? t('daily') : t(mainRef.kind);
-  ui.innerHTML = `<main class="home"><header><div><h1 class="logo">箭頭方塊${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t('tagline')}</p><button class="ver" data-a="log" aria-label="${t('log')} v${VERSION}">v${VERSION}${data.ver === VERSION ? '' : '<i></i>'}</button></div>
+  ui.innerHTML = `<main class="home"><header><div><h1 class="logo">${t('name')}${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t(noDisk() ? 'noSave' : 'tagline')}</p><button class="ver" data-a="log" aria-label="${t('log')} v${VERSION}">v${VERSION}${data.ver === VERSION ? '' : '<i></i>'}</button></div>
     <div class="acts"><button class="round" data-a="music" aria-label="${t('musicMenu')}">${ic(Music.icon)}</button><button class="round" data-a="settings" aria-label="${t('settings')}">${ic(I.gear)}</button></div></header>
-    <nav><button class="go" data-a="play"><span>${label}<small>${s ? t('resume') : t(mainRef.mods ? modKey(mainRef.mods) : mainRef.kind)}</small></span>${ic(I.go)}</button>
-    <div class="tri"><button data-a="daily">${t('daily')}<small>${today ? t('done') : k ? t('streak', { n: k }) : t(dailyRef().kind)}</small></button>
+    <nav><button class="go" data-a="play"><span>${label}<small>${r ? t('resume') : t(mainRef.mods ? modKey(mainRef.mods) : mainRef.kind)}</small></span>${ic(I.go)}</button>
+    <div class="tri"><button data-a="daily">${t('daily')}<small>${saved('daily') ? t('resume') : today ? t('done') : k ? t('streak', { n: k }) : t(dailyRef().kind)}</small></button>
     <button data-a="rush">${t('rush')}<small>${data.stats.rush ? t('rushD', { n: data.stats.rush }) : t('rush0')}</small></button><button data-a="free">${t('free')}<small>${t('freeD')}</small></button>
     <button data-a="levels">${t('levels')}<small>★ ${starSum()}</small></button><button data-a="look">${t('look')}<small>${t(S.skin as Key)}</small></button>
     <button data-a="medals">${t('career')}<small>${t('medals')} ${MEDALS.filter(m => data.medals[m.id]).length}/${MEDALS.length}</small></button></div></nav></main>`;
   applyTheme(Math.floor((data.next - 1) / CHAPTER), false); // 這時 g 還是上一局
-  void swap(loadDemo);
+  void swap(loadDemo); for (const r of [mainRef, dailyRef()]) prepare(specFor(r));
 }
 
 const modKey = (m: number) => (m ? 'm' + (MODS.find(k => MOD[k] === m) ?? '0') : 'm0') as Key;
 
 // ── 開局 ──
+/** 自選的下一題：先抽好種子才能先備題；用掉就換新的 */
+let dealt: Ref | null = null;
+const deal = (kind: Kind, diff: number, mods: number) => { if (dealt?.kind !== kind || dealt.diff !== diff || dealt.mods !== mods) dealt = freeRef(kind, diff, mods); return dealt; };
+const nextRef = (r: Ref) => (r.mode === 'journey' ? journeyRef(r.n + 1) : r.mode === 'rush' ? rushRef(r.seed, r.n + 1) : r.mode === 'free' ? deal(r.kind, r.diff, r.mods) : journeyRef(data.next));
 function start(ref: Ref, fresh = false) {
-  closeSheet(); setCoach(null); fx.innerHTML = '';
+  closeSheet(); setCoach(null); fx.innerHTML = ''; calls.reset(); sound.clear();
   if (ref.mode !== 'rush') rush = null;
-  result = ''; const level = generate(specFor(ref)), save = saved();
+  if (dealt?.seed === ref.seed) dealt = null;
+  result = ''; const save = ref.mode === 'rush' ? null : saved(ref.mode), back2 = !fresh && save?.key === refKey(ref) && !!save.round, level = take(back2 ? roundSpec(ref) : specFor(ref));
   const wasHome = !g || g.demo;
-  g = setup(ref, level, false); g.energy = ref.mods === MOD.reverse ? MAX_EN : ref.mods === MOD.volley ? 1 : 0; sel = -1;
+  leaving = false; g = setup(ref, level, false); g.energy = ref.mods === MOD.reverse ? MAX_EN : ref.mods === MOD.volley ? 1 : 0; sel = -1;
   if (!fresh && save && save.key === refKey(ref)) {
     g.gold = save.gold ?? -1; g.energy = save.energy ?? g.energy; g.tone = save.tone ?? -1; g.combo = save.combo ?? 0;
     save.gone.forEach(i => { if (level.arrows[i]) { g.gone.add(i); facesOf(level, i).forEach(n => g.faces[n]--); level.arrows[i].cells.forEach(c => (g.occ[c] = -1)); } });
     save.failed.forEach(i => g.failed.add(i));
-    g.hearts = save.hearts > 0 ? save.hearts : 3; g.ms = save.ms; g.hints = save.hints; g.revived = save.revived;
+    g.hearts = save.hearts > 0 ? save.hearts : 3; g.ms = save.ms; g.hints = save.hints; g.revived = save.revived; g.block = save.block ?? 0; g.knocks = save.knocks ?? 0; g.round = save.round ?? 0; if (g.round) g.extra = take(specFor(ref)).arrows.length; g.hurt = save.hurt ?? 0;
   } else if (!rush) {
-    data.save = null; persist();
+    delete data.saves[ref.mode as SaveMode]; persist();
     if (!ref.mods && Math.random() < GOLD_ODDS) g.gold = (Math.random() * level.arrows.length) | 0;
   }
-  if (wasHome && history.state !== 'game') history.pushState('game', '');
-  const title = ref.mode === 'journey' ? t('level', { n: ref.n }) + (ref.mods ? `・${t(modKey(ref.mods))}` : '') : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}・${t(('d' + ref.diff) as Key)}`;
+  if (wasHome && history.state !== 'game' && !popping) history[history.state === 'sheet' ? 'replaceState' : 'pushState']('game', '');
+  const title = ref.mode === 'journey' ? t('level', { n: ref.n }) + (ref.mods ? `${dot()}${t(modKey(ref.mods))}` : ref.kind !== 'cube' ? `${dot()}${t(ref.kind)}` : '') : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}${dot()}${t(('d' + ref.diff) as Key)}`;
   const tool = (a: string, i: string, k: Key) => `<button data-a="${a}"><span class="round">${ic(i)}</span>${t(k)}</button>`;
   ui.innerHTML = `<div class="hud"><div class="top"><button class="round" data-a="home" aria-label="${t('home')}">${ic(I.back)}</button><div class="mid">${title}<small id="left"></small></div><div class="hearts" id="hearts" role="img"></div></div>
-    ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${level.spec.nest.map(() => '<b><i></i><u></u></b>').join('')}<b class="core"><i></i><u></u></b></div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${t(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
+    ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${hpBar(level)}</div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${t(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
     <div class="tools">${tool('restart', I.redo, 'restart')}${tool('hint', I.bulb, 'hint')}${ref.mods === MOD.volley || ref.mods === MOD.reverse ? `<div class="skills">${ref.mods === MOD.volley ? tool('volley', I.volley, 'volley') : tool('reverse', I.reverse, 'reverse')}<div class="en" id="en" role="img"></div></div>` : tool('view', I.view, 'view')}</div></div>`;
   applyTheme(chapterOf(ref)); dizzy.reset(); guest.leave();
   if (!rush && !level.layer && Math.random() < GUEST_ODDS) guest.invite(theme.id);
   sound.play(songFor(ref)); armed = -1; keepAwake(); paintHud(); paintRun(); paintEnergy();
   const game = g;
   void swap(() => {
-    insets(); stage.autoSpin = 0; stage.load(level, g.gone);
+    insets(); stage.autoSpin = 0; stage.load(level, g.gone); back.fresh();
     g.failed.forEach(i => { if (!g.gone.has(i)) stage.markFailed(i); });
     stage.setProgress(g.gone.size / level.arrows.length);
     if (rush) rush.hold = performance.now() + (S.calm ? 100 : 700);
-    makeBadges(); 
-    setTimeout(() => { if (g !== game) return; if (level.layer && g.gone.size === level.arrows.length) showCore(); else intro(); }, S.calm ? 50 : 800);
+    makeBadges(); live.textContent = `${title}${dot()}${rush ? t('rushTip') : t('left', { n: level.arrows.length - g.gone.size })}`;
+    setTimeout(() => { if (here(game)) prepare(specFor(nextRef(ref))); }, 1500);
+    setTimeout(() => { if (!here(game)) return; if (level.layer && g.gone.size === level.arrows.length) showCore(); else intro(); }, S.calm ? 50 : 800);
   });
 }
+const hpBar = (l: Level) => l.spec.nest!.map(() => '<b><u></u><i></i></b>').join('') + '<b class="core"><u></u><i></i></b>';
 let leftShown = '';
 /** 剩幾支；開了計時就接在後面 */
 function paintLeft() {
   const el = $('#left', ui); if (!el) return;
-  const s = (rush ? `${t('score')} ${rush.score}` : g.core ? t('coreHit') : t('left', { n: g.level.arrows.length - g.gone.size })) + (S.clock && !rush ? `・${clock(g.ms)}` : '');
+  const s = (rush ? `${t('score')} ${rush.score}` : g.core || (g.level.layer && g.gone.size === g.level.arrows.length) ? t('core') : t('left', { n: g.level.arrows.length - g.gone.size })) + (S.clock && !rush ? `${dot()}${clock(g.ms)}` : '');
   if (s !== leftShown || !el.textContent) el.textContent = leftShown = s;
 }
 function paintHud(pop = false) {
   const n = g.level.arrows.length, left = n - g.gone.size;
   paintLeft();
   const h = $('#hearts');
-  h.setAttribute('aria-label', S.zen ? '∞' : t('hearts', { n: g.hearts }));
+  if (!rush) h.setAttribute('aria-label', S.zen ? '∞' : t('hearts', { n: g.hearts }));
   if (rush) { h.innerHTML = '<span id="clock"></span>'; paintClock(); } else h.innerHTML = S.zen ? `<span style="color:var(--soft);font-size:24px;padding-right:8px">∞</span>` : [0, 1, 2].map(i => `<svg viewBox="0 0 24 24" class="${i < g.hearts ? '' : 'off'} ${pop && i === g.hearts ? 'pop' : ''}"><path d="${I.heart}"/></svg>`).join('');
   const hp = $('#hp', ui);
   if (hp) {
     // 每層一段血條，由外層開始扣
     const L = g.level.layer!, all: number[] = [], rest: number[] = []; L.forEach((l, i) => { all[l] = (all[l] ?? 0) + 1; rest[l] = (rest[l] ?? 0) + (g.gone.has(i) ? 0 : 1); });
-    [...hp.children].forEach((e, l) => { const w = `scaleX(${l < all.length ? rest[l] / all[l] : g.over ? 0 : (g.core || CORE) / CORE})`; for (const x of e.children) (x as HTMLElement).style.transform = w; }); hp.setAttribute('aria-label', t('left', { n: left }));
+    [...hp.children].forEach((e, l) => { const w = `scaleX(${l < all.length ? rest[l] / all[l] : g.over ? 0 : (g.core || CORE) / CORE})`; for (const x of e.children) (x as HTMLElement).style.transform = w; segment(e as HTMLElement, l < all.length ? rest[l] / all[l] : g.over || g.core ? 1 - (g.over ? 1 : 0) : 1, l, all.length ? rest.findIndex(x => x > 0) : 0, l === all.length); }); hp.setAttribute('aria-label', t('left', { n: left }));
   } else $('#prog').style.transform = `scaleX(${g.gone.size / n})`;
   if (g.level.layer) sound.setPhase(phase());
   sound.setIntensity(rush ? 0.75 : g.core ? 1 : g.level.layer ? 0.38 + (g.gone.size / n) * 0.6 : 0.08 + (g.gone.size / n) * 0.92);
   stage.setProgress(g.gone.size / n); back.setProgress(g.gone.size / n); geo.setProgress(g.gone.size / n);
 }
-function paintClock() { const c = $('#clock', ui); if (c && rush) { c.textContent = (Math.max(0, rush.left) / 1000).toFixed(rush.left < 10000 ? 1 : 0); c.classList.toggle('hurry', rush.left < 10000); } }
+/** 血條一段：變短就震一下，歸零那一刻整段炸開 */
+const hpWas = new WeakMap<Element, number>();
+function segment(e: HTMLElement, v: number, l: number, at: number, core: boolean) {
+  const was = hpWas.get(e); hpWas.set(e, v); e.classList.toggle('broke', !v); e.classList.toggle('now', core ? g.core > 0 : l === at); e.classList.toggle('low', !!v && v < 0.3 && !core);
+  if (was === undefined || was === v) return; if (!v && !core) { sound.shatter(1); stage.quakeBy(0.7); haptics.smash(); } if (S.calm) return; const hp = e.parentElement!, kick = (c: string) => { hp.classList.remove('hit', 'crash'); void hp.offsetWidth; hp.classList.add(c); };
+  if (v > was) { e.classList.remove('grow'); void e.offsetWidth; e.classList.add('grow'); return; }
+  if (v) { kick('hit'); return; }
+  kick('crash'); burst(e.getBoundingClientRect(), core ? theme.accent : theme.bad, fx, core ? 34 : 24);
+}
+function paintClock() { const c = $('#clock', ui); if (c && rush) { const n = Math.ceil(rush.left / 1000), l = t('secs', { n: n > 30 ? 60 : n > 10 ? 30 : n > 5 ? 10 : 5 }), h = $('#hearts'); if (h.getAttribute('aria-label') !== l) h.setAttribute('aria-label', l); c.textContent = (Math.max(0, rush.left) / 1000).toFixed(rush.left < 10000 ? 1 : 0); c.classList.toggle('hurry', rush.left < 10000); } }
 function paintEnergy(pop = false) {
   const e = $('#en', ui); if (!e) return;
   e.innerHTML = Array.from({ length: MAX_EN }, (_, i) => `<i class="${i < g.energy ? 'yes' : ''} ${pop && i === g.energy - 1 ? 'new' : ''}"></i>`).join('');
@@ -318,22 +379,24 @@ function earn() {
 const COMBO_S = 3, TIERS = [5, 10, 20, 35];
 const tier = (n: number) => TIERS.filter(x => n >= x).length;
 let hotT = 0;
-function hot(on: boolean) { clearTimeout(hotT); const h = $('.hud', ui); h?.classList.toggle('hot', on); if (on) hotT = window.setTimeout(() => h?.classList.remove('hot'), COMBO_S * 1000 + 100); }
+/** 核心戰的長音與休息段比較久，連擊等得也久 */
+const hold = () => (g.core ? 7 : COMBO_S);
+function hot(on: boolean) { clearTimeout(hotT); const h = $('.hud', ui); h?.classList.toggle('hot', on); if (on) hotT = window.setTimeout(() => h?.classList.remove('hot'), hold() * 1000 + 100); }
 function hitCombo(n: number) {
   const was = tier(g.hits); g.hits += n; g.topHits = Math.max(g.topHits, g.hits); data.stats.hits = Math.max(data.stats.hits, g.hits);
   const k = tier(g.hits), up = k > was, el = $('#cb', ui);
-  stage.combo(g.hits < 2 ? 0 : Math.min(1, 0.12 + g.hits / 35), COMBO_S, up);
+  stage.combo(g.hits < 2 ? 0 : Math.min(1, 0.12 + g.hits / 35), hold(), up);
   if (up) { for (let m = 0; m < Math.min(3, k); m++) setTimeout(() => sound.star(m), m * 70); haptics.face(); }
   hot(g.hits > 1);
-  if (el) el.innerHTML = g.hits > 1 ? `<span class="t${k} ${up ? 'up' : ''}"><b>${g.hits}</b>${t('hits')}<i style="animation-duration:${COMBO_S}s"></i></span>` : '';
+  if (el) el.innerHTML = g.hits > 1 ? `<span class="t${k} ${up ? 'up' : ''}"><b class="fx${k}" data-t="${g.hits}">${g.hits}</b>${t('hits')}<i style="animation-duration:${hold()}s"></i></span>` : '';
 }
-function breakCombo() { if (g.demo) return; g.hits = 0; stage.combo(0, 0, false); const el = $('#cb span', ui); if (el) el.className = 'cut'; hot(false); }
+function breakCombo() { if (g.demo) return; g.hits = g.quick = 0; stage.combo(0, 0, false); const el = $('#cb span', ui); if (el) el.className = 'cut'; hot(false); }
 /** 失誤的代價：一般扣愛心，衝刺扣時間 */
 function penalty() {
   if (rush) { rush.left -= 4000; floater('−4', innerWidth - 60, 120, 'bad'); paintClock(); return; }
   if (S.zen) { store(); return; }
-  g.hearts--; paintHud(true); live.textContent = t('hearts', { n: g.hearts });
-  if (g.hearts <= 0) { g.over = true; store(); setTimeout(lose, 900); } else store();
+  g.hearts--; g.hurt++; paintHud(true); live.textContent = t('hearts', { n: g.hearts });
+  if (g.hearts <= 0) { const me = g; g.over = true; store(); setTimeout(() => { if (here(me)) lose(); }, 900); } else store();
 }
 
 // ── 鎖、鑰匙、鎖鏈的標記 ──
@@ -392,40 +455,45 @@ function placeBadges() {
   }
   for (const { el, i, k } of badgeEls) {
     const c = g.level.arrows[i].cells, p = k === 'link' ? anchor(i) : stage.project(k === 'lock' ? c[Math.max(0, c.length - 2)] : c[0]);
-    el.style.transform = `translate(${p.x}px,${p.y}px) scale(${Math.min(1.2, Math.max(0.72, stage.cellPx / 30))})`;
+    el.style.translate = `${p.x}px ${p.y}px`; el.style.scale = `${Math.min(1.2, Math.max(0.72, stage.cellPx / 30))}`; // 動畫用 scale，寫在 transform 裡位置會被一起縮放
     el.style.opacity = p.front ? '1' : '0';
   }
   const f = $('.finger', ui);
-  if (f && coachCell >= 0) { const p = stage.project(coachCell); f.style.transform = `translate(${p.x}px,${p.y}px)`; f.style.visibility = p.front ? '' : 'hidden'; }
+  if (f && coachCell >= 0) { const p = stage.project(coachCell); f.style.translate = `${p.x}px ${p.y}px`; f.style.visibility = p.front ? '' : 'hidden'; }
 }
 
 // ── 教學 ──
 function setCoach(id: string | null, key?: Key, cell = -1, ttl = 0, up = false) {
-  clearTimeout(coachTimer);
+  clearTimeout(coachTimer); clearTimeout(toastTimer);
   coach = id; coachCell = cell;
   ui.querySelectorAll('.coach,.finger').forEach(e => e.remove());
   if (!id || !key) return;
   $('.hud', ui)?.insertAdjacentHTML('beforeend', `<div class="coach ${up ? 'up' : ''}">${t(key)}</div>`);
-  if (cell >= 0) ui.insertAdjacentHTML('beforeend', '<div class="finger"></div>');
+  if (cell >= 0) ui.insertAdjacentHTML('beforeend', `<div class="finger ${id}"></div>`);
   live.textContent = t(key);
   if (ttl) coachTimer = window.setTimeout(() => setCoach(null), ttl);
   stage.poke();
 }
+/** 標題裡的間隔點：全形的只給中文用 */
+const dot = () => (S.lang === 'zh' ? '・' : ' · ');
 const once = (k: string) => { if (data.seen[k]) return false; data.seen[k] = 1; persist(); return true; };
 const headCell = (i: number) => { const c = g.level.arrows[i].cells; return c[c.length - 1]; };
 function intro() {
   if (g.over || g.demo) return;
   const { ref } = g;
-  if (ref.mods && once(modKey(ref.mods))) setCoach('mode', (modKey(ref.mods) + 'D') as Key, -1, 6500);
+  // 說明提到的按鈕要同時看得到，所以齊發與掉頭放在工具列上方
+  if (ref.mods && once(modKey(ref.mods))) setCoach('mode', ref.mods === MOD.boss ? 'mbossC' : (modKey(ref.mods) + 'D') as Key, -1, 6500, ref.mods === MOD.volley || ref.mods === MOD.reverse);
+  // 先教點，等正面沒得走了再教轉（在 fire 裡）
+  else if (ref.mode === 'journey' && ref.n === 1 && !data.stars[1]) { if (!g.gone.size) setCoach('tap', 'c1', headCell(bestFree(true))); }
+  else if (ref.mode === 'journey' && ref.n === 2 && once('hold')) setCoach('hold', 'c3', headCell(bestFree(true)));
+  else if (rush && !rush.cubes && once('rush')) setCoach('rush', 'rushTip', -1, 4000, true);
   else if (ref.kind === 'cube' && once('cube')) setCoach('spin', 'c4');
-  else if (ref.mode === 'journey' && ref.n === 1 && !g.gone.size) { const i = bestFree(); if (i >= 0) setCoach('tap', 'c1', headCell(i)); }
-  else if (ref.mode === 'journey' && ref.n === 2 && once('hold')) setCoach('hold', 'c3', headCell(bestFree()));
   else if (ref.kind === 'fold' && once('fold')) setCoach('fold', 'c5', -1, 6500);
   else if (stage.cellPx < 25 && hapticKind !== 'none' && once('zoom')) setCoach('zoom', 'c7', -1, 4500);
 }
 
-/** 能走的箭裡，放走後能解放最多其他箭的那一支 */
-function bestFree(): number {
+/** 能走的箭裡，放走後能解放最多其他箭的那一支；front：正面有就只挑正面的 */
+function bestFree(front = false): number {
   let best = -1, bs = -1;
   for (let i = 0; i < g.level.arrows.length; i++) {
     if (!isFree(i)) continue;
@@ -433,7 +501,7 @@ function bestFree(): number {
     let s = 0;
     for (let j = 0; j < g.level.arrows.length; j++) if (j !== i && !g.gone.has(j) && blocker(j)?.by === i) s++;
     if (g.ref.mods === MOD.volley && g.level.arrows[i].color === g.tone) s += 1.6; // 順著目前的連發
-    if (stage.isBox && stage.project(cs[cs.length - 1]).front) s += 0.5;
+    if (stage.isBox && (front ? stage.facing(cs[cs.length - 1]) : stage.project(cs[cs.length - 1]).front)) s += front ? 99 : 0.5;
     if (s > bs) { bs = s; best = i; }
   }
   return best;
@@ -442,7 +510,7 @@ function bestFree(): number {
 // ── 出手 ──
 function tap(i: number) {
   if (g.over || g.gone.has(i)) return;
-  if (g.atk?.kind === 'guard' && g.atk.t > GRACE) { stage.wiggle(i); lashOut('guardHit'); return; }
+  if (shut()) { stage.wiggle(i); lashOut(true); return; }
   if (g.skill) {
     if (!g.pick.includes(i)) { stage.wiggle(i); sound.locked(); haptics.locked(); return; }
     const k = g.skill; g.energy--; arm(null); fire(i, k); return;
@@ -453,40 +521,50 @@ function tap(i: number) {
   }
   // 連動：任一邊被擋，就由被擋的那支去撞
   const j = !blocker(i) && mate(i) >= 0 && blocker(mate(i)) ? mate(i) : i, b = blocker(j);
-  if (b) { breakCombo(); stage.bump(j, b.k, b.by); if (b.k >= (g.level.own?.[j] ?? 1e9)) toast(t('wallT'), true); if (j !== i) { stage.wiggle(i); toast(t('pairStuck'), true); } chainMark(i, 'bad'); if (!g.demo) { g.combo = 0; g.tone = -1; paintRun(); } return; }
+  if (b) { breakCombo(); stage.bump(j, b.k, b.by); if (b.k >= (g.level.own?.[j] ?? 1e9)) toast(t('wallT')); if (j !== i) { stage.wiggle(i); toast(t('pairStuck')); } chainMark(i, 'bad'); if (!g.demo) { g.combo = 0; g.tone = -1; paintRun(); } return; }
   fire(i);
 }
 /** 選技能：亮起可以選的箭；再按一次取消 */
 function arm(k: Skill | null) {
-  if (k && !g.energy) { toast(t(k === 'volley' ? 'noEnergy' : 'noTurns'), true); return; }
+  if (k && !g.energy) { toast(t(k === 'volley' ? 'noEnergy' : 'noTurns')); return; }
   const pick = k ? g.level.arrows.map((_, i) => i).filter(k === 'volley' ? isFree : canReverse) : [];
-  if (k && !pick.length) { toast(t('noReverse'), true); return; }
+  if (k && !pick.length) { toast(t('noReverse')); return; }
   g.skill = k; g.pick = pick; stage.setPick(k ? pick : null); paintEnergy();
   if (k) { sound.press(); setCoach('skill', k === 'volley' ? 'volleyOn' : 'reverseOn', -1, 0, true); if (stage.isBox && !pick.some(i => stage.project(headCell(i)).front)) stage.focus(pick[0]); }
   else setCoach(null);
 }
+/** 等第 i 支箭離開盤面，再過 ms 毫秒做事；late 是它晚幾毫秒起飛。最多多等 0.7 秒，畫面停了也不會卡住 */
+const flying = new Set<{ i: number; go(): void }>();
+function afterExit(i: number, ms: number, late: number, f: () => void) {
+  const w = { i, go() { if (flying.delete(w)) { if (ms) setTimeout(f, ms); else f(); } } };
+  flying.add(w); setTimeout(w.go, 700 + late);
+}
+/** 下一面最早什麼時候亮：同時清掉兩面就錯開 */
+let faceAt = 0;
+/** 最後一支離開：進度條的尖端也跟著往前衝出去 */
+function tip() { const b = $('#prog', ui)?.parentElement; if (b && !S.calm) { b.classList.add('out'); setTimeout(() => b.classList.remove('out'), 420); } }
 function fire(i: number, how: Skill | 'tap' = 'tap') {
-  const { level } = g, { arrows } = level, color = arrows[i].color, cleared: number[] = [], was = g.combo;
+  const { level } = g, { arrows } = level, color = arrows[i].color, cleared: [number, number][] = [], was = g.combo, flown = new Map<number, number>(); let struck = false;
   const cells = arrows[i].cells, at = stage.project(cells[how === 'reverse' ? 0 : cells.length - 1]);
   const now = performance.now(); if (now - g.lastFly > COMBO_S * 1000) g.hits = 0;
-  g.quick = now - g.lastFly < 1700 ? g.quick + 1 : 1; g.lastFly = now;
+  g.quick = now - g.lastFly < COMBO_S * 1000 ? g.quick + 1 : 1; g.lastFly = now;
   let n = 0;
   const go = (k: number, delay: number) => {
     if (how !== 'reverse' && level.rays[k].some(c => level.topo.bend[c] >= 0)) data.stats.bends++;
     if (k === g.gold) { data.stats.gold++; stage.sparkle(k); [0, 1, 2].forEach(m => setTimeout(() => sound.star(m), 90 + m * 110)); }
-    g.gone.add(k); for (const c of arrows[k].cells) g.occ[c] = -1;
+    g.gone.add(k); flown.set(k, delay + (how === 'reverse' ? 260 : 0)); for (const c of arrows[k].cells) g.occ[c] = -1;
     const b = g.backs[k];
     stage.launch(k, { delay, streak: ++n && Math.min(8, g.ref.mods === MOD.volley ? (color === g.tone ? was : 0) + n : g.quick), back: how === 'reverse' ? { dir: b.dir, ray: b.ray! } : undefined });
-    if (stage.isBox) for (const f of facesOf(level, k)) if (!--g.faces[f]) cleared.push(f);
+    if (stage.isBox) for (const f of facesOf(level, k)) if (!--g.faces[f]) cleared.push([f, k]);
   };
   if (how === 'volley') {
     // 一波走完讓出路來，同色的下一波接著走
     for (let wave = 0, at0 = 0; ; wave++) {
       const ids = arrows.map((_, k) => k).filter(k => arrows[k].color === color && isFree(k));
       if (!ids.length) break;
-      ids.forEach((k, m) => go(k, at0 + m * 70)); at0 += ids.length * 70 + 240;
+      ids.forEach((k, m) => { const d = at0 + m * 70; go(k, d); const c = n, me = g; if (ids.length < 15 || m % 2 === 0) setTimeout(() => { if (g === me) sound.fly(c, arrows[k].cells.length, 0); }, d); }); at0 += ids.length * 70 + 240;
     }
-    sound.pair(n); data.stats.volley = Math.max(data.stats.volley, n); haptics.fly(6);
+    data.stats.volley = Math.max(data.stats.volley, n); haptics.fly(6);
   } else {
     go(i, 0); if (how === 'tap' && mate(i) >= 0 && !g.gone.has(mate(i))) go(mate(i), 0);
   }
@@ -494,141 +572,244 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   if (how === 'reverse') { sound.pierce(); data.stats.reverses++; haptics.fly(3); }
   else if (how === 'tap') {
     if (n > 1) { sound.pair(g.quick); data.stats.pairs++; } // pair 本身已含起飛聲
-    else sound.fly(g.quick, level.rays[i].length + cells.length, (at.x / innerWidth) * 1.6 - 0.8);
+    else sound.fly(g.quick, level.rays[i].length + cells.length, (at.x / W) * 1.6 - 0.8);
     haptics.fly(g.quick);
   }
   back.pulse('launch', Math.min(0.8, 0.3 + n * 0.08), at.x, at.y);
   if (g.demo) return;
   hitCombo(n);
   if (level.layer) {
-    if (g.charge < 0) g.charge = 0;
-    const a = g.atk; if (a?.kind === 'mark') { a.ids = a.ids.filter(k => !g.gone.has(k)); if (!a.ids.length) counter(); }
-    if (cleared.length || g.gone.size === arrows.length) endAttack(2.4);
-    sound.thud(0.22);
+    if (g.charge < 0) g.charge = 0.5;
+    const a = g.atk; if (a?.ids.length) { a.due = a.due.filter((_, k) => !g.gone.has(a.ids[k])); a.ids = a.ids.filter(k => !g.gone.has(k)); if (!a.ids.length) { counter(i, a.kind); struck = true; } }
+    if (g.gone.size === arrows.length) endAttack(0);
+    sound.thud(0.4);
     const k = level.spec.nest!.length - 1; if (level.layer[i] === k) { const all = level.layer.filter(x => x === k).length; stage.crackShell(level.layer.filter((x, j) => x === k && g.gone.has(j)).length / all); }
   }
   data.total += n; if (g.ref.mods === MOD.volley) data.stats.chain = Math.max(data.stats.chain, g.combo);
   paintRun(true); paintEnergy();
   if (rush) { rush.score += n; rush.left += 700 * n; }
   const clear = g.gone.size === arrows.length, done = clear && !level.layer; // Boss 還有核心要打
-  if (coach === 'tap' || coach === 'hold' || coach === 'spin') { if (g.ref.n === 1 && once('block')) setCoach('block', 'c2', -1, 5500); else setCoach(null); }
+  if (coach === 'tap' || coach === 'hold' || coach === 'spin' || (coachCell >= 0 && g.occ[coachCell] < 0)) setCoach(null); // 圈著的箭飛走了也收
   if (!done) {
     // 技能放走的不再換能量，免得無限循環
     if (g.ref.mods === MOD.volley && how === 'tap' && Math.floor(g.combo / RUN) > Math.floor((g.combo - n) / RUN)) earn();
-    refreshBadges(); const me = g; cleared.forEach((f, k) => setTimeout(() => { if (g === me) { stage.faceClear(f); if (S.faceText) if (!level.layer || Math.floor(f / 6) < level.spec.nest!.length - 1) stamp(f, !!level.layer); sound.face(); if (level.layer) { sound.thud(0.85); haptics.smash(); } else haptics.face(); back.pulse('face', 1); } }, 420 + k * 180));
+    refreshBadges(); const me = g, show = (f: number) => { if (here(me)) { if (level.layer) g.broke++; stage.faceClear(f); if (S.faceText) if (!level.layer || Math.floor(f / 6) < level.spec.nest!.length - 1) stamp(f, !!level.layer); sound.face(); if (level.layer) { sound.thud(0.85); haptics.smash(); } else haptics.face(); back.pulse('face', 1); } };
+    // 反擊先打完，牆再破
+    for (const [f, k] of cleared) afterExit(k, struck ? 230 : 50, flown.get(k)!, () => { const now = performance.now(), d = Math.max(0, faceAt - now); faceAt = now + d + 180; if (d) setTimeout(show, d, f); else show(f); });
   }
   if (stage.isBox) data.stats.faces += cleared.length;
   // Boss：整層打完，換下一層登場
-  if (clear && !done) { const me = g; setTimeout(() => { if (g === me) showCore(); }, 700 + cleared.length * 180); }
-  else if (g.level.layer && !done) { const L = g.level.layer, l = L[i], me = g; if (!L.some((x, k) => x === l && !g.gone.has(k))) setTimeout(() => { if (g === me) { toast(t(L.includes(l + 2) ? 'layerNext' : 'layerLast'), true); sound.pierceReady(); haptics.unlock(); back.pulse('win', 0.6); } }, 700); }
+  if (clear && !done) { const me = g; setTimeout(() => { if (here(me)) showCore(); }, 700 + cleared.length * 180); }
+  else if (g.level.layer && !done) { const L = g.level.layer, l = L[i], me = g; if (!L.some((x, k) => x === l && !g.gone.has(k))) setTimeout(() => { if (here(me)) { live.textContent = t(L.includes(l + 2) ? 'layerNext' : 'layerLast'); sound.pierceReady(); sound.thud(1); haptics.unlock(); back.pulse('win', 1); } }, 700); }
   paintHud(); award();
-  if (done) { g.over = true; badges.innerHTML = ''; badgeEls = []; chains = []; store(); if (rush) nextCube(); else void win(how === 'volley' ? n * 70 : 0); return; }
+  if (done) { g.over = true; badges.innerHTML = ''; badgeEls = []; chains = []; store(); let rest = flown.size; for (const [k, late] of flown) afterExit(k, 0, late, () => { if (!--rest) tip(); });
+    if (rush) nextCube(); else void win(0, flown); return; }
   store();
-  if (stage.isBox) { const me = g; setTimeout(() => { if (g === me && !g.over && S.autoTurn && !stage.anyVisible()) { const k = bestFree(); if (k >= 0) stage.focus(k); } }, 420); }
+  // 正面頭一回沒得走，這時才教轉動
+  if (stage.isBox && !data.seen.cube && !arrows.some((_, k) => isFree(k) && stage.facing(headCell(k))) && once('cube')) setCoach('spin', 'c4');
+  if (stage.isBox) { const me = g; setTimeout(() => { if (here(me) && !g.over && S.autoTurn && !stage.anyVisible()) { const k = bestFree(); if (k >= 0) stage.focus(k); } }, 420); }
 }
-// ── Boss 出招：外圈集滿氣就攻擊。鎖定要搶先放走，護盾要停手；接住就反擊，震飛兩支箭 ──
-interface Attack { kind: 'mark' | 'guard'; t: number; dur: number; ids: number[] }
-const ring = document.querySelector<SVGSVGElement>('#ring')!, [track, burn] = [...ring.children] as SVGCircleElement[], marks = document.querySelector<SVGSVGElement>('#mark')!;
-/** 層數越裡面、難度越高，出招越勤 */
-const phase = () => (g.core ? 2 : g.level.layer!.some((l, i) => !l && !g.gone.has(i)) ? 0 : 1);
+// ── Boss 出招：外圈集滿氣就來一招（core/assault.ts 決定出什麼）。鎖定要搶先放走，護盾要停手；接住就反擊，震飛兩支箭 ──
+const ring = document.querySelector<SVGSVGElement>('#ring')!, [track, burn] = [...ring.children] as SVGCircleElement[], marks = document.querySelector<SVGSVGElement>('#mark')!, halt = document.querySelector<SVGSVGElement>('#halt')!;
+/** 配樂的三個階段：外層、裡層、核心 */
+const phase = () => (g.core ? 2 : g.round ? 1 : g.level.layer!.some((l, i) => !l && !g.gone.has(i)) ? 0 : 1);
 /** 設定裡的出招節奏 */
 const PACE = { slow: 1.5, mid: 1, fast: 0.75 };
-const pace = () => ((({ 4: 11, 5: 9.5, 6: 8 }) as Record<number, number>)[g.level.spec.nest![0]] - (g.level.spec.nest!.length > 2 ? 1 : 0)) * (PACE[S.pace] ?? 1);
+/** 出題時的層數與邊長；復活後的盤面只有一層，難度仍照原本的 */
+const shells = () => specFor(g.ref).nest!;
+/** 極限 Boss 復活時多長出來的那一層 */
+const roundSpec = (ref: Ref): Spec => { const s = specFor(ref); return { ...s, nest: [5], seed: s.seed + 777 }; };
+const row = () => { const n = shells(); return ROWS[n.length > 2 ? 3 : Math.max(0, Math.min(2, n[0] - 4))]; };
+const slow = () => Math.max(S.calm ? 1.5 : 1, PACE[S.pace] ?? 1);
+/** 正在打第幾層 */
+const layerNow = () => { let m = 99; g.level.layer!.forEach((l, i) => { if (l < m && !g.gone.has(i)) m = l; }); return m; };
+/** 集滿一次氣要幾秒：每往裡一層、每破一面都更快 */
+const pace = () => { const l = layerNow(), open = g.faces.slice(l * 6, l * 6 + 6).filter(n => !n).length; return row().rest * row().inner ** l * Math.max(0.55, 1 - 0.08 * open) * (S.calm ? Math.max(1.5, PACE[S.pace]) : PACE[S.pace] ?? 1); };
 /** 護盾剛張開的這幾秒還不算，免得手指已經按下去了 */
 const GRACE = 0.5;
+const shut = () => { const a = g.atk; return !!a?.shield && a.t > a.shield[0] + GRACE && a.t < a.shield[1]; };
+const inShield = (a: Attack | null) => !!a?.shield && a.t >= a.shield[0] && a.t < a.shield[1];
 function attack() {
-  const p = phase(), k = g.turn++, slow = Math.max(S.calm ? 1.5 : 1, PACE[S.pace] ?? 1); g.charge = 0;
-  if ((p ? k % 2 : k % 3) === (p ? 1 : 2)) g.atk = { kind: 'guard', t: 0, dur: 2.2, ids: [] };
-  else {
-    const free = g.level.arrows.map((_, i) => i).filter(isFree).map(i => { const q = stage.project(headCell(i)); return { i, s: (q.front && stage.pick(q.x, q.y) === i ? 0 : 1) + Math.random() * 0.9 }; }).sort((a, b) => a.s - b.s);
-    const ids = free.slice(0, p ? 2 : 1).map(x => x.i); if (!ids.length) return;
-    g.atk = { kind: 'mark', t: 0, dur: (pace() * 0.35 + 1.8 + (ids.length - 1) * 1.4) * slow, ids }; ids.forEach(i => stage.wiggle(i));
-  }
-  const key = g.atk.kind === 'mark' ? 'atkMark' : 'atkGuard';
-  stage.guard(g.atk.kind === 'guard'); sound.pierceReady(); haptics.locked(); if (!g.told[key]) { g.told[key] = true; toast(t(key), true); } else live.textContent = t(key);
+  const l = layerNow(), k = g.turn++, w = row(), seq = l ? w.inside : w.outer, { topo, arrows } = g.level, cell = new Map<number, number>();
+  topo.nor.forEach((f, c) => { if (topo.lay![c] === l && !cell.has(f)) cell.set(f, c); });
+  const faces = [...cell].filter(([f, c]) => g.faces[l * 6 + f] > 0 && stage.project(c).front).map(([f]) => f), look = new Map<number, boolean>();
+  const seen = (i: number) => { let v = look.get(i); if (v === undefined) look.set(i, v = !covered(i) && arrows[i].cells.some(c => { const q = stage.project(c); return q.front && stage.pick(q.x, q.y) === i; })); return v; };
+  const a = plan(g.level, g.gone, l, seq[k % seq.length], w, slow(), seen, faces, Math.random); if (!a) { g.charge = 0.8; return; }
+  g.atk = a; g.charge = 0; a.ids.forEach(i => stage.wiggle(i)); haptics.locked();
+  if (a.kind === 'guard') { stage.guard(true); sound.shield(); live.textContent = t('atkGuard'); } else if (a.level) sound.fuse(2); else { sound.warn(); live.textContent = t('atkMark'); }
 }
 function endAttack(rest: number) { g.atk = null; g.charge = 0; g.stun = rest; stage.guard(false); }
-/** 接住了：重重打回去，再震飛兩支箭 */
-function counter() {
-  endAttack(2.4); stage.counter(); sound.thud(1); sound.pierce(); haptics.smash();
-  const me = g; [170, 300].forEach(ms => setTimeout(() => { if (g !== me || g.over || sheetOpen) return; const k = bestFree(); if (k >= 0) fire(k); }, ms));
+/** 接住了：這支箭衝出去的那一刻重重打回去，再震飛幾支箭 */
+function counter(i: number, kind: Attack['kind']) {
+  endAttack(1); const me = g; afterExit(i, 0, 0, () => { if (here(me) && !g.over) strikeBack(kind === 'lock' ? 1 : 2); });
 }
-function lashOut(key: Key = 'lash') { endAttack(1.6); breakCombo(); stage.lash(); sound.burn(); sound.thud(0.9); haptics.smash(); back.pulse('hit', 1); penalty(); if (g.hearts > 0) toast(t(key), true); }
-/** 鎖定的準星：外圈往箭頭縮，貼上就來不及了 */
+function strikeBack(n = 2) {
+  stage.counter(); sound.thud(1); sound.pierce(); haptics.smash(); calls.big('counter', t('counter')); data.stats.counters++;
+  const me = g; [170, 300].slice(0, n).forEach(ms => setTimeout(() => { if (!here(me) || g.over || sheetOpen) return; const k = bestFree(); if (k >= 0) fire(k); }, ms));
+}
+function lashOut(shield = false) { const a = g.atk; endAttack(1.4); breakCombo(); calls.reset('counter'); stage.lash(); if (shield) { sound.clang(); sound.thud(0.6); } else { sound.burn(); sound.thud(0.9); } haptics.smash(); back.pulse('hit', 1); if (a?.grow && !shield) { regrow(a.grow.filter(i => g.gone.has(i) && facesOf(g.level, i).size && [...facesOf(g.level, i)].every(f => g.faces[f] > 0))); return; } penalty(); }
+/** 補回這幾支箭；盤面的可解性在出招時就驗過了 */
+function regrow(ids: number[]) {
+  if (!ids.length) return; for (const i of ids) { g.gone.delete(i); g.failed.delete(i); facesOf(g.level, i).forEach(n => g.faces[n]++); for (const c of g.level.arrows[i].cells) g.occ[c] = i; }
+  stage.remake(g.level, g.gone, ids); makeBadges(); sound.regrow(ids.length); paintHud(); store();
+}
+/** 路線改好了，換上新的盤面 */
+function reroute(a: Attack) { g.level = a.level!; endAttack(0.6); stage.remake(g.level, g.gone); stage.stir(a.moved!.filter(i => !g.gone.has(i))); stage.counterless(); sound.reroute(); haptics.unlock(); back.pulse('hit', 0.6); }
+/** 核心戰漏太多：Boss 把人震開，外殼長回一部分，要再打破一次；打過的段落不用重來 */
+function repelled() {
+  const L = g.base.layer!, top = g.base.spec.nest!.length - 1, all = L.map((_, i) => i).filter(i => L[i] === top), n = Math.min(all.length, 5 + row().heal + 2 * g.knocks), me = g; g.knocks++; g.core = 0; g.level = g.base; if (++g.tries > 1) { g.tries = 0; g.eased++; }
+  // 每一面都長一些回來，不會全擠在同一面
+  const by = [0, 1, 2, 3, 4, 5].map(f => all.filter(i => g.base.topo.nor[g.base.arrows[i].cells[0]] === f).sort(() => Math.random() - 0.5)), ids: number[] = []; for (let k = 0; ids.length < n && k < 99; k++) { const q = by[k % 6].pop(); if (q !== undefined) ids.push(q); }
+  stopDuel(); stage.lash(); stage.quakeBy(1); sound.repel(); haptics.smash(); back.pulse('hit', 1); breakCombo(); calls.big('knock', t('knock'), { ms: 1400 }); insets(true);
+  setTimeout(() => { if (!here(me) || g.over) return; regrow(ids); g.charge = 0.2; g.stun = 1.2; paintHud(true); }, S.calm ? 60 : 330);
+}
+/** 鎖定的準星：外圈往箭頭縮，貼上就來不及了；要先放別支的，從那支拉一條虛線過來並圈起來。補箭的那種是綠色加號 */
 function paintMarks() {
-  const a = g.atk, ids = a?.kind === 'mark' ? a.ids : [];
+  const a = g.atk, veil = inShield(a) && a!.kind !== 'guard', ids = a && !veil ? a.ids : [], hint = row().hint || (data.seen.marks as number) < 4;
   while (marks.children.length > ids.length) marks.lastElementChild!.remove();
-  while (marks.children.length < ids.length) marks.insertAdjacentHTML('beforeend', '<g><circle/><circle/></g>');
-  ids.forEach((i, k) => { const q = stage.project(headCell(i)), r = Math.max(17, stage.cellPx * 0.62), [dot, shut] = [...marks.children[k].children] as SVGCircleElement[]; put(dot, q.x, q.y, r); put(shut, q.x, q.y, r * (1 + 2.4 * (1 - a!.t / a!.dur))); (marks.children[k] as SVGElement).style.opacity = q.front ? '1' : '.45'; });
+  while (marks.children.length < ids.length) marks.insertAdjacentHTML('beforeend', '<g><path/><circle/><circle/><path/><circle/></g>');
+  ids.forEach((i, k) => {
+    const q = stage.project(headCell(i)), r = Math.max(17, stage.cellPx * 0.62), el = marks.children[k] as SVGGElement, [line, dot, ring2, plus, go] = [...el.children] as [SVGPathElement, SVGCircleElement, SVGCircleElement, SVGPathElement, SVGCircleElement]; el.classList.toggle('heal', a!.kind === 'heal');
+    put(dot, q.x, q.y, r); put(ring2, q.x, q.y, r * (1 + 2.4 * (1 - Math.min(1, a!.t / a!.due[k])))); if (a!.kind === 'heal') plus.setAttribute('d', `M${q.x - 8} ${q.y - r - 16}h16m-8 -8v16`);
+    const c = hint ? before(g.level, g.gone, i, 9) : null, f = c?.[0] ?? i, p = f === i ? q : stage.project(headCell(f)); line.setAttribute('d', f === i ? '' : `M${p.x.toFixed(1)} ${p.y.toFixed(1)}L${q.x.toFixed(1)} ${q.y.toFixed(1)}`);
+    go.setAttribute('class', 'go'); put(go, p.x, p.y, hint ? r * (0.72 + (S.calm ? 0 : 0.14 * Math.sin(performance.now() / 110))) : 0); el.style.opacity = q.front ? '1' : '.45';
+  });
 }
-function put(c: SVGCircleElement, x: number, y: number, r: number) { c.setAttribute('cx', x.toFixed(1)); c.setAttribute('cy', y.toFixed(1)); c.setAttribute('r', Math.max(0, r).toFixed(1)); }
-let lastBeat = 0;
+const drawn = new WeakMap<SVGCircleElement, [string, string, string]>();
+/** 沒變就不寫，省下每格的排版與重繪 */
+function put(c: SVGCircleElement, x: number, y: number, r: number) {
+  const v: [string, string, string] = [x.toFixed(1), y.toFixed(1), Math.max(0, r).toFixed(1)], o = drawn.get(c);
+  if (o?.[0] !== v[0]) c.setAttribute('cx', v[0]); if (o?.[1] !== v[1]) c.setAttribute('cy', v[1]); if (o?.[2] !== v[2]) c.setAttribute('r', v[2]);
+  drawn.set(c, v);
+}
+/** 視窗大小記在這，每格讀 innerWidth 會逼瀏覽器當場重算樣式 */
+let W = innerWidth, H = innerHeight, lastDash = '';
 function bossLoop(dt: number) {
-  const on = !!g.level.layer && !g.demo && !g.over; ring.classList.toggle('on', on && (g.core > 0 || !S.zen)); if (!on) { if (marks.firstChild) marks.replaceChildren(); return; }
-  if (g.core && marks.firstChild) marks.replaceChildren();
-  const W = innerWidth, H = innerHeight, live = !sheetOpen && !document.hidden;
-  if (g.core) {
-    // 光圈每四拍縮到核心邊上一次；沒有聲音時自己數拍
-    const b = sound.beat(), d = b - lastBeat, step = b === lastBeat ? dt / 0.35 : d > 0 ? d : d < -0.5 ? d + 1 : 0; lastBeat = b;
-    if (live) g.pos += Math.min(step, 0.5);
-    const o = stage.coreSpot(), u = (g.pos % 4) / 4, near = onBeat();
-    put(track, o.x, o.y, o.r * 1.08); put(burn, o.x, o.y, o.r * (1.08 + 1.7 * (1 - u))); burn.style.strokeDasharray = ''; burn.style.opacity = String(Math.min(1, u * 2.5)); ring.classList.toggle('hot', near); return;
-  }
+  const on = !!g.level.layer && !g.demo && !g.over && !leaving; stage.brace(on && !sheetOpen && !!g.atk && !inShield(g.atk) && Math.min(g.atk.dur, ...g.atk.due) - g.atk.t < 0.26); halt.classList.toggle('on', on && !g.core && inShield(g.atk)); ring.classList.toggle('on', on && !g.core && !S.zen); if (!on) { if (marks.firstChild) marks.replaceChildren(); if (duel.on) stopDuel(); return; }
+  const live = !sheetOpen && !document.hidden;
+  if (g.core) { if (marks.firstChild) marks.replaceChildren(); coreLoop(live); return; }
   const r = Math.min(W * 0.47, H * (W > H ? 0.455 : 0.35)); for (const c of [track, burn]) put(c, W / 2, H * 0.495, r);
   const a = g.atk;
   if (live && !S.zen && g.gone.size < g.level.arrows.length) {
     if (a) {
-      a.t += Math.min(dt, 0.25);
-      if (a.t >= a.dur) { if (a.kind === 'mark') lashOut(); else { endAttack(1.2); sound.unlockChime(); } }
+      const was = inShield(a); a.t += Math.min(dt, 0.25); const now = inShield(a), end = Math.min(a.dur, ...a.due);
+      if (now !== was && a.kind === 'veil') { stage.guard(now); if (now) sound.shield(); else { sound.unlockChime(); sound.warn(); } }
+      const n = Math.ceil((1 - a.t / end) * 6); if (a.ids.length && !now && n && n < 5 && n !== a.n && !S.calm) sound.fuse(a.n = n);
+      if (a.t >= end) { if (a.level) { if (!flying.size || a.t > end + 1) reroute(a); } else if (a.ids.length) lashOut(); else { endAttack(0.6); sound.unlockChime(); } }
     } else if (g.stun > 0) g.stun -= dt;
     else if (g.charge >= 0) { g.charge += Math.min(dt, 0.25) / pace(); if (g.charge >= 1) attack(); }
   }
   // 出招時外圈變紅、倒著收，收完就結算
-  const k = g.atk ? 1 - g.atk.t / g.atk.dur : Math.max(0, g.charge); burn.style.opacity = ''; burn.style.strokeDasharray = `${(k * 6.2832 * r).toFixed(1)} 9999`; ring.classList.toggle('hot', !!g.atk); paintMarks();
+  const k = g.atk ? Math.max(0, 1 - g.atk.t / Math.min(g.atk.dur, ...g.atk.due)) : Math.max(0, g.charge); burn.style.opacity = ''; const dash = `${(k * 6.2832 * r).toFixed(1)} 9999`; if (dash !== lastDash) burn.style.strokeDasharray = lastDash = dash; ring.classList.toggle('hot', !!g.atk); ring.classList.toggle('mend', g.atk?.kind === 'heal'); ring.classList.toggle('turn', !!g.atk?.level); paintMarks();
 }
-/** 光圈貼在核心上的前後 0.31 秒都算準，換算成拍數，快歌不會比較難；安靜與禪模式不用對拍 */
-const onBeat = () => S.calm || S.zen || Math.abs(g.pos - Math.round(g.pos / 4) * 4) <= 0.31 * sound.bpm / 60 && g.pos > 2;
-/** Boss 的核心：殼全破之後現身，點 CORE 下打爆 */
+// ── 核心戰：殼全破之後，把曲子的旋律一顆顆打回去（規則與畫面在 rhythm.ts）──
+/** 血條上核心那一格算幾份 */
 const CORE = 3;
-function showCore() { if (g.core || g.over) return; g.core = CORE; stage.wakeCore(); sound.pierceReady(); haptics.unlock(); back.pulse('win', 0.8); toast(t('coreUp'), true); paintHud(); }
-function strike() {
-  if (!g.core || g.over) return;
-  if (!onBeat()) { breakCombo(); sound.locked(); haptics.locked(); toast(t('coreMiss'), true); return; }
-  g.pos = 0;
-  g.core--; const n = CORE - g.core, last = !g.core;
-  g.over = last;
-  hitCombo(1); g.lastFly = performance.now(); stage.crackCore(n, last); sound.thud(1); sound.pierce(); sound.star(n * 2); haptics.smash(); paintHud();
-  if (last) { store(); void win(120); }
+/** 難度跟著外殼大小走，設定的出招節奏再往上或往下一級 */
+const duelLevel = () => { const n = shells(); return Math.max(0, Math.min(5, (n.length > 2 ? 4 : n[0] - 3) + (S.pace === 'slow' ? -1 : S.pace === 'fast' ? 1 : 0) - (S.calm || S.zen ? 1 : 0) - g.eased)); };
+let score: { key: string; c: Chart } | null = null;
+function chartNow() {
+  const id = sound.track, lv = duelLevel(), key = [id, lv, shells().length, g.ref.seed % 2].join(); if (score?.key === key) return score.c;
+  const c = chart(id, sound.tune, Sound.prototype, lv, shells().length); score = { key, c: g.ref.seed % 2 ? mirror(c) : c }; return score.c;
 }
+/** 連續幾個完美 */
+let fine = 0;
+const duel = new Duel($('#duel'), {
+  place: () => sound.place(), go: () => sound.go(), core: () => stage.coreSpot(),
+  hit(part, perfect, n, pan) {
+    if (perfect) data.stats.fine = Math.max(data.stats.fine, fine + 1); if (perfect) calls.big('fine', t('fine'), { ms: 620, steps: [10, 25, 50, 90] }, ++fine); else { fine = 0; calls.big('good', t('good'), { ms: 420 }, 1); } sound.strike(part, perfect, n.pitch, pan); sound.leadTo(perfect ? 1.2 : 1); haptics.strike(part, perfect); hitCombo(1); g.lastFly = performance.now();
+    if (n.heavy || part === 'twin') { sound.thud(0.45); back.pulse('hit', 0.5); } coreBar();
+  },
+  land: w => stage.struck(w), miss() { fine = 0; breakCombo(); sound.slip(); sound.leadTo(0.25); haptics.miss(); },
+  lash() { repelled(); },
+  clang() { sound.clang(); haptics.locked(); breakCombo(); }, shield(on) { if (on) { sound.shield(); haptics.locked(); } else sound.unlockChime(); },
+  block(k) { g.block = k; g.tries = 0; const n = duelBlocks(); stage.crackCore(Math.min(2.6, k * 3 / n), false); sound.pierce(); sound.thud(0.8); haptics.smash(); back.pulse('win', 0.6); },
+  beat(k) { stage.thump(k < 0 ? 1.4 : 1); if (k < 0 && k >= -4) { sound.fuse(-k); haptics.count(); } },
+  taught() { data.seen.duel = 1; persist(); sound.unlockChime(); haptics.unlock(); },
+  finish() {
+    if (shells().length > 2 && !g.round) { revive(); return; }
+    g.over = true; data.stats.perfect = Math.max(data.stats.perfect, Math.round(duel.perfect / Math.max(1, duel.total) * 100)); g.perfect = duel.perfect / Math.max(1, duel.total);
+    hitCombo(1); stage.crackCore(3, true); sound.shatter(1.2); sound.thud(1); sound.pierce(); sound.star(6); haptics.smash(); stopDuel(); g.core = 0; paintHud(); sound.hush(); store(); void win(120); // 一定要在 paintHud 之後，它會把配樂強度設回來
+  },
+});
+const duelBlocks = () => score!.c.blocks.length;
+/** 血條的核心那一格照進度扣，不重畫整條 */
+function coreBar() { const e = $('#hp .core', ui); if (e) for (const x of e.children) (x as HTMLElement).style.transform = `scaleX(${1 - (duel.progress - from0()) / (1 - from0())})`; }
+/** 復活後的核心戰只打最後兩段 */
+const first = () => (g.round ? Math.max(0, chartNow().blocks.findIndex(b => b.id === 'climax')) : 0);
+const from0 = () => { const c = chartNow(); return c.blocks[first()].from * c.steps / c.len; };
+function showCore() {
+  if (g.core || g.over) return; g.core = CORE; stage.wakeCore(); if (!g.knocks) sound.shatter(1); if (shells().length > 2 && !g.round) prepare(roundSpec(g.ref)); sound.pierceReady(); haptics.unlock(); back.pulse('win', 0.8); live.textContent = t('coreUp');
+  if (g.hearts < 3 && !S.zen && !g.knocks && !g.round) { g.hearts++; sound.star(1); } paintHud(true); store();
+}
+/** 極限 Boss：第一次打爆核心是假的。碎光散開、全場安靜、兩下心跳，核心重新凝聚，外面多長一層殼 */
+function revive() {
+  const me = g; g.over = true; stage.crackCore(3, true); sound.shatter(1.2); sound.thud(1); sound.pierce(); haptics.smash(); stopDuel(); g.core = 0; paintHud(); sound.hush(); prepare(roundSpec(g.ref));
+  [1700, 2450].forEach(ms => setTimeout(() => { if (!here(me)) return; sound.heart(); haptics.smash(); back.pulse('hit', 0.8); stage.quakeBy(0.3); }, ms));
+  setTimeout(() => {
+    if (!here(me)) return; const level = take(roundSpec(g.ref)), n = setup(g.ref, level, false);
+    Object.assign(g, { extra: g.level.arrows.length, level, base: level, occ: n.occ, faces: n.faces, backs: n.backs, gone: n.gone, failed: n.failed, round: 1, block: 0, core: 0, over: false, tries: 0, charge: 0, stun: 2, atk: null, turn: 0, broke: 0, hearts: S.zen ? g.hearts : Math.min(3, g.hearts + 1) });
+    const hp = $('#hp', ui); hp.innerHTML = hpBar(level); insets(); stage.load(level, g.gone); makeBadges(); calls.big('revive', t('again2'), { ms: 1700 }); sound.repel(); sound.regrow(7); haptics.smash(); back.pulse('win', 1); live.textContent = t('again2'); paintHud(true); store();
+  }, 3200);
+}
+let coreAt = 0;
+/** 開面板、切到別的分頁就停；回來從這一段的開頭重來，前面有預備拍 */
+function coreLoop(live: boolean) {
+  const now = performance.now();
+  if (!live || !ready()) { if (duel.on) stopDuel(); coreAt = now + 350; return; }
+  if (!duel.on) {
+    if (!coreAt) coreAt = now + 900; if (now < coreAt) return;
+    const c = chartNow(), th = theme; document.body.classList.add('duel'); insets(true); sound.duel(c.lead, c.blocks.flatMap(b => b.bars));
+    duel.start(c, { ink: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#fff', soft: th.soft, accent: th.accent, bad: th.bad, arrows: th.vivid }, { from: Math.min(Math.max(first(), g.block), c.blocks.length - 1), teach: !data.seen.duel, zen: S.zen, calm: S.calm });
+  }
+}
+function stopDuel() { duel.stop(); sound.endDuel(); coreAt = 0; if (document.body.classList.contains('duel')) { document.body.classList.remove('duel'); if (g?.core && !g.over) insets(true); } }
 let medalQ = 0;
 function award() {
-  for (const m of MEDALS) if (!data.medals[m.id] && m.now({ ...data, streak: streak() }) >= m.goal) {
+  const d = { ...data, streak: streak() }; // 只算一次，天天玩的人這一項最花時間
+  for (const m of MEDALS) if (!data.medals[m.id] && m.now(d) >= m.goal) {
     data.medals[m.id] = 1; persist();
-    const at = Math.max(performance.now(), medalQ); medalQ = at + 2600;
-    setTimeout(() => { const e = document.createElement('div'); e.className = 'medal'; e.innerHTML = `${ic(I.cup)}<span>${t('gotMedal', { n: t(('a_' + m.id) as Key) })}</span>`; document.body.append(e); sound.medal(); haptics.star(); live.textContent = e.textContent; setTimeout(() => e.remove(), 2500); }, at - performance.now() + 500);
+    const at = Math.max(performance.now() + (g?.over && !leaving ? 2600 : 0), medalQ); medalQ = at + 2600; // 過關時等星星落完
+    setTimeout(() => { const s = t('gotMedal', { n: t(('a_' + m.id) as Key) }); calls.note('medal', s, { icon: ic(I[m.icon]), cls: m.tier ? `t${m.tier}` : '' }); sound.medal(); if (m.tier) sound.star(6, true); haptics.star(); live.textContent = s; }, at - performance.now() + 500);
   }
 }
 
 // ── 限時衝刺 ──
-function startRush() { rush = { seed: (Math.random() * 1e9) | 0, left: 60000, score: 0, cubes: 0, hold: Infinity, tick: 11 }; start(rushRef(rush.seed, 0)); }
+/** 衝刺中途離開，打到的分數也算 */
+function bankRush() { if (rush) { data.stats.rush = Math.max(data.stats.rush, rush.score); data.stats.cubes = Math.max(data.stats.cubes, rush.cubes); } }
+function startRush() { bankRush(); rush = { seed: (Math.random() * 1e9) | 0, left: 60000, score: 0, cubes: 0, hold: Infinity, tick: 11 }; start(rushRef(rush.seed, 0)); }
 function nextCube() {
   const r = rush!, me = g, q = g.quick, h = g.hits;
   r.cubes++; r.left += 6000; r.hold = Infinity; sound.rushNext(); haptics.face(); back.pulse('face', 1); stage.celebrate(); floater('+6', innerWidth - 60, 120, 'big');
-  setTimeout(() => { if (rush !== r || g !== me) return; start(rushRef(r.seed, r.cubes)); g.quick = q; g.hits = h; g.lastFly = performance.now(); }, 620);
+  setTimeout(() => { if (rush !== r || !here(me)) return; start(rushRef(r.seed, r.cubes)); g.quick = q; g.hits = h; g.lastFly = performance.now(); }, 620);
 }
 function endRush() {
   const r = rush!; g.over = true; r.left = 0; paintClock(); arm(null);
-  const rec = r.score > data.stats.rush; data.stats.rush = Math.max(data.stats.rush, r.score); data.stats.cubes = Math.max(data.stats.cubes, r.cubes); award(); persist();
+  const was = data.stats.rush, rec = r.score > was; bankRush(); award(); persist();
   if (rec) { sound.win(); haptics.win(); back.pulse('win', 1); } else { sound.lose(); haptics.lose(); }
-  sheet(`<div class="res"><h2>${t(rec ? 'newBest' : 'timeUp')}</h2><div class="nums huge"><div>${r.score}<small>${t('score')}</small></div></div><div class="nums"><div>${r.cubes}<small>${t('cubes')}</small></div><div>${data.stats.rush}<small>${t('bestIs', { n: '' }).trim()}</small></div></div>
+  sheet(`<div class="res ${rec ? 'rec' : ''}">${rec ? `<span class="round cup">${ic(I.cup)}</span>` : ''}<h2>${t(rec ? 'newBest' : 'timeUp')}</h2><div class="nums huge"><div>${r.score}<small>${t('score')}</small></div></div><div class="nums"><div>${r.cubes}<small>${t('cubes')}</small></div><div>${rec ? was : data.stats.rush}<small>${rec ? t('oldBest') : t('bestIs', { n: '' }).trim()}</small></div></div>
     <button class="cta" data-a="rush">${t('again')}</button><button class="cta alt" style="margin-top:10px" data-a="home">${t('home')}</button></div>`, false);
 }
+stage.relief = () => back.ease();
+// 顯示晶片把畫面收走：先存檔，在前景等三秒還沒回來才請玩家重開
+let lostT = 0;
+canvas.addEventListener('webglcontextlost', () => {
+  if (g) store(); clearInterval(lostT); let n = 0;
+  lostT = window.setInterval(() => { if (document.hidden || ++n < 3) return; clearInterval(lostT); sheet(`<div class="res" data-k="lost"><h2>${t('glLost')}</h2><p class="note">${t('glLostD')}</p><button class="cta" data-a="reload">${t('reload')}</button></div>`, false); }, 1000);
+});
+canvas.addEventListener('webglcontextrestored', () => { clearInterval(lostT); if ($('[data-k=lost]', ui)) closeSheet(); });
 stage.ev = {
-  onExit() {},
+  onExit(i, at, heat) {
+    if (!g.demo && stage.level === g.level) { sound.exit(g.quick, heat, stage.worldToScreen(at).x / innerWidth * 1.6 - 0.8); haptics.exit(); }
+    for (const w of flying) if (w.i === i) w.go();
+  },
   onHit(i) {
     sound.hit(); haptics.hit(); back.pulse('hit', 0.45);
-    if (g.demo || g.over || stage.level !== g.level) return; // 換關淡出期間，舊盤面的碰撞不算
-    if (coach === 'tap') setCoach('block', 'c2', -1, 5500);
+    if (g.demo || g.over || !ready()) return; // 換關淡出期間，舊盤面的碰撞不算
+    const b = blocker(i), wall = !!b && b.k >= (g.level.own?.[i] ?? 1e9);
+    if (b && !wall && S.autoTurn && !rush && !down?.moved && !stage.facing(g.level.rays[i][b.k])) stage.focus(b.by, g.level.rays[i][b.k]); // 擋路的在背面：轉過去看
+    // 這輩子第一次撞到只解釋，不扣愛心；擋路的能走就圈出來
+    if (!wall && once('block')) { setCoach('block', 'c2', b && isFree(b.by) ? headCell(b.by) : -1, 5500); return; }
     if (g.failed.has(i)) return; // 同一支箭只罰一次
     g.failed.add(i); stage.markFailed(i); penalty();
   },
@@ -636,56 +817,76 @@ stage.ev = {
 };
 
 let toastTimer = 0;
-function toast(s: string, up = false) {
-  if (!$('.hud', ui) && !$('.sheet', ui)) return;
-  ui.querySelectorAll('.coach').forEach(e => e.remove());
-  ui.insertAdjacentHTML('beforeend', `<div class="coach ${up ? 'up' : ''}">${s}</div>`); live.textContent = s;
-  clearTimeout(toastTimer); toastTimer = window.setTimeout(() => ui.querySelectorAll('.coach').forEach(e => e.remove()), 1900);
+/** 面板開著就照舊貼在面板上；遊戲中是限時通知，同一句疊成 ×N */
+function toast(s: string, ms?: number) {
+  if (!$('.hud', ui) && !$('.sheet', ui)) return; live.textContent = s;
+  if ($('.sheet', ui)) {
+    ui.querySelectorAll('.coach,.finger').forEach(e => e.remove()); ui.insertAdjacentHTML('beforeend', `<div class="coach">${s}</div>`);
+    clearTimeout(coachTimer); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => ui.querySelectorAll('.coach').forEach(e => e.remove()), Math.max(1900, 700 + s.length * (S.lang === 'zh' ? 170 : 55))); // 長句停久一點，看得完
+  } else calls.note(s, s, { ms });
 }
 
 /** 結算畫面：從生涯紀錄關回來時還原 */
 let result = '';
-async function win(extra = 0) {
+async function win(extra = 0, flown?: Map<number, number>) {
   const me = g;
-  const stars = S.zen || g.revived ? 1 : Math.max(1, Math.min(g.hearts, g.hints ? 2 : 3));
+  const stars = S.zen || g.revived ? 1 : Math.max(1, Math.min(g.hearts, g.hints || g.knocks ? 2 : 3));
   const { ref } = g;
-  if (ref.mode === 'journey') { data.stars[ref.n] = Math.max(data.stars[ref.n] ?? 0, stars); if (ref.n >= data.next) data.next = ref.n + 1; }
+  if (ref.mode === 'journey') { data.stars[ref.n] = Math.max(data.stars[ref.n] ?? 0, stars); if (ref.n === data.next) data.next++; }
   if (ref.mode === 'daily') { const k = String(ref.n).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3'), o = data.daily[k]; data.daily[k] = { stars: Math.max(o?.stars ?? 0, stars), ms: o ? Math.min(o.ms, g.ms) : g.ms }; }
   data.stats.clears++;
   if (stars === 3) data.stats.flawless++;
-  if (ref.mods === MOD.boss) { data.stats.boss++; data.stats.bossMs = Math.min(data.stats.bossMs || Infinity, Math.round(g.ms)); if (g.level.spec.nest!.length > 2) data.stats.boss3++; }
-  data.save = null; award(); persist(); setCoach(null);
-  await wait(430 + extra); if (g !== me) return;
+  if (ref.mods === MOD.boss) { data.stats.boss++; data.stats.bossMs = Math.min(data.stats.bossMs || Infinity, Math.round(g.ms)); if (shells().length > 2) { data.stats.boss3++; if (!g.hurt && !g.revived && !S.zen) data.stats.pure3++; } if (!S.zen && !g.revived) { if (!g.hurt) data.stats.pure++; if (!g.knocks) data.stats.steady++; } }
+  delete data.saves[ref.mode as SaveMode]; award(); persist(); setCoach(null);
+  if (!/Firefox/.test(navigator.userAgent)) void navigator.storage?.persist?.().catch(() => {}); // 請瀏覽器別清掉進度；Firefox 會跳詢問，就不問了
+  // 最後一支真的離開盤面才慶祝
+  await (flown ? Promise.all([...flown].map(([k, late]) => new Promise<void>(r => afterExit(k, 90, late, r)))) : wait(430 + extra)); if (!here(me)) return;
   stage.celebrate(); back.pulse('win', 1); sound.win(); haptics.win();
-  await wait(S.calm ? 300 : 950); if (g !== me) return;
-  const nextA = ref.mode === 'journey' ? ['next', t('next')] : ref.mode === 'free' ? ['another', t('another')] : ['home', t('home')];
+  await wait(S.calm ? 300 : 950); if (!here(me)) return;
+  const nextA = ref.mode === 'journey' && ref.n < data.next ? ['next', t('next')] : ref.mode === 'free' ? ['another', t('another')] : ['home', t('home')];
   sheet(`<div class="res"><div class="stars" role="img" aria-label="${stars}/3">${[0, 1, 2].map(i => star(i < stars, i)).join('')}</div><h2>${t(('win' + stars) as Key)}</h2>
-    <div class="nums"><div>${clock(g.ms)}<small>${t('time')}</small></div><div>${g.level.arrows.length}<small>${t('arrows')}</small></div>${ref.mods === MOD.volley ? `<div>×${g.best}<small>${t('combo')}</small></div>` : g.topHits > 1 ? `<div>${g.topHits}<small>${t('topHits')}</small></div>` : ''}</div>
-    <button class="cta" data-a="${nextA[0]}">${nextA[1]}</button><div class="pair"><button class="cta alt" data-a="retry">${t('again')}</button><button class="cta alt" data-a="share">${t('share')}</button>${nextA[0] === 'home' ? '' : `<button class="cta alt" data-a="home">${t('home')}</button>`}<button class="cta alt ${nextA[0] === 'home' ? 'wide' : ''}" data-a="medals">${t('career')}</button></div></div>`, false);
-  if (S.autoNext && ref.mode !== 'daily') { const b = $(`.cta[data-a=${nextA[0]}]`, ui); b.classList.add('soon'); setTimeout(() => { if (b.isConnected && g === me) act(nextA[0]); }, 2600); }
+    <div class="nums"><div>${clock(g.ms)}<small>${t('time')}</small></div><div>${g.level.arrows.length + g.extra}<small>${t('arrows')}</small></div>${ref.mods === MOD.volley ? `<div>×${g.best}<small>${t('combo')}</small></div>` : g.topHits > 1 ? `<div>${g.topHits}<small>${t('topHits')}</small></div>` : ''}</div>
+    <button class="cta" data-a="${nextA[0]}">${nextA[1]}</button><div class="quad">${([['retry', I.redo, 'again'], ['share', I.share, 'share'], ['home', I.home, 'home'], ['medals', I.cup, 'career']] as const).filter(x => x[0] !== nextA[0]).map(([k, i, n]) => `<button data-a="${k}"><span class="round">${ic(i)}</span>${t(n)}</button>`).join('')}</div></div>`, false);
+  if (S.autoNext && nextA[0] !== 'home') { const b = $(`.cta[data-a=${nextA[0]}]`, ui); b.classList.add('soon'); setTimeout(() => { if (b.isConnected && here(me)) act(nextA[0]); }, 2600); }
   result = $('.sheet', ui).innerHTML;
-  for (let i = 0; i < stars; i++) setTimeout(() => { if (g === me) { sound.star(i); haptics.star(); } }, 330 + i * 220);
+  // 音符跟著星星自己的動畫走，畫面慢了也對得上：開始後 160 毫秒縮到定位（style.css 的 starhit）；安靜模式星星直接出現
+  const won = [...ui.querySelectorAll('.res .stars .yes')];
+  won.forEach((e, i) => e.addEventListener('animationstart', () => setTimeout(() => {
+    if (!here(me)) return; sound.star(i, i === 2); haptics.star();
+    if (i === 2 && !S.calm) won.slice(0, 2).forEach((x, k) => x.animate([{ translate: '0 0' }, { translate: '0 -10px' }, { translate: '0 0' }], { duration: 280, delay: 60 - k * 40, easing: 'ease-out' })); // 第三顆落下，前兩顆被震得跳一下
+  }, S.calm ? 0 : 160)));
+}
+/** 續玩：配樂浮上來，三顆心由左到右補滿；箭當下就能點，不用等 */
+function refill() {
+  sound.sink(false); const me = g, h = [...ui.querySelectorAll('#hearts svg')];
+  if (S.calm) { sound.star(2); return; }
+  h.forEach((e, i) => { e.classList.add('off'); setTimeout(() => { if (!here(me)) return; e.classList.remove('off'); e.classList.add('pop'); sound.star(i); haptics.star(); }, 40 + i * 120); });
 }
 function lose() {
-  sound.lose(); haptics.lose(); setCoach(null);
-  sheet(`<div class="res"><h2>${t('loseT')}</h2><p class="note">${t('loseD', { n: g.level.arrows.length - g.gone.size })}</p>
-    <button class="cta" data-a="revive">${t('revive')}</button><div class="pair"><button class="cta alt" data-a="retry">${t('restart')}</button><button class="cta alt" data-a="home">${t('home')}</button></div></div>`, false);
+  sound.sink(true); sound.lose(); haptics.lose(); setCoach(null);
+  sheet(`<div class="res"><div class="hearts3" aria-hidden="true">${ic(I.heart, '').repeat(3)}</div><h2>${t('loseT')}</h2><p class="note">${t('loseD', { n: g.level.arrows.length - g.gone.size })}</p>
+    <button class="cta" data-a="revive">${t('revive')}<small>${t('oneStar')}</small></button><div class="pair"><button class="cta alt" data-a="retry">${t('restart')}</button><button class="cta alt" data-a="home">${t('home')}</button></div></div>`, false);
 }
 
 // ── 面板 ──
+/** 正在收回首頁面板那一筆瀏覽紀錄 */
+let popping = false;
 let backTo: HTMLElement | null = null;
 function sheet(html: string, dismiss = true) {
-  closeSheet(false); sheetOpen = true; backTo = document.activeElement as HTMLElement;
+  const from = sheetOpen ? backTo : document.activeElement as HTMLElement; // 面板重畫時，原來的按鈕已經不在了
+  closeSheet(false); sheetOpen = true; backTo = from;
+  if (g.demo && !popping && history.state !== 'sheet') history.pushState('sheet', ''); // 首頁開面板時，手機的返回鍵先關面板
   ui.insertAdjacentHTML('beforeend', `<div class="veil" ${dismiss ? 'data-a="close"' : ''}></div><section class="sheet" role="dialog" aria-modal="true" tabindex="-1">${html}</section>`);
+  const h2 = $('.sheet h2', ui); if (h2) { h2.id = 'sheet-h'; $('.sheet', ui).setAttribute('aria-labelledby', 'sheet-h'); }
   $('.sheet', ui).focus({ preventScroll: true });
   if (!g.demo) insets();
 }
-function closeSheet(refocus = true) { if (!sheetOpen) return; const look = !!$('[data-k=look]', ui); ui.querySelectorAll('.veil,.sheet').forEach(e => e.remove()); sheetOpen = false; if (look) insets(); if (refocus) music.closed(); if (refocus && backTo?.isConnected) backTo.focus({ preventScroll: true }); }
+function closeSheet(refocus = true) { if (!sheetOpen) return; const look = !!$('[data-k=look]', ui); ui.querySelectorAll('.veil,.sheet').forEach(e => e.remove()); sheetOpen = false; if (look) insets(); if (refocus) music.closed(); if (refocus) (backTo?.isConnected ? backTo : backTo?.dataset?.a ? $(`[data-a="${backTo.dataset.a}"]`, ui) : null)?.focus({ preventScroll: true }); }
 const head = (k: Key) => `<header><h2>${t(k)}</h2><button class="round" data-a="close" aria-label="${t('close')}">${ic(I.x)}</button></header>`;
 
 const OPTS = { tune: ['each', 'three', 'random', 'keep'], hold: ['short', 'mid', 'long'], glass: ['dim', 'mid', 'clear'], quality: ['save', 'auto', 'max'], pace: ['slow', 'mid', 'fast'] } as const;
 type Opt = keyof typeof OPTS;
-type Tog = 'haptic' | 'zen' | 'calm' | 'np' | 'combo' | 'clock' | 'faceText' | 'glide' | 'twice' | 'awake' | 'autoNext' | 'autoTurn' | 'askRestart';
+type Tog = 'haptic' | 'zen' | 'calm' | 'np' | 'combo' | 'clock' | 'fps' | 'faceText' | 'glide' | 'twice' | 'awake' | 'autoNext' | 'autoTurn' | 'askRestart';
 function settingsSheet() {
   resetArm = wipeArm = false;
   const range = (k: 'music' | 'sfx' | 'sense', lo = 0, hi = 100) => `<label class="row"><span>${t(k)}</span><input type="range" min="${lo}" max="${hi}" value="${S[k] * 100}" style="--v:${(S[k] * 100 - lo) / (hi - lo) * 100}%" data-r="${k}"></label>`;
@@ -696,7 +897,7 @@ function settingsSheet() {
     ${sec('s_sound')}${range('music')}${range('sfx')}${hapticKind === 'tick' ? `<p class="note" style="margin:0">${t('silent')}</p>` : ''}${opt('tune')}${tog('np')}${tog('haptic', hapticKind === 'tick' ? 'hTick' : hapticKind === 'none' ? 'hNone' : undefined)}
     ${sec('s_ctrl')}${range('sense', 50, 200)}${tog('glide')}${opt('hold')}${tog('twice', 'twiceD')}${tog('askRestart')}${go('keys', 'keys')}
     ${sec('s_play')}${opt('pace')}${tog('autoTurn', 'autoTurnD')}${tog('autoNext')}${tog('zen', 'zenD')}
-    ${sec('s_view')}${opt('glass')}${tog('combo')}${tog('faceText')}${tog('clock')}${tog('calm')}${opt('quality')}${navigator.wakeLock ? tog('awake') : ''}${document.fullscreenEnabled ? go('full', 'full') : ''}
+    ${sec('s_view')}${opt('glass')}${tog('combo')}${tog('faceText')}${tog('clock')}${tog('fps', 'fpsD')}${tog('calm')}${opt('quality')}${navigator.wakeLock ? tog('awake') : ''}${document.fullscreenEnabled ? go('full', 'full') : ''}
     ${sec('s_more')}<div class="row">${t('lang')}<div class="chips" style="margin:0"><button class="chip" aria-pressed="${S.lang === 'zh'}" data-a="lang:zh">中文</button><button class="chip" aria-pressed="${S.lang === 'en'}" data-a="lang:en">English</button></div></div>
     ${go('backup', 'backup')}${go('log', 'log', `v${VERSION}`)}
     <button class="row" data-a="defaults">${t('defaults')}</button><button class="row danger" data-a="wipe">${t('wipe')}</button></div>`);
@@ -720,7 +921,7 @@ function medalSheet() {
   const st = data.stats, min = Math.floor(st.ms / 60000), won = MEDALS.filter(m => data.medals[m.id]).length;
   const nums: [Key, string | number][] = [['c_arrows', data.total], ['c_clears', st.clears], ['c_stars', starSum()], ['c_time', min < 60 ? t('c_min', { n: min }) : t('c_hour', { n: (min / 60).toFixed(1) })],
     ['c_hits', st.hits], ['c_clean', st.flawless], ['c_faces', st.faces], ['c_day', d.streak], ['c_rush', st.rush], ['c_boss', st.boss], ['c_fast', st.bossMs ? clock(st.bossMs) : '–'], ['c_next', data.next]];
-  sheet(`${head('career')}<div class="scroll"><div class="car">${nums.map(([k, v]) => `<div>${v}<small>${t(k)}</small></div>`).join('')}</div><h3>${t('medals')} ${won}/${MEDALS.length}</h3>${MEDALS.map(m => { const v = Math.min(m.goal, m.now(d)), ok = data.medals[m.id]; if (m.secret && !ok) return `<div class="md"><span class="round">${ic(I.cup)}</span><div>？？？<small>${t('secretD')}</small></div><em></em></div>`; return `<div class="md ${ok ? 'got' : ''}"><span class="round">${ic(I.cup)}</span><div>${t(('a_' + m.id) as Key)}<small>${t(('a_' + m.id + 'D') as Key)}</small>${ok ? '' : `<div class="mb"><i style="width:${(v / m.goal) * 100}%"></i></div>`}</div><em>${ok ? '' : `${v}/${m.goal}`}</em></div>`; }).join('')}</div>`);
+  sheet(`${head('career')}<div class="scroll"><div class="car">${nums.map(([k, v]) => `<div>${v}<small>${t(k)}</small></div>`).join('')}</div><h3>${t('medals')} ${won}/${MEDALS.length}</h3>${MEDALS.map(m => { const v = Math.min(m.goal, m.now(d)), ok = data.medals[m.id]; if (m.secret && !ok) return `<div class="md"><span class="round">${ic(I.cup)}</span><div>？？？<small>${t('secretD')}</small></div><em></em></div>`; return `<div class="md ${ok ? 'got' : ''} ${m.tier ? `t${m.tier}` : ''}"><span class="round">${ic(I[m.icon])}</span><div>${t(('a_' + m.id) as Key)}<small>${t(('a_' + m.id + 'D') as Key)}</small>${ok ? '' : `<div class="mb"><i style="width:${(v / m.goal) * 100}%"></i></div>`}</div><em>${ok ? '' : `${v}/${m.goal}`}</em></div>`; }).join('')}</div>`);
 }
 const music = new Music(sound, { ic, head, sheet, redraw, toast, bars: () => BARS });
 let waiting: Action | null = null;
@@ -729,25 +930,40 @@ function keySheet() {
 }
 /** 鍵盤選箭：在看得到的箭之間循環 */
 let sel = -1, musicWas = 0.7;
+/** 上一支用鍵盤放走的箭在哪，下一次從它旁邊接著選 */
+let lastAt: { x: number; y: number } | null = null;
 function choose(d: number) {
-  const seen = g.level.arrows.map((_, i) => i).filter(i => !g.gone.has(i) && stage.project(headCell(i)).front);
+  const at = (i: number) => stage.project(headCell(i)), row = Math.min(W, H) / 12;
+  let seen = g.level.arrows.map((_, i) => i).filter(i => !g.gone.has(i) && !covered(i) && (!g.skill || g.pick.includes(i)) && at(i).front);
   if (!seen.length) return;
-  const k = seen.indexOf(sel); sel = seen[k < 0 ? (d > 0 ? 0 : seen.length - 1) : (k + d + seen.length) % seen.length];
-  stage.setHold({ i: sel, blocked: blocker(sel)?.by ?? -1, k: blocker(sel)?.k }); haptics.peek(); sound.press();
+  // 由上到下、由左到右；被鎖定的箭排最前面，才來得及放
+  const key = new Map(seen.map(i => { const p = at(i); return [i, (g.atk?.ids.includes(i) ? 0 : 1e6) + Math.round(p.y / row) * 1e4 + p.x]; }));
+  seen = seen.sort((a, b) => key.get(a)! - key.get(b)!);
+  let k = seen.indexOf(sel);
+  if (k >= 0) k = (k + d + seen.length) % seen.length;
+  else if (lastAt && !g.atk) { const o = lastAt, far = (i: number) => { const p = at(i); return Math.hypot(p.x - o.x, p.y - o.y); }; k = seen.reduce((b, i, n) => (far(i) < far(seen[b]) ? n : b), 0); }
+  else k = d > 0 ? 0 : seen.length - 1;
+  sel = seen[k]; lastAt = null;
+  const b = blocker(sel), c = g.level.arrows[sel].cells, h = at(sel), n = stage.project(c[c.length - 2] ?? c[0]);
+  const dir = ((Math.round(Math.atan2(h.y - n.y, h.x - n.x) / (Math.PI / 4)) + 8) % 8) as 0;
+  live.textContent = t('selAt', { n: k + 1, m: seen.length, d: t(`dir${dir}`), s: t(locked(sel) ? 'selLock' : b ? 'selStop' : 'selFree') });
+  stage.setHold({ i: sel, blocked: b?.by ?? -1, k: b?.k }); haptics.peek(); sound.press();
 }
 function hotkey(a: Action) {
+  if (!ready() && ['prev', 'next', 'fire'].includes(a)) return;
   switch (a) {
     case 'left': stage.nudge(-1, 0); break; case 'right': stage.nudge(1, 0); break;
     case 'up': stage.nudge(0, -1); break; case 'down': stage.nudge(0, 1); break;
     case 'in': stage.pinch(1.18, innerWidth / 2, innerHeight / 2); break; case 'out': stage.pinch(1 / 1.18, innerWidth / 2, innerHeight / 2); stage.endPinch(); break;
     case 'prev': choose(-1); break; case 'next': choose(1); break;
-    case 'fire': if (g.core) { strike(); break; } if (sel >= 0 && !g.gone.has(sel)) { const i = sel; tap(i); if (g.gone.has(i)) sel = -1; } break;
+    case 'fire': if (sel >= 0 && !g.gone.has(sel)) { const i = sel, p = stage.project(headCell(i)); tap(i); if (g.gone.has(i)) { sel = -1; lastAt = p; live.textContent = t('left', { n: g.level.arrows.length - g.gone.size }); } } break;
     case 'mute': if (S.music > 0) { musicWas = S.music; S.music = 0; } else S.music = musicWas; persist(); applySettings(); break;
     default: act(a);
   }
 }
 let fk: Kind = 'cube', fd = 1, fm = 0;
 function freeSheet() {
+  prepare(specFor(deal(fm === MOD.boss ? 'cube' : fk, fd, fm)));
   sheet(`${head('free')}<div class="scroll"><h3>${t('mods')}</h3><div class="chips" style="margin-bottom:4px">${[0, ...MODS.map(m => MOD[m])].map(m => `<button class="chip" aria-pressed="${fm === m}" data-a="fm:${m}">${t(modKey(m))}</button>`).join('')}</div><p class="note">${t((modKey(fm) + 'D') as Key)}</p>
     <div class="kinds" ${fm === MOD.boss ? 'hidden' : ''}>${KINDS.map(k => `<button class="kind" aria-pressed="${k === fk}" data-a="fk:${k}">${ic(I[k])}<span>${t(k)}<small>${t((k + 'D') as Key)}</small></span></button>`).join('')}</div>
     <div class="chips">${[0, 1, 2, 3].map(d => `<button class="chip" aria-pressed="${d === fd}" data-a="fd:${d}">${t(('d' + d) as Key)}</button>`).join('')}</div></div><button class="cta" data-a="fgo">${t('play')}</button>`);
@@ -757,12 +973,16 @@ function levelSheet() {
   let h = '';
   for (let c = 0; c < chs; c++) {
     h += `<div class="chap"><h3>${t('chapter', { n: c + 1 })}</h3><div class="lv">`;
-    for (let i = 1; i <= CHAPTER; i++) { const n = c * CHAPTER + i, s = data.stars[n] ?? 0; h += `<button data-a="lv:${n}" ${n > data.next ? 'disabled' : ''} class="${n === data.next ? 'now' : ''}" aria-label="${t('level', { n })} ${t(journeyKind(n))} ${s}/3">${n}<span>${n < data.next ? [0, 1, 2].map(k => star(k < s)).join('') : ''}</span></button>`; }
+    for (let i = 1; i <= CHAPTER; i++) { const n = c * CHAPTER + i, s = data.stars[n] ?? 0; h += `<button data-a="lv:${n}" ${n > data.next ? 'disabled' : ''} class="${n === data.next ? 'now' : ''}" aria-label="${t('level', { n })} ${t(journeyKind(n))} ${s}/3">${n}<span>${n < data.next ? `<i class="st s${s}"></i>` : ''}</span></button>`; }
     h += '</div></div>';
   }
   sheet(`${head('levels')}<div class="scroll">${h}</div>`);
   $('.now', ui)?.scrollIntoView({ block: 'center' });
 }
+/** 多選一的晶片：只換選取狀態，不重畫面板，過渡動畫與焦點才留得住 */
+const choice = (group: string, a: string) => ui.querySelectorAll<HTMLElement>(`[data-a^="${group}"]`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.a === a)));
+/** 要按兩次的列：按了別的就改回原本的字 */
+function unask(k: 'wipe' | 'defaults') { const b = $(`[data-a=${k}]`, ui); if (b) b.textContent = t(k); }
 /** 重畫面板但保留捲動位置與焦點 */
 function redraw(fn: () => void) { const y = $('.scroll', ui)?.scrollTop ?? 0, a = (document.activeElement as HTMLElement)?.dataset?.a; fn(); $('.sheet', ui).style.animation = 'none'; $('.veil', ui).style.animation = 'none'; $('.scroll', ui).scrollTop = y; if (a) $(`[data-a="${a}"]`, ui)?.focus({ preventScroll: true }); }
 
@@ -773,9 +993,9 @@ async function share() {
   const shell = (window as unknown as { webkit?: { messageHandlers?: { share?: { postMessage(s: string): void } } } }).webkit?.messageHandlers?.share;
   if (shell) { shell.postMessage(`${text} ${url}`); return; } // iOS 下載版的分享選單
   try {
-    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: '箭頭方塊', text, url });
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: t('name'), text, url });
     else { await navigator.clipboard.writeText(`${text} ${url}`); toast(t('copied')); }
-  } catch { /* 使用者取消分享 */ }
+  } catch (e) { if ((e as Error).name !== 'AbortError') prompt(t('copyBad'), url); } // 自己取消的就安靜，其他情況把連結攤開
 }
 
 let wipeArm = false, resetArm = false, askT = -9e9;
@@ -783,15 +1003,18 @@ function act(a: string) {
   const [k, v] = a.split(':');
   if (k !== 'close') sound.ui();
   haptics.peek();
-  if (k !== 'wipe') wipeArm = false;
+  if (k !== 'wipe' && wipeArm) { wipeArm = false; unask('wipe'); }
+  if (k !== 'defaults' && resetArm) { resetArm = false; unask('defaults'); }
+  if (!ready() && ['hint', 'volley', 'reverse', 'view'].includes(k)) return;
   switch (k) {
-    case 'play': { const s = saved(), r = s && parseRef(s.key); start(r ?? journeyRef(data.next)); break; }
+    case 'play': start(resumable() ?? journeyRef(data.next)); break;
     case 'daily': start(dailyRef()); break;
     case 'free': freeSheet(); break;
     case 'levels': levelSheet(); break;
     case 'settings': settingsSheet(); break;
-    case 'close': closeSheet(); if (g.over && !g.demo && result) sheet(result, false); break;
+    case 'close': closeSheet(); if (g.demo && history.state === 'sheet') { popping = true; history.back(); } if (g.over && !g.demo && result) sheet(result, false); break;
     case 'log': logSheet(); break;
+    case 'reload': location.reload(); break;
     case 'home': if (history.state === 'game') history.back(); else goHome(); break;
     case 'fk': fk = v as Kind; redraw(freeSheet); break;
     case 'fm': fm = +v; redraw(freeSheet); break;
@@ -801,39 +1024,39 @@ function act(a: string) {
     case 'keyreset': S.keys = {}; waiting = null; persist(); redraw(keySheet); break;
     case 'look': lookSheet(); break;
     case 'medals': medalSheet(); break;
-    case 'skin': { const k = SKINS.find(x => x.id === v)!, need = k.need - starSum(); if (need > 0) { toast(t('needStar', { n: need })); break; } S.skin = v; persist(); stage.setSkin(v); redraw(lookSheet); break; }
-    case 'bg': S.bg = v as typeof S.bg; persist(); applySettings(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); redraw(lookSheet); break;
+    case 'skin': { const k = SKINS.find(x => x.id === v)!, need = k.need - starSum(); if (need > 0) { toast(t('needStar', { n: need })); break; } S.skin = v; persist(); stage.setSkin(v); choice('skin:', a); const tile = $('.home [data-a=look] small', ui); if (tile) tile.textContent = t(v as Key); break; }
+    case 'bg': S.bg = v as typeof S.bg; persist(); applySettings(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); choice('bg:', a); break;
     case 'music': music.act(a.slice(6)); break;
     case 'volley': case 'reverse': if (!g.over && !g.demo && g.ref.mods === MOD[k]) arm(g.skill === k ? null : k); break;
     case 'fd': fd = +v; redraw(freeSheet); break;
-    case 'fgo': start(freeRef(fm === MOD.boss ? 'cube' : fk, fd, fm), true); break;
+    case 'fgo': start(deal(fm === MOD.boss ? 'cube' : fk, fd, fm), true); break;
     case 'lv': start(journeyRef(+v)); break;
     case 'next': start(journeyRef(g.ref.n + 1)); break;
-    case 'another': start(freeRef(g.ref.kind, g.ref.diff, g.ref.mods), true); break;
+    case 'another': start(nextRef(g.ref), true); break;
     case 'restart':
       // 已經走了一段才再確認一次，免得誤觸
-      if (S.askRestart && !rush && !g.over && g.gone.size > 4 && performance.now() - askT > 2600) { askT = performance.now(); toast(t('askAgain')); break; }
+      if (S.askRestart && !rush && !g.over && g.gone.size > 4 && performance.now() - askT > 2600) { askT = performance.now(); toast(t('askAgain'), 3000); break; }
       askT = -9e9;
     // eslint-disable-next-line no-fallthrough
     case 'retry': if (rush) startRush(); else start(g.ref, true); break;
-    case 'revive': g.over = false; g.hearts = 3; g.revived = true; closeSheet(); insets(); paintHud(); refreshBadges(); store(); break;
+    case 'revive': if (g.core && ++g.tries > 1) { g.tries = 0; g.eased++; } g.over = false; g.hearts = 3; g.revived = true; closeSheet(); insets(); paintHud(); refill(); refreshBadges(); store(); break;
     case 'share': void share(); break;
     case 'view': stage.home(); break;
     case 'hint': {
       if (g.over) break;
       if (g.skill) arm(null);
       const i = bestFree(); if (i < 0) break;
-      if (!g.hints && !S.zen && once('hintStar')) toast(t('hintStar'));
-      g.hints++; stage.setHint(i); stage.focus(i); store(); break;
+      if (!S.zen && once('hintStar')) setCoach('hint', 'hintStar', -1, 4500, true); else g.hints++; // 頭一次不算，順便講清楚
+      stage.setHint(i); stage.focus(i); store(); break;
     }
-    case 'tog': { const s = v as Tog; S[s] = !S[s]; if (s === 'awake') void keepAwake(); persist(); applySettings(); if (s === 'haptic' && S.haptic) haptics.fly(3); if (s === 'calm' && g.demo) stage.autoSpin = S.calm ? 0 : 0.28; redraw(settingsSheet); break; }
-    case 'opt': { const [k, x] = a.split(':').slice(1), o = OPTS[k as Opt]; if (o && (o as readonly string[]).includes(x)) { (S as unknown as Record<string, string>)[k] = x; persist(); applySettings(); redraw(settingsSheet); } break; }
+    case 'tog': { const s = v as Tog; S[s] = !S[s]; if (s === 'awake') void keepAwake(); persist(); applySettings(); if (s === 'haptic' && S.haptic) haptics.smash(); if (s === 'calm' && g.demo) stage.autoSpin = S.calm ? 0 : 0.28; $(`[data-a="${a}"]`, ui)?.setAttribute('aria-checked', String(S[s])); break; }
+    case 'opt': { const [k, x] = a.split(':').slice(1), o = OPTS[k as Opt]; if (o && (o as readonly string[]).includes(x)) { (S as unknown as Record<string, string>)[k] = x; persist(); applySettings(); choice(`opt:${k}:`, a); } break; }
     case 'full': if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); break;
     case 'backup': backupSheet(); break;
-    case 'copy': { const x = $<HTMLTextAreaElement>('.code', ui), old = () => { x.select(); document.execCommand('copy'); }; (navigator.clipboard?.writeText(x.value) ?? Promise.reject()).catch(old).then(() => toast(t('codeCopied'))); break; }
-    case 'restore': if (restore($<HTMLTextAreaElement>('.code', ui).value)) location.reload(); else toast(t('codeBad'), true); break;
+    case 'copy': { const x = $<HTMLTextAreaElement>('.code', ui), old = () => { x.select(); return document.execCommand('copy'); }; (navigator.clipboard?.writeText(x.value).then(() => true) ?? Promise.reject()).catch(old).then(ok => toast(t(ok ? 'codeCopied' : 'copyBadCode'))); break; }
+    case 'restore': if (restore($<HTMLTextAreaElement>('.code', ui).value)) location.reload(); else toast(t('codeBad')); break;
     case 'defaults': if (!resetArm) { resetArm = true; $('[data-a=defaults]', ui).textContent = t('defaultsQ'); } else { Object.assign(S, PREFS, { music: 0.7, sfx: 0.8, haptic: true, zen: false }); persist(); applySettings(); settingsSheet(); } break;
-    case 'theme': S.theme = v; persist(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); paintRun(); redraw(lookSheet); break;
+    case 'theme': S.theme = v; persist(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); paintRun(); choice('theme:', a); break;
     case 'lang': S.lang = v as 'zh' | 'en'; persist(); applySettings(); goHome(); settingsSheet(); break;
     case 'wipe': if (!wipeArm) { wipeArm = true; $('[data-a=wipe]', ui).textContent = t('wipeQ'); } else { wipeArm = false; wipe(); goHome(); } break;
   }
@@ -842,8 +1065,12 @@ ui.addEventListener('click', e => { const b = (e.target as HTMLElement).closest<
 ui.addEventListener('input', e => {
   const r = e.target as HTMLInputElement, k = r.dataset.r as 'music' | 'sfx' | 'sense' | undefined;
   if (!k) return;
-  S[k] = +r.value / 100; r.style.setProperty('--v', (+r.value - +r.min) / (+r.max - +r.min) * 100 + '%'); applySettings();
+  S[k] = +r.value / 100; r.style.setProperty('--v', (+r.value - +r.min) / (+r.max - +r.min) * 100 + '%'); if (k === 'sense') stage.sense = S.sense; else sound.volumes(S.music, S.sfx);
 });
+// 捲設定頁時手指經過滑桿：系統收走這一指就還原，不改到音量
+let was: { r: HTMLInputElement; v: string } | null = null;
+ui.addEventListener('pointerdown', e => { const r = e.target as HTMLInputElement; was = r.dataset.r ? { r, v: r.value } : null; }, true);
+ui.addEventListener('pointercancel', () => { if (was) { was.r.value = was.v; was.r.dispatchEvent(new Event('input', { bubbles: true })); was = null; } }, true);
 // 標題的箭：連點七下就飛走
 let logoN = 0, logoT = 0;
 ui.addEventListener('click', e => {
@@ -855,6 +1082,7 @@ ui.addEventListener('click', e => {
 });
 ui.addEventListener('change', e => { if ((e.target as HTMLElement).dataset.r === 'sfx') sound.fly(1, 4); persist(); });
 addEventListener('popstate', () => {
+  if (popping) { popping = false; if (!g.demo) history.pushState('game', ''); else if (sheetOpen) history.pushState('sheet', ''); return; }
   const to = parseRef(location.hash.slice(1)); // 在已開啟的分頁貼上分享連結
   if (to) { history.replaceState(null, '', location.pathname + location.search); goHome(); start(to); return; }
   if (g.demo) { closeSheet(); return; }
@@ -864,34 +1092,58 @@ addEventListener('popstate', () => {
 
 // ── 觸控：點、按住預覽、拖曳、雙指 ──
 const pts = new Map<number, { x: number; y: number }>();
-let down: { x: number; y: number; t: number; i: number; moved: boolean; peek: number; multi: boolean } | null = null;
+interface Press { id: number; x: number; y: number; t: number; i: number; moved: boolean; peek: number; multi: boolean; struck?: boolean }
+/** two：兩根拇指輪流點，第二指落下時第一指還沒放開。兩指都沒移動就各算各的一下，有一指移動才當成捏合 */
+let down: Press | null = null, two: Press | null = null;
+/** 上一支放走的箭點在哪：手抖多點的一下，不要打到旁邊那支 */
+let shot: { x: number; y: number; t: number } | null = null;
 let hist: { x: number; y: number; t: number }[] = [];
 let hitTap = false, pinchD = 0;
-const holdMs = () => ({ short: 250, mid: 380, long: 600 })[S.hold] ?? 380;
+/** 還沒教過按住看路線之前，按久一點仍然算點 */
+const holdMs = () => !data.seen.hold && data.next < 3 && S.hold === 'mid' ? 900 : ({ short: 250, mid: 380, long: 600 })[S.hold] ?? 380;
 let armed = -1;
 const slop = (e: PointerEvent) => (e.pointerType === 'mouse' ? 5 : 11);
 
 canvas.addEventListener('pointerdown', e => {
-  if (sheetOpen || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  if (g.core && !g.demo) { if (!sheetOpen && (e.pointerType !== 'mouse' || e.button === 0)) { try { canvas.setPointerCapture(e.pointerId); } catch { /* 同下 */ } if (duel.down(e.pointerId, e.clientX, e.clientY, e.timeStamp)) hitTap = true; } return; }
+  if (sheetOpen || (e.pointerType === 'mouse' && e.button !== 0) || pts.size > 1) return; // 第三指不理
+  const press = (i: number): Press => ({ id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, i, moved: false, peek: 0, multi: false });
+  const show = (i: number) => stage.setHold({ i, blocked: locked(i) ? -1 : blocker(i)?.by ?? -1, k: blocker(i)?.k });
   try { canvas.setPointerCapture(e.pointerId); } catch { /* 合成事件沒有真實 pointer */ }
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 1) {
-    const i = g.over || stage.level !== g.level ? -1 : stage.pick(e.clientX, e.clientY);
-    down = { x: e.clientX, y: e.clientY, t: performance.now(), i, moved: false, peek: 0, multi: false };
+    const halt = stage.spinning, again = !!shot && e.timeStamp - shot.t < 350 && Math.hypot(e.clientX - shot.x, e.clientY - shot.y) < 14;
+    const i = halt || g.over || !ready() ? -1 : stage.pick(e.clientX, e.clientY, again);
+    down = press(i); two = null; down.struck = halt; // 方塊還在滑，這一下只負責停住
     sel = -1; hist = []; hitTap = false; stage.release(0, 0);
-    if (i >= 0) { chainMark(i, 'on'); stage.setHold({ i, blocked: locked(i) ? -1 : blocker(i)?.by ?? -1, k: blocker(i)?.k }); down.peek = window.setTimeout(() => { if (down && !down.moved) haptics.peek(); }, holdMs()); }
+    if (i >= 0) { chainMark(i, 'on'); show(i); down.peek = window.setTimeout(() => { if (down && !down.moved) haptics.peek(); }, holdMs()); }
+  } else if (pts.size === 2 && down && !down.moved && !down.multi && !g.core) {
+    two = press(g.over || !ready() ? -1 : stage.pick(e.clientX, e.clientY)); if (two.i >= 0) show(two.i);
   } else if (pts.size === 2 && down) {
     down.multi = down.moved = true; clearTimeout(down.peek); stage.setHold(null);
     const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); 
   }
 });
+/** 滑鼠移到箭上換游標，看得出會點到哪支；只換游標，不重畫 */
+let hoverF = 0;
+function hover(x: number, y: number) {
+  if (hoverF || !g) return;
+  hoverF = requestAnimationFrame(() => { hoverF = 0; if (!pts.size) canvas.style.cursor = g.over || g.demo || sheetOpen || !ready() ? '' : (!g.core && stage.pick(x, y) >= 0) ? 'pointer' : 'grab'; });
+}
 canvas.addEventListener('pointermove', e => {
+  if (duel.on) { if (duel.move(e.pointerId, e.clientX, e.clientY, e.timeStamp)) hitTap = true; return; }
   const p = pts.get(e.pointerId);
-  if (!p || !down) return;
-  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  if (!p || !down) { if (e.pointerType === 'mouse') hover(e.clientX, e.clientY); return; }
+  if (down.moved) canvas.style.cursor = 'grabbing';
+  if (two) {
+    const o = e.pointerId === two.id ? two : down; if (Math.hypot(e.clientX - o.x, e.clientY - o.y) <= slop(e)) return;
+    two = null; down.multi = down.moved = true; clearTimeout(down.peek); if (down.i >= 0) chainMark(down.i, 'on', false); stage.setHold(null);
+    p.x = e.clientX; p.y = e.clientY; const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); return;
+  }
+  const dx = e.clientX - p.x, dy = e.clientY - p.y, first = !down.moved;
   if (pts.size === 1) {
-    if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > slop(e)) { down.moved = true; clearTimeout(down.peek); stage.setHold(null); if (coach === 'spin' && !g.demo) { setCoach(null); if (g.ref.n === 1) coachTimer = window.setTimeout(intro, 900); } }
-    if (down.moved) { stage.drag(dx, dy); hist.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (hist.length > 6) hist.shift(); p.x = e.clientX; p.y = e.clientY; }
+    if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > slop(e)) { down.moved = true; clearTimeout(down.peek); stage.setHold(null); if (coach === 'spin' && !g.demo) setCoach(null); }
+    if (down.moved) { stage.drag(dx, dy, first); hist.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); if (hist.length > 6) hist.shift(); p.x = e.clientX; p.y = e.clientY; }
     return;
   }
   p.x = e.clientX; p.y = e.clientY;
@@ -904,23 +1156,33 @@ canvas.addEventListener('pointermove', e => {
   }
 });
 const up = (e: PointerEvent, cancel: boolean) => {
+  if (duel.on) duel.up(e.pointerId, e.timeStamp);
   if (!pts.delete(e.pointerId) || !down) return;
+  if (two) { // 先抬起來的那指算一下，留著的那指接手
+    const o = e.pointerId === two.id ? two : down;
+    if (o === down) { clearTimeout(down.peek); if (down.i >= 0) chainMark(down.i, 'on', false); down = two; }
+    two = null; if (o.i >= 0) click(o, e, cancel); return;
+  }
   if (pts.size) { hist = []; return; }
   const d = down; down = null; clearTimeout(d.peek); if (d.i >= 0) chainMark(d.i, 'on', false); stage.setHold(null);
   if (d.multi) { stage.endPinch(); stage.release(0, 0); return; }
   if (d.moved) {
-    const a = hist[0], b = hist[hist.length - 1], now = performance.now();
+    const a = hist[0], b = hist[hist.length - 1], now = e.timeStamp;
     if (a && b && b.t > a.t && now - b.t < 60) stage.release((b.x - a.x) / ((b.t - a.t) / 1000), (b.y - a.y) / ((b.t - a.t) / 1000)); else stage.release(0, 0);
+    if (stage.isBox && !g.demo && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 60) once('cube'); // 自己會轉了，不用再教
     if (g.demo) setTimeout(() => { if (g.demo && !down) stage.autoSpin = S.calm ? 0 : 0.28; }, 2200);
     return;
   }
-  // 按超過 0.38 秒視為只看路線，放開不會出手
-  if (!cancel && d.i >= 0 && performance.now() - d.t < holdMs()) {
+  if (d.struck) return; // 只是把方塊停住
+  click(d, e, cancel);
+};
+const click = (d: Press, e: PointerEvent, cancel: boolean) => {
+  // 按太久視為只看路線，放開不會出手。用事件自己的時間，畫面卡住時快點一下才不會被當成長按
+  if (!cancel && d.i >= 0 && e.timeStamp - d.t < holdMs()) {
     // 點兩下才放：第一下只選取並亮出路線
     if (S.twice && !g.demo && !g.skill && armed !== d.i) { armed = d.i; const b = blocker(d.i); stage.setHold({ i: d.i, blocked: locked(d.i) ? -1 : b?.by ?? -1, k: b?.k }); hitTap = true; sound.press(); return; }
-    armed = -1; hitTap = true; tap(d.i); if (g.demo) demoAt = performance.now() + 2500; }
+    armed = -1; hitTap = true; tap(d.i); if (g.gone.has(d.i)) shot = { x: d.x, y: d.y, t: e.timeStamp }; if (g.demo) demoAt = performance.now() + 2500; }
   else if (d.i >= 0 && coach === 'hold') setCoach(null);
-  else if (!cancel && d.i < 0 && g.core && !g.over && stage.hitCore(e.clientX, e.clientY)) { hitTap = true; strike(); }
   else if (!cancel && d.i < 0) {
     const who = guest.hit(e.clientX, e.clientY);
     if (who >= 0) { data.stats.guests |= 1 << who; [0, 2, 4].forEach((n, k) => setTimeout(() => sound.star(n), k * 120)); haptics.star(); award(); persist(); }
@@ -931,13 +1193,13 @@ canvas.addEventListener('pointercancel', e => up(e, true));
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 // 只有真的點中箭才讓 label 切換 switch（= iOS 的觸感）
 canvas.addEventListener('click', e => { if (!hitTap) e.preventDefault(); hitTap = false; });
-canvas.addEventListener('wheel', e => { e.preventDefault(); if (sheetOpen) return; stage.pinch(Math.exp(-e.deltaY * 0.0016), e.clientX, e.clientY); clearTimeout(wheelT); wheelT = window.setTimeout(() => stage.endPinch(), 260); }, { passive: false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (sheetOpen) return; stage.pinch(e.ctrlKey ? Math.max(0.8, Math.min(1.25, Math.exp(-e.deltaY * 0.01))) : Math.exp(-e.deltaY * 0.0016), e.clientX, e.clientY, false); /* 觸控板捏合會帶 ctrlKey，數值小很多 */ clearTimeout(wheelT); wheelT = window.setTimeout(() => stage.endPinch(), 260); }, { passive: false });
 let wheelT = 0;
 for (const n of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(n, e => e.preventDefault());
 
 // 瀏覽器只在手勢內允許啟動音訊；iOS 只認 touchend / click
 for (const n of ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click']) document.addEventListener(n, () => sound.unlock(), { capture: true, passive: true });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { sound.suspend(); if (g) store(); } else { sound.resume(); stage.poke(1); } void keepAwake(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { sound.suspend(); if (g) store(); } else { sound.resume(); stage.poke(1); followSystem(); if ((sync() || homeDay !== dayKey()) && g?.demo && !sheetOpen) goHome(); } void keepAwake(); });
 
 addEventListener('keydown', e => {
   if (waiting && $('.kb', ui)) {
@@ -955,38 +1217,66 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).tagName === 'INPUT') return;
-  if (e.key === 'Escape') { if (sheetOpen) { if ($('.veil[data-a]', ui)) closeSheet(); } else if (!g.demo) act('home'); return; }
+  if (e.key === 'Escape') { if (sheetOpen) { if ($('.veil[data-a]', ui)) act('close'); } else if (!g.demo) act('home'); return; }
   if (sheetOpen || g.demo) return;
+  if (duel.on && !e.repeat && !(e.target as HTMLElement).matches('button:focus-visible') && duel.key(e.code, true, e.timeStamp)) { e.preventDefault(); return; }
   const a = actionOf(e.code);
   if (!a || (e.repeat && !['left', 'right', 'up', 'down', 'in', 'out', 'prev', 'next'].includes(a))) return;
   // 焦點在按鈕上時，空白鍵留給按鈕
   if (e.code === 'Space' && (e.target as HTMLElement).matches('button:focus-visible') && sel < 0) return;
   e.preventDefault(); hotkey(a);
 });
-const onSize = () => { insets(); stage.resize(); back.resize(); };
+addEventListener('keyup', e => { if (duel.on) duel.key(e.code, false, e.timeStamp); });
+const onSize = () => { W = innerWidth; H = innerHeight; insets(); stage.resize(); back.resize(); };
 new ResizeObserver(onSize).observe(field);
 
 // ── 主迴圈 ──
 let last = performance.now();
 /** 曲名旁的長條圖；減少動態時停在固定高度 */
 const BARS = 14, bands: number[] = new Array(BARS).fill(0);
-let npShown = '';
+let npShown = '', barsAt = 0, npEl: Element | null = null;
 function paintBars() {
-  const el = ui.querySelector('.np > div'); if (!el || document.hidden) return;
+  if (!S.np && !sheetOpen || document.hidden) return;
+  const now = performance.now(); if (now - barsAt < 28) return; barsAt = now;
+  if (!npEl?.isConnected) npEl = ui.querySelector('.np > div'); const el = npEl; if (!el) return;
   if (S.calm) bands.fill(S.music > 0 ? 0.35 : 0); else sound.spectrum(bands);
   const key = bands.map(b => Math.round(b * 24)).join(), kids = el.children as HTMLCollectionOf<HTMLElement>;
   if (key === npShown && kids[0].style.transform) return;
   npShown = key; bands.forEach((b, i) => { kids[i].style.transform = `scaleY(${(0.12 + 0.88 * b).toFixed(3)})`; });
 }
 
+/** 開場圖案：第一格畫面出來就淡掉，接著才啟動背景、下載音色，不跟方塊搶 */
+let splash: HTMLElement | null = $('#boot');
+function unveil() {
+  const e = splash!; splash = null; e.classList.add('off'); setTimeout(() => e.remove(), 500); demoAt = performance.now() + 1800;
+  document.fonts.forEach(f => void f.load().catch(() => {}));
+  setTimeout(() => back.start(), 30);
+  setTimeout(() => void Promise.race([sound.preload(), wait(9000)]).then(install), 500);
+  if (S.music || S.sfx) setTimeout(() => sound.prepare(), 1500);
+}
+/** 有東西在動就每格跑；靜止時一秒三十次，跟背景同一拍 */
+function wakeUp() { clearTimeout(nap); if (!raf) raf = requestAnimationFrame(loop); }
+/** 每半秒算一次；打開時迴圈不降速，看到的就是這台裝置真正的幀率 */
+let fpsN = 0, fpsAt = 0;
+function paintFps(now: number) {
+  if (!S.fps) return; const d = now - fpsAt; fpsN++;
+  if (d < 500) return; if (d < 2000) fpsEl.textContent = `${Math.round(fpsN * 1000 / d)} fps · ${+stage.res.toFixed(2)}×`; fpsAt = now; fpsN = 0;
+}
+for (const n of ['pointerdown', 'keydown', 'wheel']) addEventListener(n, wakeUp, { capture: true, passive: true });
 function loop(now: number) {
-  requestAnimationFrame(loop);
+  raf = 0; idle = false;
+  paintFps(now);
+  try { idle = !(run(now) || S.fps || splash || g?.level.layer || rush); back.tick(now, idle); }
+  finally { if (idle) nap = window.setTimeout(wakeUp, 20); else wakeUp(); } // 丟例外也要排下一格
+}
+/** 做完這一格，回傳 3D 有沒有在動 */
+function run(now: number): boolean {
   const dt = (now - last) / 1000; last = now;
-  if (!g) return;
+  if (!g) return false;
   if (!g.demo && !g.over && !sheetOpen && !document.hidden && dt < 1) { g.ms += dt * 1000; data.stats.ms += dt * 1000; }
   if (g.demo && !sheetOpen && now > demoAt && !down) {
     const f = g.level.arrows.map((_, i) => i).filter(isFree);
-    if (f.length) { const i = f[(Math.random() * f.length) | 0]; const cs = g.level.arrows[i].cells; g.gone.add(i); cs.forEach(c => (g.occ[c] = -1)); stage.launch(i); { const p = stage.project(cs[cs.length - 1]); back.pulse('launch', 0.4, p.x, p.y); } demoAt = now + 950; }
+    if (f.length) { const i = f[(Math.random() * f.length) | 0]; const cs = g.level.arrows[i].cells; g.gone.add(i); cs.forEach(c => (g.occ[c] = -1)); stage.launch(i); { const p = stage.project(cs[cs.length - 1]); back.pulse('launch', 0.4, p.x, p.y); } demoAt = now + (sound.toBeat(750, 75) ?? 950); } // 有音樂時踩著拍子放
     else if (g.gone.size === g.level.arrows.length) { demoAt = now + 1e6; void swap(() => { if (g.demo) loadDemo(); }); }
   }
   if (rush && !g.over && !sheetOpen && !document.hidden && now > rush.hold) {
@@ -995,28 +1285,40 @@ function loop(now: number) {
     if (rush.left <= 0) endRush();
   }
   if (S.clock && !g.demo) paintLeft();
-  paintBars(); bossLoop(dt);
-  if (stage.frame(dt)) {
+  paintBars(); bossLoop(dt); duel.frame(now);
+  const moved = stage.frame(dt);
+  if (moved) {
+    if (splash) unveil();
     placeBadges(); for (const s of stamps) { const m = stage.faceMatrix(s.n); s.el.style.visibility = m ? '' : 'hidden'; if (m) s.el.style.transform = m; } const v = stage.view;
     if (!g.demo && !g.over && !rush && stage.isBox && dizzy.turn(v.yaw, dt)) {
       const p = stage.worldToScreen([0, 0, 0]), el = document.createElement('div'); el.className = 'dizzy'; el.style.cssText = `left:${p.x}px;top:${p.y}px`;
       el.innerHTML = [0, 1, 2, 3, 4].map(n => `<i style="animation-delay:${-n * 0.36}s">★</i>`).join(''); fx.append(el); setTimeout(() => el.remove(), 2700);
-      stage.release(0, 0); stage.home(); toast(t('dizzyT'), true); sound.lose(); data.stats.dizzy++; award(); persist();
+      stage.release(0, 0); stage.home(); toast(t('dizzyT')); sound.lose(); data.stats.dizzy++; award(); persist();
     }
     if (S.bg === 'scene') back.setView(v.yaw, v.pitch); else geo.setView(v.yaw, v.pitch); }
+  return moved;
 }
 
 if (!SKINS.some(k => k.id === S.skin)) S.skin = SKINS[0].id;
-applySettings();
-if (history.state === 'game') history.replaceState(null, '');
+applySettings(); followSystem();
+if (history.state) history.replaceState(null, '');
 const link = parseRef(location.hash.slice(1));
-goHome();
+try { goHome(); } catch (e) { // 存檔裡有救不回來的東西：別讓人永遠卡在空白畫面
+  const raw = backup(), code = document.createElement('textarea'), p = document.createElement('p'), b = document.createElement('button'); document.body.classList.remove('boot'); $('#boot')?.remove();
+  code.className = 'code'; code.readOnly = true; code.value = raw; p.textContent = t('bootBad'); b.className = 'cta'; b.textContent = t('bootWipe'); b.onclick = () => { localStorage.removeItem('arrow-cube'); location.reload(); };
+  const box = document.createElement('div'); box.style.cssText = 'padding:22vh 24px 0;max-width:460px;margin:auto;pointer-events:auto;text-align:center'; box.append(p, code, b); ui.replaceChildren(box); throw e;
+}
+// 字型到了才亮出介面，免得先閃一下別的字型；網路慢就不等
+void Promise.race([document.fonts.load('20px Huninn', '第關').catch(() => {}), wait(300)]).then(() => document.body.classList.remove('boot'));
 if (link) { history.replaceState(null, '', location.pathname + location.search); start(link); }
 requestAnimationFrame(loop);
 
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { game: { get g() { return g; }, stage, tap, blocker, isFree, bestFree, canReverse, locked, start, journeyRef, freeRef, dailyRef, data, sound, act, get rush() { return rush; }, fire, back, guest, snow, get chains() { return chains; }, get sel() { return sel; } } });
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { game: { get g() { return g; }, stage, tap, blocker, isFree, bestFree, canReverse, locked, start, journeyRef, freeRef, dailyRef, data, sound, act, duel, haptics, get rush() { return rush; }, fire, back, guest, snow, get chains() { return chains; }, get sel() { return sel; }, before, clears, parseRef, calls, ready, prepare, isReady, specFor, generate } });
 // 更新：新版下載好就換上。在首頁直接重新整理，遊玩中等回到首頁再換，不打斷這一局
-if (import.meta.env.PROD && !OFFLINE && 'serviceWorker' in navigator) {
+const WORKER = import.meta.env.PROD && !OFFLINE && 'serviceWorker' in navigator;
+/** 快取整個遊戲；等畫面與音色都到了才做，不跟它們搶網路 */
+function install() { if (WORKER) void navigator.serviceWorker.register('./sw.js').catch(() => {}); }
+if (WORKER) {
   const sw = navigator.serviceWorker, mine = import.meta.url.split('/').pop()!;
   const check = () => void sw.getRegistration().then(r => r?.update()).catch(() => {});
   sw.addEventListener('controllerchange', async () => {
@@ -1030,6 +1332,5 @@ if (import.meta.env.PROD && !OFFLINE && 'serviceWorker' in navigator) {
     stale = true;
     if ($('.home', ui) && !sheetOpen) location.reload();
   });
-  addEventListener('load', () => void sw.register('./sw.js').catch(() => {}));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 }

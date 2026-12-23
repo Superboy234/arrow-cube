@@ -14,7 +14,7 @@
 [![TypeScript](https://img.shields.io/github/package-json/dependency-version/Superboy234/arrow-cube/dev/typescript?label=TypeScript)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/github/package-json/dependency-version/Superboy234/arrow-cube/dev/vite?label=Vite)](https://vite.dev/)
 
-**[▶ 立即遊玩](https://superboy234.github.io/arrow-cube/)** · **[下載離線版](https://github.com/Superboy234/arrow-cube/releases/latest)**
+**[▶ 立即遊玩](https://superboy234.github.io/arrow-cube/)** · **[下載離線版](https://superboy234.github.io/arrow-cube/arrow-cube-offline.zip)**
 
 [畫面](#畫面) · [怎麼玩](#怎麼玩) · [玩法](#玩法) · [Boss 戰](#boss-戰) · [操作](#操作) · [外觀與聲音](#外觀與聲音) · [支援與無障礙](#支援與無障礙) · [下載](#下載) · [開發](#開發) · [授權](#授權)
 
@@ -48,7 +48,7 @@
 | 限時衝刺 | 從 60 秒開始。放走箭、清空方塊會加時間，撞到扣 4 秒 |
 | 自選 | 自己挑玩法、盤面和難度。難度有輕鬆、普通、困難、極限 |
 
-旅程第一章全是經典玩法。第二章起，大約四關會有一關換成下表的特殊玩法，每章最後一關有一半機率是 Boss。玩法由關卡編號決定，重玩同一關不會變。
+旅程第一章全是經典玩法。第二章起，大約四關會有一關換成下表的特殊玩法，每章最後一關有一半機率是 Boss。鑰匙、連動、彎道第一次出現固定在第 11、17、24 關的普通方塊上。玩法由關卡編號決定，重玩同一關不會變。
 
 ### 特殊玩法
 
@@ -81,7 +81,7 @@ Boss 戰固定用立方，其他玩法都能換盤面。
 |:---:|:---:|:---:|
 | <img src="docs/boss-ring.jpg" width="250" alt="外層打破一面，露出內層的箭，Boss 用紅圈鎖定其中一支"> | <img src="docs/boss-crack.jpg" width="250" alt="最後一層只剩幾支箭，整顆方塊布滿裂痕"> | <img src="docs/boss-core.jpg" width="250" alt="核心現身，光圈正在往核心縮小"> |
 
-1. 清空一面就打破那面外殼。內層的箭會撞上還沒打破的外牆，所以先拆哪一面有差。
+1. 清空一面就打破那面外牆。內層的箭會撞上還沒打破的外牆，所以先拆哪一面有差。
 2. 外圈集滿氣，Boss 就出招。**鎖定**：紅圈縮到底之前放走那支箭就能反擊，多震飛兩支；來不及扣一顆心。**護盾**：整顆亮起紅邊時先停手，硬放會被彈回來扣心。打破一面會中斷它的招。
 3. 最後一層不會一面一面開，而是隨著箭變少，整顆越裂越多。
 4. 箭全部清空後核心現身。光圈貼上核心時點下去才算，點中三次過關。
@@ -238,6 +238,7 @@ export URL='http://127.0.0.1:5200/?debug'
 node tools/e2e.cjs       # 互動流程、續玩、離線
 node tools/e2e-boss.cjs  # 連擊與 Boss 戰
 node tools/e2e-settings.cjs  # 設定頁的每個選項
+node tools/e2e-safe.cjs      # 存檔、返回鍵、鍵盤與朗讀
 node tools/play.cjs      # 用觸控事件玩幾關，檢查瞄準與結算
 ```
 

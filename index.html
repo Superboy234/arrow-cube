@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>箭頭方塊：半透明立方體上的箭頭解謎</title>
-<meta name="description" content="點一下，讓箭飛出去。在半透明的立方體上解開箭頭，看得到背面的箭。關卡無限，沒有廣告，可離線遊玩。">
+<meta name="description" content="點一下，讓箭飛出去。把半透明方塊六個面上的箭全部放走，背面的也看得到。關卡無限，沒有廣告，可離線遊玩。">
 <meta name="theme-color" content="#17414d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,18 +15,32 @@
 <meta property="og:image" content="https://superboy234.github.io/arrow-cube/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:type" content="website">
+<style>
+#boot{position:fixed;left:50%;top:calc(50% - 49px);width:84px;height:84px;margin:-42px;color:var(--accent,#ffd267);transition:opacity .4s;animation:boot 1.5s ease-in-out infinite}
+#boot.off{opacity:0!important;animation:none}
+@keyframes boot{50%{transform:translate(5px,-5px) scale(1.07);opacity:.72}}
+@media (prefers-reduced-motion:reduce){#boot{animation:none}}
+</style>
+<script>var k;try{k=JSON.parse(localStorage['arrow-cube-look']);for(var n in k.v)document.documentElement.style.setProperty(n,k.v[n]);document.querySelector('meta[name=theme-color]').content=k.v['--bg0']}catch(e){}</script>
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/src/huninn-home.woff2">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./icon-180.png">
 </head>
-<body>
+<body class="boot">
 <div id="bg"><canvas id="b"></canvas></div>
 <svg id="ring" aria-hidden="true"><circle/><circle/></svg>
 <label id="field"><canvas id="c"></canvas><input id="sw" type="checkbox" switch tabindex="-1" aria-hidden="true"></label>
 <svg id="mark" aria-hidden="true"></svg>
+<canvas id="duel" aria-hidden="true"></canvas>
 <div id="badges" aria-hidden="true"></div>
 <div id="fx" aria-hidden="true"></div>
-<div id="ui"></div>
+<div id="calls" aria-hidden="true"><div class="notes"></div></div>
+<svg id="halt" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+<svg id="boot" viewBox="96 90 338 338" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M132 392V262a78 78 0 0 1 78-78h130" stroke-width="54"/><path d="M322 104l92 80-92 80z" fill="currentColor" stroke-width="26"/></svg>
+<div id="ui"><main class="home"><header><div><h1 class="logo">箭頭方塊<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4"/></svg></h1><p></p></div></header></main></div>
+<script>document.querySelector('.home p').textContent=k&&k.t||(/^zh/i.test(navigator.language)?'讓每一支箭都飛出去':'Let every arrow fly')</script>
+<div id="fps" aria-hidden="true" hidden></div>
 <div id="live" role="status" aria-live="polite"></div>
 <script type="module" src="/src/main.ts"></script>
 </body>

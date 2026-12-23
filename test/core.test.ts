@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generate, solve } from '../src/core/gen.ts';
 import { makeTopo, ray, backRay, tailDir, DIRS } from '../src/core/topo.ts';
-import { CHAPTER, KINDS, MOD, dailyRef, dayKey, freeRef, journeyMods, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
+import { CHAPTER, KINDS, MOD, dailyRef, dayKey, freeRef, genOf, journeyMods, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
+import { bestSide, openings } from '../src/core/side.ts';
 import { MASKS } from '../src/core/masks.ts';
 import { Track } from '../src/render/track.ts';
 import { readFileSync } from 'node:fs';
@@ -116,6 +117,18 @@ test('旅程抽玩法：第一章經典，之後約四分之一有變化，Boss 
   assert.ok(m.slice(0, CHAPTER).every(x => !x)); assert.ok(hit > 0.2 && hit < 0.36, String(hit));
   m.forEach((x, i) => { if (x === MOD.boss) assert.equal((i + 1) % CHAPTER, 0); });
   for (const k of Object.values(MOD)) assert.ok(m.includes(k));
+});
+
+test('新手：前四關開場正面就有三支以上能走，每種玩法都先在普通方塊上出現', () => {
+  for (let n = 1; n <= 4; n++) assert.ok(openings(levels[n - 1].l)[0] >= 3, `第 ${n} 關 ${openings(levels[n - 1].l)}`);
+  const first = Object.values(MOD).map(m => levels.findIndex(({ r }) => r.mods === m)).map(i => levels[i]);
+  for (const { r, l } of first) { assert.equal(r.kind, 'cube', refKey(r)); assert.ok(Math.max(...openings(l)) > 0, refKey(r)); }
+  // 開場朝向：不會比原本的差；放走幾支之後也算得出來
+  for (const { r, l } of levels) if (l.topo.shape.kind === 'box') for (const gone of [new Set<number>(), new Set(l.stats.order.slice(0, 5))]) { const o = openings(l, gone); assert.ok(o[bestSide(l, gone)] >= o[0], refKey(r)); }
+});
+
+test('舊存檔：產生器改過，用過的編號都不能再出現', () => {
+  for (const r of [...Array.from({ length: 200 }, (_, i) => journeyRef(i + 1)), freeRef('cube', 1, MOD.pair, 1), freeRef('cube', 1, 0, 1), dailyRef('2026-12-23')]) assert.ok(genOf(r) > 5, refKey(r));
 });
 
 test('版本號：更新紀錄由新到舊，並與 package.json 一致', () => {

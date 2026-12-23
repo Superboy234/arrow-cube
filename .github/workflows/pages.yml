@@ -14,7 +14,9 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm test
+      - run: npm run build:offline
       - run: npm run build
+      - run: zip -j dist/arrow-cube-offline.zip arrow-cube-v*-offline.html # README 的下載連結；壓縮檔才會直接下載，不會在瀏覽器裡打開
       - uses: actions/configure-pages@v5
         with: { enablement: true }
       - uses: actions/upload-pages-artifact@v3

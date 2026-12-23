@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const disk = new Map<string, string>();
+Object.assign(globalThis, { localStorage: { getItem: (k: string) => disk.get(k) ?? null, setItem: (k: string, v: string) => void disk.set(k, v), removeItem: (k: string) => void disk.delete(k) }, matchMedia: () => ({ matches: false }) });
+const open = async (tab: string) => (await import(`../src/store.ts?${tab}`)) as typeof import('../src/store.ts');
+const save = (key: string) => ({ key, gone: [1, 2], failed: [], hearts: 2, ms: 900, hints: 0, revived: false });
+
+test('存檔：壞掉的欄位換回預設，其餘進度都留著', async () => {
+  const { clean } = await open('a');
+  for (const bad of [null, 3, 'x', [], {}, { v: 2 }]) assert.equal(clean(bad), null);
+  const d = clean({ v: 1, next: 12, stars: { 1: 3, 2: 'x' }, daily: { a: null, b: { stars: 2, ms: 5 } }, stats: null, settings: { music: 'loud', theme: null, songs: [1, 'noon'], bg: false }, medals: 7, saves: { journey: { key: 5 }, free: save('free-cube-1-a-0') } })!;
+  assert.equal(d.next, 12); assert.deepEqual(d.stars, { 1: 3 }); assert.deepEqual(d.daily, { b: { stars: 2, ms: 5 } }); assert.equal(d.stats.clears, 0); assert.equal(d.settings.music, 0.7); assert.equal(d.settings.theme, 'auto'); assert.equal(d.settings.bg, 'off'); assert.deepEqual(d.settings.songs, ['noon']); assert.deepEqual(d.medals, {}); assert.deepEqual(Object.keys(d.saves), ['free']);
+});
+test('存檔：舊版的單格存檔搬到對應的模式', async () => {
+  const { clean } = await open('a');
+  const d = clean({ v: 1, save: save('journey-7') })!; assert.equal(d.saves.journey?.key, 'journey-7'); assert.ok(!('save' in d));
+  assert.deepEqual(clean({ v: 1, save: null })!.saves, {});
+});
+test('存檔：讀不懂的原文會留一份', async () => {
+  disk.clear(); disk.set('arrow-cube', '{"v":1,'); const s = await open('bad'); assert.equal(s.data.next, 1); s.persist(); assert.equal(disk.get('arrow-cube-bad'), '{"v":1,');
+});
+test('兩個分頁：進度互相併入，清除後不會被舊分頁蓋回來', async () => {
+  disk.clear(); const a = await open('t1'), b = await open('t2');
+  a.data.next = 9; a.data.stars[8] = 3; a.data.stats.bossMs = 5000; a.persist();
+  b.data.stars[2] = 2; b.data.settings.music = 0.1; b.persist();
+  assert.equal(b.data.next, 9); assert.deepEqual(b.data.stars, { 2: 2, 8: 3 }); assert.equal(b.data.stats.bossMs, 5000); assert.equal(b.data.settings.music, 0.1);
+  assert.ok(a.sync()); assert.equal(a.data.stars[2], 2); assert.equal(a.data.settings.music, 0.7); assert.ok(!a.sync());
+  const set = b.data.settings; a.wipe(); b.persist(); assert.equal(b.data.next, 1); assert.deepEqual(b.data.stars, {}); assert.equal(b.data.settings, set);
+  assert.equal(JSON.parse(disk.get('arrow-cube')!).next, 1);
+});
+test('備份：來回一致，壞的擋下', async () => {
+  disk.clear(); const a = await open('b1'); a.data.next = 5; a.data.saves.journey = save('journey-5'); const code = a.backup(); a.wipe(); assert.equal(a.data.next, 1); assert.ok(a.restore(code)); assert.equal(a.data.next, 5); assert.equal(a.data.saves.journey?.key, 'journey-5');
+  for (const bad of ['', '{}', '{"v":1,"next":"9"}', '{"v":1,"stars":{"<img>":1}}', '{"v":1,"settings":{"music":"x"}}']) assert.ok(!a.restore(bad), bad); assert.equal(a.data.next, 5);
+});
