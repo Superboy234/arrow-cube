@@ -19,7 +19,8 @@ import { t, type Key } from './i18n.ts';
 import { isReady, prepare, take } from './maker.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
-const ui = $('#ui'), canvas = $<HTMLCanvasElement>('#c'), field = $<HTMLLabelElement>('#field'), badges = $('#badges'), live = $('#live');
+const ui = $('#ui'), canvas = $<HTMLCanvasElement>('#c'), field = $<HTMLLabelElement>('#field'), badges = $('#badges'), live = $('#live'), fpsEl = $('#fps');
+let raf = 0, nap = 0, idle = false;
 const S = data.settings;
 const sound = new Sound();
 const back = new Backdrop($<HTMLCanvasElement>('#b'));
@@ -70,7 +71,7 @@ function applySettings() {
   stage.sense = S.sense; stage.glide = S.glide; stage.setGlass({ dim: 0.94, mid: 0.86, clear: 0.72 }[S.glass] ?? 0.86); stage.setQuality(S.quality); keepAwake();
   for (const [c, on] of [['no-np', !S.np], ['no-cb', !S.combo]] as const) document.body.classList.toggle(c, on);
   sound.volumes(S.music, S.sfx); haptics.on = S.haptic; stage.calm = S.calm; stage.setSkin(S.skin);
-  back.setEco(S.quality === 'save'); back.setCalm(S.calm); back.setPaused(S.bg !== 'scene'); $('#b').style.display = S.bg === 'scene' ? '' : 'none';
+  fpsEl.hidden = !S.fps; wakeUp(); back.setEco(S.quality === 'save'); back.setCalm(S.calm); back.setPaused(S.bg !== 'scene'); $('#b').style.display = S.bg === 'scene' ? '' : 'none';
   document.body.classList.toggle('calm', S.calm);
   document.documentElement.lang = S.lang === 'zh' ? 'zh-Hant' : 'en';
   if (S.haptic && hapticKind === 'tick') field.htmlFor = 'sw'; else field.htmlFor = 'none';
@@ -713,7 +714,7 @@ const head = (k: Key) => `<header><h2>${t(k)}</h2><button class="round" data-a="
 
 const OPTS = { tune: ['each', 'three', 'random', 'keep'], hold: ['short', 'mid', 'long'], glass: ['dim', 'mid', 'clear'], quality: ['save', 'auto', 'max'], pace: ['slow', 'mid', 'fast'] } as const;
 type Opt = keyof typeof OPTS;
-type Tog = 'haptic' | 'zen' | 'calm' | 'np' | 'combo' | 'clock' | 'faceText' | 'glide' | 'twice' | 'awake' | 'autoNext' | 'autoTurn' | 'askRestart';
+type Tog = 'haptic' | 'zen' | 'calm' | 'np' | 'combo' | 'clock' | 'fps' | 'faceText' | 'glide' | 'twice' | 'awake' | 'autoNext' | 'autoTurn' | 'askRestart';
 function settingsSheet() {
   resetArm = wipeArm = false;
   const range = (k: 'music' | 'sfx' | 'sense', lo = 0, hi = 100) => `<label class="row"><span>${t(k)}</span><input type="range" min="${lo}" max="${hi}" value="${S[k] * 100}" style="--v:${(S[k] * 100 - lo) / (hi - lo) * 100}%" data-r="${k}"></label>`;
@@ -724,7 +725,7 @@ function settingsSheet() {
     ${sec('s_sound')}${range('music')}${range('sfx')}${hapticKind === 'tick' ? `<p class="note" style="margin:0">${t('silent')}</p>` : ''}${opt('tune')}${tog('np')}${tog('haptic', hapticKind === 'tick' ? 'hTick' : hapticKind === 'none' ? 'hNone' : undefined)}
     ${sec('s_ctrl')}${range('sense', 50, 200)}${tog('glide')}${opt('hold')}${tog('twice', 'twiceD')}${tog('askRestart')}${go('keys', 'keys')}
     ${sec('s_play')}${opt('pace')}${tog('autoTurn', 'autoTurnD')}${tog('autoNext')}${tog('zen', 'zenD')}
-    ${sec('s_view')}${opt('glass')}${tog('combo')}${tog('faceText')}${tog('clock')}${tog('calm')}${opt('quality')}${navigator.wakeLock ? tog('awake') : ''}${document.fullscreenEnabled ? go('full', 'full') : ''}
+    ${sec('s_view')}${opt('glass')}${tog('combo')}${tog('faceText')}${tog('clock')}${tog('fps', 'fpsD')}${tog('calm')}${opt('quality')}${navigator.wakeLock ? tog('awake') : ''}${document.fullscreenEnabled ? go('full', 'full') : ''}
     ${sec('s_more')}<div class="row">${t('lang')}<div class="chips" style="margin:0"><button class="chip" aria-pressed="${S.lang === 'zh'}" data-a="lang:zh">中文</button><button class="chip" aria-pressed="${S.lang === 'en'}" data-a="lang:en">English</button></div></div>
     ${go('backup', 'backup')}${go('log', 'log', `v${VERSION}`)}
     <button class="row" data-a="defaults">${t('defaults')}</button><button class="row danger" data-a="wipe">${t('wipe')}</button></div>`);
@@ -1021,13 +1022,19 @@ function unveil() {
   setTimeout(() => void Promise.race([sound.preload(), wait(9000)]).then(install), 500);
   if (S.music || S.sfx) setTimeout(() => sound.prepare(), 1500);
 }
-let raf = 0, nap = 0, idle = false;
 /** 有東西在動就每格跑；靜止時一秒三十次，跟背景同一拍 */
-const wakeUp = () => { clearTimeout(nap); if (!raf) raf = requestAnimationFrame(loop); };
+function wakeUp() { clearTimeout(nap); if (!raf) raf = requestAnimationFrame(loop); }
+/** 每半秒算一次；打開時迴圈不降速，看到的就是這台裝置真正的幀率 */
+let fpsN = 0, fpsAt = 0;
+function paintFps(now: number) {
+  if (!S.fps) return; const d = now - fpsAt; fpsN++;
+  if (d < 500) return; if (d < 2000) fpsEl.textContent = `${Math.round(fpsN * 1000 / d)} fps · ${+stage.res.toFixed(2)}×`; fpsAt = now; fpsN = 0;
+}
 for (const n of ['pointerdown', 'keydown', 'wheel']) addEventListener(n, wakeUp, { capture: true, passive: true });
 function loop(now: number) {
   raf = 0; idle = false;
-  try { idle = !(run(now) || splash || g?.level.layer || rush); back.tick(now, idle); }
+  paintFps(now);
+  try { idle = !(run(now) || S.fps || splash || g?.level.layer || rush); back.tick(now, idle); }
   finally { if (idle) nap = window.setTimeout(wakeUp, 20); else wakeUp(); } // 丟例外也要排下一格
 }
 /** 做完這一格，回傳 3D 有沒有在動 */

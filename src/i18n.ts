@@ -22,7 +22,7 @@ const T = {
   faceClr: ['清空一面', 'Side cleared'], faceBrk: ['擊破一面', 'Side smashed'],
   s_sound: ['聲音與震動', 'Sound and haptics'], s_ctrl: ['操作', 'Controls'], s_play: ['遊戲', 'Gameplay'], s_view: ['畫面', 'Display'], s_more: ['其他', 'More'],
   o_tune: ['換歌', 'Change song'], tune_each: ['每關', 'Each level'], tune_three: ['每三關', 'Every 3'], tune_random: ['隨機', 'Shuffle'], tune_keep: ['不換', 'Off'],
-  np: ['顯示曲名', 'Show song name'], cbShow: ['顯示連擊', 'Show combo'], clock: ['顯示計時', 'Show timer'], faceText: ['清空一面的文字', 'Side-cleared text'],
+  np: ['顯示曲名', 'Show song name'], cbShow: ['顯示連擊', 'Show combo'], clock: ['顯示計時', 'Show timer'], fps: ['顯示 FPS', 'Show FPS'], fpsD: ['右邊的倍率是目前的解析度', 'The multiplier is the current resolution'], faceText: ['清空一面的文字', 'Side-cleared text'],
   sense: ['轉動靈敏度', 'Turn sensitivity'], glide: ['放手後繼續滑', 'Keep spinning after release'],
   o_hold: ['按住預覽路線', 'Hold to preview'], hold_short: ['快', 'Fast'], hold_mid: ['標準', 'Normal'], hold_long: ['慢', 'Slow'],
   twice: ['點兩下才放箭', 'Tap twice to launch'], twiceD: ['第一下選取並顯示路線，第二下放出', 'First tap selects and shows the path, second one launches'],

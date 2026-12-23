@@ -27,5 +27,6 @@ await p.evaluate(() => game.act('home')); await p.waitForTimeout(900); await p.e
 ok('備份碼是完整存檔', JSON.parse(code).v === 1);
 await p.fill('.code', '{"v":1,"stars":{"<img>":1}}'); await p.evaluate(() => game.act('restore')); ok('壞的備份會擋下', await p.evaluate(() => !game.data.stars['<img>']));
 const d = JSON.parse(code); d.next = 42; await p.fill('.code', JSON.stringify(d)); await Promise.all([p.waitForNavigation(), p.evaluate(() => game.act('restore'))]); await p.waitForTimeout(1000); ok('還原備份', await p.evaluate(() => game.data.next === 42));
+await p.evaluate(() => game.act('tog:fps')); await p.waitForFunction(() => /^\d+ fps · [\d.]+×$/.test(document.querySelector('#fps').textContent), null, { timeout: 30000 }); ok('顯示 FPS', await p.evaluate(() => { const e = document.querySelector('#fps'), on = !e.hidden; game.act('tog:fps'); return on && e.hidden; }));
 await p.evaluate(() => { game.act('settings'); game.act('defaults'); game.act('defaults'); }); ok('還原預設設定，進度還在', await p.evaluate(() => { const s = game.data.settings; return s.np && s.combo && !s.twice && s.quality === 'auto' && game.data.next === 42; }));
 ok('沒有例外 ' + errs.join().slice(0, 300), !errs.length); await b.close(); process.exit(bad ? 1 : 0); })().catch(e => { console.log('FAIL', e.message.slice(0, 400)); process.exit(1); });
