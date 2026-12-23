@@ -19,7 +19,7 @@ const shade = ([lane, s]) => { const L = game.lanes, y = L.y1 - (s - L.now) / (L
   if (run('desk')) { // ── 桌機鍵盤 ──
     const { c, p, errs, go, nap, until, L, enter, at } = await page(b, { viewport: { width: 1000, height: 640 } }), launched = () => go(() => game.g.gone.size), hist = await go(() => history.length);
     await enter(); ok('從配樂選單進得去', await go(() => game.lanes.on && !document.querySelector('#lanes').hidden && !document.querySelector('#ui .sheet')));
-    await until(() => getComputedStyle(document.querySelector('#field')).visibility === 'hidden'); const look = () => go(() => [game.g.gone.size, game.g.level.arrows.length, getComputedStyle(document.querySelector('#field')).visibility, game.lanes.on].join()), g0 = await look(); await nap(2500); const g1 = await look(); ok('首頁方塊停住了', g1 === g0 && /hidden,true$/.test(g1), `${g0} → ${g1}`);
+    await until(() => getComputedStyle(document.querySelector('#field')).visibility === 'hidden'); const look = () => go(() => [game.g.gone.size, game.g.level.arrows.length, getComputedStyle(document.querySelector('#field')).visibility, game.lanes.on].join()), g0 = await look(); await nap(2500); const g9 = await look(); ok('首頁方塊停住了', g9 === g0 && /hidden,true$/.test(g9), `${g0} → ${g9}`);
     ok('每首歌、每個版本、八個級數都選得到', await go(() => document.querySelectorAll('[data-l^="song:"]').length === 61 && document.querySelectorAll('[data-l^="level:"]').length === 8));
     // 改按鍵：重複的擋下、改完立刻有效
     await L('setup'); await L('key:0'); await p.keyboard.press('j'); ok('重複的鍵會擋下來並說明', await go(() => game.data.settings.lanes.keys[0] === 'KeyD' && /第 3 軌/.test(document.querySelector('.lnsay').textContent)));
