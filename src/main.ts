@@ -894,7 +894,7 @@ canvas.addEventListener('pointerdown', e => {
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 1) {
     const i = g.over || !ready() ? -1 : stage.pick(e.clientX, e.clientY);
-    down = { x: e.clientX, y: e.clientY, t: performance.now(), i, moved: false, peek: 0, multi: false };
+    down = { x: e.clientX, y: e.clientY, t: e.timeStamp, i, moved: false, peek: 0, multi: false };
     sel = -1; hist = []; hitTap = false; stage.release(0, 0);
     if (i >= 0) { chainMark(i, 'on'); stage.setHold({ i, blocked: locked(i) ? -1 : blocker(i)?.by ?? -1, k: blocker(i)?.k }); down.peek = window.setTimeout(() => { if (down && !down.moved) haptics.peek(); }, holdMs()); }
   } else if (pts.size === 2 && down) {
@@ -908,7 +908,7 @@ canvas.addEventListener('pointermove', e => {
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   if (pts.size === 1) {
     if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > slop(e)) { down.moved = true; clearTimeout(down.peek); stage.setHold(null); if (coach === 'spin' && !g.demo) { setCoach(null); if (g.ref.n === 1) coachTimer = window.setTimeout(intro, 900); } }
-    if (down.moved) { stage.drag(dx, dy); hist.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (hist.length > 6) hist.shift(); p.x = e.clientX; p.y = e.clientY; }
+    if (down.moved) { stage.drag(dx, dy); hist.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); if (hist.length > 6) hist.shift(); p.x = e.clientX; p.y = e.clientY; }
     return;
   }
   p.x = e.clientX; p.y = e.clientY;
@@ -926,13 +926,13 @@ const up = (e: PointerEvent, cancel: boolean) => {
   const d = down; down = null; clearTimeout(d.peek); if (d.i >= 0) chainMark(d.i, 'on', false); stage.setHold(null);
   if (d.multi) { stage.endPinch(); stage.release(0, 0); return; }
   if (d.moved) {
-    const a = hist[0], b = hist[hist.length - 1], now = performance.now();
+    const a = hist[0], b = hist[hist.length - 1], now = e.timeStamp;
     if (a && b && b.t > a.t && now - b.t < 60) stage.release((b.x - a.x) / ((b.t - a.t) / 1000), (b.y - a.y) / ((b.t - a.t) / 1000)); else stage.release(0, 0);
     if (g.demo) setTimeout(() => { if (g.demo && !down) stage.autoSpin = S.calm ? 0 : 0.28; }, 2200);
     return;
   }
-  // 按超過 0.38 秒視為只看路線，放開不會出手
-  if (!cancel && d.i >= 0 && performance.now() - d.t < holdMs()) {
+  // 按太久視為只看路線，放開不會出手。用事件自己的時間，畫面卡住時快點一下才不會被當成長按
+  if (!cancel && d.i >= 0 && e.timeStamp - d.t < holdMs()) {
     // 點兩下才放：第一下只選取並亮出路線
     if (S.twice && !g.demo && !g.skill && armed !== d.i) { armed = d.i; const b = blocker(d.i); stage.setHold({ i: d.i, blocked: locked(d.i) ? -1 : b?.by ?? -1, k: b?.k }); hitTap = true; sound.press(); return; }
     armed = -1; hitTap = true; tap(d.i); if (g.demo) demoAt = performance.now() + 2500; }

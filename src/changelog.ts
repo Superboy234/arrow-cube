@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.17.0', date: '2026-12-23',
+    zh: ['方塊換成玻璃磚的質感：面有明暗、稜線有亮邊，轉動時反光會跟著走', '箭多了一層釉光，箭頭更立體，背面的箭也更乾淨，不會搶戲', '每個場景有自己的燈光，水墨場景的連擊稜線改成金色', '平面與圖形關卡加上玻璃底板，不再飄在背景上', 'Boss 的核心變成會折射的切割寶石', '跑得順的裝置，背景會自動變得更清晰', '修正畫面卡頓時，快速點箭可能沒反應的問題'],
+    en: ['The cube now looks like a glass block: sides have light and shade, edges catch the light, and reflections move as you turn it', 'Arrows have a glazed finish and rounder heads, and those on the far side look cleaner', 'Each scene has its own lighting. In Ink, combo edges now glow gold', 'Flat and picture levels sit on a glass plate instead of floating over the background', 'The boss core is now a cut gem that refracts light', 'On devices that run smoothly, the background sharpens by itself', 'Fixed quick taps sometimes being ignored while the screen stutters'] },
   { v: '1.16.1', date: '2026-12-23',
     zh: ['開啟更快：網路慢時，標題一秒左右就出現，以前要等三秒，而且是一片空白', '第一次開啟的下載量少一半以上，之後更新只下載改過的部分', '連得上卻沒有回應的網路，現在兩秒多就會改用離線的版本打開', '彎道與 Boss 的畫面在開場就先準備好，第一次遇到時不必再等'],
     en: ['Opens faster: on slow connections the title shows in about a second. It used to be three seconds of blank screen', 'The first visit downloads less than half as much, and updates only fetch what changed', 'On a network that connects but never answers, the game now opens from its offline copy after about two seconds', 'Curves and boss visuals are prepared at start-up, so there is no wait when you first meet them'] },
