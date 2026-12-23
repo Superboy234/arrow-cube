@@ -29,6 +29,8 @@ export class Callouts {
     e.innerHTML = `<span class="fx${k}" data-t=""></span>${n > 1 ? `<b class="fx${k}">×${n}</b>` : ''}`; const s = e.querySelector('span')!; s.textContent = s.dataset.t = text;
     this.stage.querySelectorAll('.big').forEach(x => x.remove()); this.stage.append(e); setTimeout(() => e.remove(), ms); return n;
   }
+  /** 收掉畫面上的大字，次數留著 */
+  hush() { this.stage.querySelectorAll('.big').forEach(x => x.remove()); }
   reset(key?: string) { if (key) { this.bigs.delete(key); return; } this.bigs.clear(); for (const k of [...this.notes.keys()]) this.drop(k); this.stage.querySelectorAll('.big').forEach(x => x.remove()); }
 }
 

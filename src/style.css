@@ -3,6 +3,8 @@
   --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
   --out: cubic-bezier(.2,.9,.25,1); }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+/* iPhone 橫放時會自己把寬段落的字放大 */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; position: fixed; inset: 0; width: 100%; }
 /* 換主題時介面的顏色跟方塊一起滑過去；不支援的瀏覽器就直接換 */
 @property --bg0 { syntax: '<color>'; inherits: true; initial-value: #17414d; } @property --bg1 { syntax: '<color>'; inherits: true; initial-value: #0b252e; }
@@ -176,7 +178,7 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; bord
   .medal { top: auto !important; bottom: calc(var(--sb) + 14px); }
   .hearts { padding-right: 2px; }
   .coach { bottom: auto; top: 50%; left: calc(var(--sl) + 16px); transform: translateY(-50%); max-width: 24vw; word-break: normal; overflow-wrap: normal; }
-  #ui:has(.coach) .tools { opacity: 1; } #ui:has(.coach) .tools button { pointer-events: auto; }
+  #ui:has(.coach:not(.up)) .tools { opacity: 1; } #ui:has(.coach:not(.up)) .tools button { pointer-events: auto; }
   .sheet { max-height: 96%; overflow-y: auto; touch-action: pan-y; padding-top: 16px; }
 }
 body.calm *, body.calm *::before { animation-duration: .01s !important; transition-duration: .01s !important; }
@@ -300,7 +302,7 @@ body.calm .hp { animation: none !important; } body.calm .hp b i { animation: non
 .hp .grow { animation: hpgrow .6s; } @keyframes hpgrow { 30% { filter: brightness(2) hue-rotate(110deg); } }
 .hud:has(.hp) .cb { top: calc(var(--st) + 88px); } .hud:has(.hp) .np { top: calc(var(--st) + 92px); } @media (max-height: 480px) and (orientation: landscape) { .hud:has(.hp) .np { top: auto; } }
 .hpm { display: flex; gap: 5px; height: 14px; margin: 12px 0 8px; } .hpm b { flex: 1; transform: skewX(-16deg); overflow: hidden; border-radius: 3px; background: rgb(0 0 0 / .45); } .hpm b.now { outline: 2px solid var(--ink); outline-offset: 1px; } .hpm i { display: block; height: 100%; background: var(--bad); } .hpm .core { flex: 0 0 20%; } .hpm .core i { background: var(--accent); }
-.res .note { margin: 0; text-wrap: balance; } .res .hpm ~ .nums { margin: 10px 0 14px; }
+.res .note { margin: 0; text-wrap: balance; } .res .note + .cta { margin-top: 14px; } .res .hpm ~ .nums { margin: 10px 0 14px; }
 .kinds[hidden] { display: none; }
 /* 配樂選單 */
 .bossh { margin-top: 14px; } .phs { display: flex; gap: 6px; margin: 0 0 8px; } .phs .chip { flex: 1; justify-content: center; padding: 0 8px; font-size: 15px; }
@@ -319,6 +321,8 @@ body.calm .hp { animation: none !important; } body.calm .hp b i { animation: non
 /* 血條：扣掉的那截先留白再收 */
 .hp b { position: relative; } .hp b i { position: relative; z-index: 1; transition-duration: .12s; } .hp b u { position: absolute; inset: 0; background: #fff; transform-origin: 0 50%; transition: transform .5s .22s var(--out); }
 /* 文字特效：fx0 起跳，疊越多次越強 */
+/* 沒有鍵盤的手機不顯示鍵盤設定；按過實體鍵就會出現 */
+@media (any-hover: none) and (any-pointer: coarse) { body:not(.typed) .kbo { display: none !important; } body:not(.typed) .pair:has(> .kbo) { grid-template-columns: 1fr; } }
 #calls { position: fixed; inset: 0; pointer-events: none; z-index: 6; }
 .notes { position: absolute; left: 0; right: 0; bottom: calc(var(--sb) + 112px); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .notes .note { position: relative; display: flex; align-items: baseline; gap: 7px; max-width: calc(100vw - 48px); padding: 3px 2px 7px; font-size: 17px; line-height: 1.35; color: var(--ink); text-align: center; text-wrap: balance; animation: noteIn .32s var(--out); }
@@ -333,7 +337,7 @@ body.calm .hp { animation: none !important; } body.calm .hp b i { animation: non
 body:has(.home) .notes { bottom: auto; top: calc(var(--st) + 150px); } body:has(.sheet) .notes { bottom: auto; top: calc(var(--st) + 10px); } body:has(.sheet .res) .notes { top: calc(var(--st) + 52px); } body.duel .notes { bottom: calc(var(--sb) + 18px); } body.duel .big:not([data-k=knock]) { top: 73%; } @media (min-aspect-ratio: 1/1) and (min-height: 481px) { body.duel .big:not([data-k=knock]) { top: 91%; } body.duel .notes { left: 24px; right: auto; align-items: flex-start; } }
 .big.more { animation-name: bigMore; } @keyframes bigMore { 0% { transform: scale(1.3); opacity: 1; } 22% { transform: none; } 74% { opacity: 1; } 100% { opacity: 0; } }
 @media (max-height: 480px) and (orientation: landscape) {
-  .notes { bottom: calc(var(--sb) + 10px); } body:has(.sheet .res) .notes { top: calc(var(--st) + 14px); right: calc(46vw + var(--sr) + 14px); }
+  body:has(:is([data-k=music], .kinds)) .notes { opacity: 0; } .notes { bottom: calc(var(--sb) + 10px); } body:has(.sheet) .notes { top: calc(var(--st) + 14px); right: calc(46vw + var(--sr) + 14px); }
   /* 核心戰：兩側空著，通知放左邊連擊底下，完美放右邊愛心底下，都不壓到跑道 */
   body.duel .notes { bottom: auto; top: calc(var(--st) + 146px); left: calc(var(--sl) + 18px); right: auto; align-items: flex-start; } body.duel .big:not([data-k=knock]) { top: calc(var(--st) + 84px); left: auto; right: calc(var(--sr) + 30px); translate: 0 -50%; font-size: 24px; }
 }
@@ -453,5 +457,5 @@ body.duel .tools, body.duel .np { opacity: 0; pointer-events: none; } body.duel 
 @media (max-width: 430px) { [data-k=music] .tr { gap: 4px; } [data-k=music] .tr .chip[aria-pressed=false] .ic { display: none; } }
 @media (max-width: 350px) { [data-k=music] .tr .chip { padding: 0 7px; font-size: 13px; } [data-k=music] .tr .chip .ic { width: 12px; height: 12px; } [data-k=music] .tr .ck { gap: 6px; font-size: 14px; } [data-k=music] .tr .ck i { width: 22px; height: 22px; } }
 /* 更新紀錄最下面的授權 */
-.cred { margin-top: 18px; border-top: 1px solid color-mix(in srgb, var(--dot) 45%, transparent); font-size: 14px; color: var(--soft); } .cred summary { min-height: 48px; display: flex; align-items: center; color: var(--ink); font-size: 16px; cursor: pointer; pointer-events: auto; list-style: none; } .cred summary::after { content: '＋'; margin-left: auto; } .cred[open] summary::after { content: '－'; }
+.cred { margin-top: 18px; border-top: 1px solid color-mix(in srgb, var(--dot) 45%, transparent); font-size: 14px; color: var(--soft); } .cred summary { min-height: 48px; display: flex; align-items: center; color: var(--ink); font-size: 16px; cursor: pointer; pointer-events: auto; list-style: none; } .cred summary::-webkit-details-marker { display: none; } .cred summary::after { content: '＋'; margin-left: auto; } .cred[open] summary::after { content: '－'; }
 .cred p { margin-bottom: 10px; line-height: 1.5; } .cred b { display: block; font-weight: 400; color: var(--ink); } .cred a { color: var(--accent); pointer-events: auto; }

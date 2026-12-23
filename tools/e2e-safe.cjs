@@ -37,6 +37,9 @@ ok('切到背景：衝刺停住、連擊順延、回來才又有聲音 ' + JSON.
 await go(() => { game.data.next = 4; game.start(game.journeyRef(30), true); }); await play(); await nap(900); await go(() => { const t = setInterval(() => { const i = game.bestFree(); if (i >= 0) game.tap(i); if (!game.g || game.g.gone.size === game.g.level.arrows.length) clearInterval(t); }, 60); });
 await p.waitForFunction(() => document.querySelector('.res'), null, { timeout: 60000 }); ok('贏了遠方的關卡，旅程不會跳過去', await go(() => game.data.next === 4 && game.data.stars[30] > 0 && document.querySelector('.res .cta').dataset.a === 'home'));
 ok('結算面板有名稱可以朗讀', await go(() => !!document.getElementById(document.querySelector('.sheet').getAttribute('aria-labelledby'))?.textContent)); await go(() => game.act('home')); await home();
+// 來電或 Siri：畫面還在，聲音被系統停住
+await p.mouse.click(5, 400); await p.waitForFunction(() => game.sound.ctx?.state === 'running', null, { timeout: 9000 }).catch(() => {});
+ok('聲音被打斷時不累積音效，恢復後照常', await go(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), s = game.sound, a = s.ok; await s.ctx.suspend(); await w(500); const b = s.ok; s.resume(); await w(300); return a && !b && s.ok && s.ctx.state === 'running'; }));
 // 衝刺中途離開
 await go(() => { game.data.stats.rush = 0; game.act('rush'); }); await play(); await nap(900); const score = await go(() => { game.tap(game.bestFree()); game.tap(game.bestFree()); return game.rush.score; }); ok('衝刺倒數可以朗讀', await go(() => /秒/.test(document.querySelector('#hearts').getAttribute('aria-label')))); await go(() => game.act('home')); await home(); ok('衝刺中途離開，分數也算', score > 0 && (await go(() => game.data.stats.rush)) >= score);
 // 鍵盤選箭：Boss 外殼底下的箭選不到；每支都有朗讀

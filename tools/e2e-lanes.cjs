@@ -43,6 +43,12 @@ const shade = ([lane, s]) => { const L = game.lanes, y = L.y1 - (s - L.now) / (L
     await go(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; }); ok('切到背景自動暫停', await go(() => game.lanes.screen === 'pause')); await go(() => document.dispatchEvent(new Event('visibilitychange')));
     // 全部漏掉也不會提早結束
     await L('again'); await until(() => game.lanes.screen === 'play' && game.lanes.now > 9); ok('一直漏也不會強制結束', await go(() => game.lanes.miss > 5 && game.lanes.screen === 'play'));
+    // 按著長音時暫停：繼續後的預備拍就先按住，不算漏；中間放開再按也可以
+    if (await go(() => game.lanes.screen === 'pause')) { await L('resume'); await until(() => game.lanes.screen === 'play' && game.lanes.synced); }
+    const held = await go(() => { const l = game.lanes; for (const n of l.live) if (!n.got && n.n.end !== undefined && !n.path.length && n.end - n.t > 0.4 && n.t > l.now + 0.5) { return { i: l.live.indexOf(n), t: n.t, end: n.end, lane: n.n.lane }; } });
+    await until(t => game.lanes.now > t, held.t + 0.02); await go(h => { const l = game.lanes, n = l.live[h.i]; n.got = 2; n.grip = true; l.pause(); }, held); await L('resume'); await until(() => game.lanes.screen === 'play' && game.lanes.synced);
+    const early = await go(async h => { const l = game.lanes, n = l.live[h.i], t = () => performance.now(); if (l.now >= l.stopAt) return 'late'; l.press(h.lane, 77, t()); const a = n.grip; l.lift(77, t()); const b = !n.grip && !n.tail && n.wait > 0; l.press(h.lane, 77, t()); return a && b && n.grip; }, held); await until(e => game.lanes.now > e + 0.4, held.end);
+    ok('按著長音時暫停，預備拍先按住就接得回來 ' + early, early === true && await go(h => { game.lanes.lift(77, performance.now()); return game.lanes.live[h.i].tail === 2; }, held));
     // 返回鍵：遊玩中先暫停，再退選歌，再回首頁
     await go(() => history.back()); await nap(400); const a = await go(() => game.lanes.screen); await go(() => history.back()); await nap(400); const d = await go(() => game.lanes.screen); await go(() => history.back()); ok('返回鍵一層一層退', a === 'pause' && d === 'pick' && await until(() => !game.lanes.on));
     ok('離開後首頁完整回來', await until(() => document.querySelector('.home') && !document.body.classList.contains('lanes') && game.g.demo && game.stage.level === game.g.level && ['home', 'noon'].includes(game.sound.track))); const g1 = await launched(); ok('方塊又開始自己解', await until(n => game.g.gone.size > n, g1)); ok('瀏覽紀錄沒有愈疊愈多', (await go(() => history.length)) <= hist + 1);

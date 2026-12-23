@@ -50,6 +50,7 @@ export class LaneGame {
     this.root.addEventListener('input', e => { const x = e.target as HTMLInputElement, k = x.dataset.v as 'speed' | 'lag' | 'judge' | undefined; if (!k) return; S.lanes[k] = k === 'speed' ? +x.value / 10 : +x.value; x.style.setProperty('--v', this.fill(x)); x.closest('.row')!.querySelector('output')!.textContent = this.say(k); });
     this.root.addEventListener('change', () => persist());
     this.el.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button) return; e.preventDefault(); if (this.screen === 'tap') { this.beat(e.timeStamp); return; } if (this.screen !== 'play') return; try { this.el.setPointerCapture(e.pointerId); } catch { /* 合成事件沒有真實 pointer */ } this.press(this.laneAt(e.clientX), e.pointerId, e.timeStamp, e.clientX, e.clientY); });
+    this.el.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false }); // iPhone：點一下馬上再按住會跳放大鏡，從邊緣滑會變成上一頁
     this.el.addEventListener('pointermove', e => { if (this.arrow && this.screen === 'play') this.move(e.pointerId, e.clientX, e.clientY, e.timeStamp); });
     for (const n of ['pointerup', 'pointercancel'] as const) this.el.addEventListener(n, e => this.lift(e.pointerId, e.timeStamp));
     addEventListener('keydown', e => this.key(e), true); addEventListener('keyup', e => { if (!this.on) return; const l = S.lanes.keys.indexOf(e.code); if (l >= 0) this.lift(-1 - l, e.timeStamp); if (this.eat === e.code) { this.eat = ''; e.preventDefault(); } }, true);
@@ -97,7 +98,7 @@ export class LaneGame {
     else if (k === 'resume') void this.start(Math.max(0, Math.floor(this.stopAt / this.c.six / this.c.steps)), false);
     else if (k === 'pause') this.pause();
     else if (k === 'pick') { this.halt(); s.sink(false); this.clear(); this.show('pick'); this.seek(); this.audition(); }
-    else if (k === 'setup') { this.to = this.screen; this.show('setup'); }
+    else if (k === 'setup') { this.run++; this.to = this.screen; this.show('setup'); }
     else if (k === 'back') { if (this.screen === 'tap') { this.halt(); this.clear(); this.show('setup'); if (this.to === 'pick') this.audition(); } else { this.show(this.to); if (this.to === 'pick') this.seek(); } }
     else if (k === 'key') { this.wait4 = this.wait4 === +v ? -1 : +v; this.redraw(); }
     else if (k === 'reset') { S.lanes.keys = [...LANES.keys]; S.lanes.dirs = [...LANES.dirs]; persist(); this.redraw(); }
@@ -152,9 +153,9 @@ export class LaneGame {
         <button class="cta" data-l="go">${t('play')}<small></small></button></footer>`); this.tell();
     } else if (s === 'setup') {
       sheet('setup', `<header>${btn('back', I.back, 'back')}<h2 id="ln-h">${t('settings')}</h2><span></span></header><div class="scroll">${this.range('speed', 5, 20, 1)}
-        <h3>${t('ln_keys')}</h3><p class="note">${t('ln_keysD')}</p><div class="lnkeys">${[...L.keys, ...(L.style === 'arrow' ? L.dirs : [])].map((k, i) => `${i > 3 ? `<span>${this.named(i)}` : ''}<button class="kb ${this.wait4 === i ? 'wait' : ''}" aria-label="${this.named(i)} ${label(k)}" data-l="key:${i}">${this.wait4 === i ? '…' : label(k)}</button>${i > 3 ? '</span>' : ''}`).join('')}</div><p class="lnsay" role="status">${this.said}</p>
+        <h3 class="kbo">${t('ln_keys')}</h3><p class="note kbo">${t('ln_keysD')}</p><div class="lnkeys kbo">${[...L.keys, ...(L.style === 'arrow' ? L.dirs : [])].map((k, i) => `${i > 3 ? `<span>${this.named(i)}` : ''}<button class="kb ${this.wait4 === i ? 'wait' : ''}" aria-label="${this.named(i)} ${label(k)}" data-l="key:${i}">${this.wait4 === i ? '…' : label(k)}</button>${i > 3 ? '</span>' : ''}`).join('')}</div><p class="lnsay" role="status">${this.said}</p>
         ${this.range('lag', -100, 400, 5, 'ln_lagD')}${this.range('judge', -150, 150, 5, 'ln_judgeD')}
-        <div class="pair"><button class="cta alt" data-l="tap">${t('ln_tap')}</button><button class="cta alt" data-l="reset">${t('ln_keys')}${S.lang === 'zh' ? '' : ': '}${t('keyReset')}</button></div></div>`);
+        <div class="pair"><button class="cta alt" data-l="tap">${t('ln_tap')}</button><button class="cta alt kbo" data-l="reset">${t('ln_keys')}${S.lang === 'zh' ? '' : ': '}${t('keyReset')}</button></div></div>`);
     } else if (s === 'tap') this.box.innerHTML = `<div class="lnbar">${btn('back', I.back, 'back')}</div><div class="lntap"><h2>${t('ln_tapD')}</h2><div class="dots">${'<i></i>'.repeat(TAPS)}</div></div>`;
     else if (s === 'play') this.box.innerHTML = `<div class="lnbar">${btn('pause', I.pause, 'ln_paused')}<span>${this.title(this.c.id)}<small>${t(LEVEL[this.c.level])}</small></span><output></output></div>${this.arrow && !Object.keys(data.lanes).some(k => k.startsWith('arrow/')) ? `<p class="lnhint">${t('ln_how')}</p>` : ''}`;
     else if (s === 'end') { this.box.innerHTML = this.last; this.box.querySelector<HTMLElement>('.sheet')!.focus({ preventScroll: true }); }
@@ -175,7 +176,7 @@ export class LaneGame {
 
   // ── 開始、暫停 ──
   /** 音訊被系統暫停時先叫醒；叫不醒就照自己的時鐘跑 */
-  private async wake() { const live = () => (this.h.sound.ctx as AudioContext | null)?.state === 'running'; if (this.h.sound.ctx && !live()) { this.h.sound.resume(); for (let k = 0; k < 10 && !live(); k++) await wait(50); } this.clocked = live(); }
+  private async wake() { const live = () => (this.h.sound.ctx as AudioContext | null)?.state === 'running'; if (this.h.sound.ctx && !live() && !document.hidden) { this.h.sound.resume(); for (let k = 0; k < 10 && !live(); k++) await wait(50); } this.clocked = live(); }
   /** 從第 bar 小節開始；fresh 是整首重來，否則接著暫停的地方，已經判定的不重算 */
   private async start(bar: number, fresh: boolean) {
     this.halt(); const me = this.run, s = this.h.sound; if (fresh) { this.live = []; s.play(S.lanes.song as TrackId, false, true); const c = await this.chart(); if (me !== this.run || !this.on) return; this.c = c; this.r = rankOf(c.level, c.style); this.reset(); this.size(); }
@@ -210,16 +211,21 @@ export class LaneGame {
   private press(lane: number, id: number, stamp: number, x = 0, y = 0) {
     this.held[lane].add(id); this.glow[lane] = 1; if (!this.synced) return; const j = this.at(stamp), { ok } = this.r;
     if (this.arrow) { this.fingers.set(id, { x, hist: [{ x, y, t: j }], used: null, ax: x, far: 0 }); this.catch(lane, id, j); return; }
+    const w = this.waits(j).find(l => l.n.lane === lane); if (w) { w.grip = true; w.wait = 0; return; }
     for (let i = this.first; i < this.live.length; i++) { const l = this.live[i];
       if (l.t - j > ok) break; if (l.n.lane !== lane) continue;
       if (!l.got && l.t - j >= -ok) { this.strike(l, j - l.t, id); return; }
       if (l.n.end !== undefined && l.got && !l.tail && !l.grip && j < l.end) { l.grip = true; if (l.wait) l.wait = 0; else l.late = true; return; } // 頭漏了也能中途接上，尾巴最多算不錯
     }
   }
+  /** 暫停時正按著的長音：繼續後的預備拍就能先按住等 */
+  private waits(j: number) { return this.live.filter(l => l.wait && !l.grip && !l.tail && j < l.end); }
+  /** 預備拍裡又放開：不算漏，再等他按 */
+  private rewait(j: number, mine: (l: Live) => boolean) { if (j < this.stopAt) for (const l of this.live) if (l.grip && mine(l)) { l.grip = false; l.wait = this.stopAt + 0.35; } }
   private strike(l: Live, e: number, id: number) { const p = Math.abs(e) <= this.r.fine; l.got = p ? 2 : 1; this.errs.push(e); if (l.n.end !== undefined) { l.grip = true; l.by = id; } this.hit(l, p, e, l.n.dir ? 'swipe' : l.n.end !== undefined ? 'hold' : l.n.heavy ? 'twin' : 'tap'); }
   /** 箭頭玩法按下：按哪裡都算，同一軌的優先，其次挑時間最近的；滑的音要等手指動。跟丟的長帶再按就接上 */
   private catch(lane: number, id: number, j: number) {
-    let best: Live | null = null, d = 9, lost: Live | null = null; for (let i = this.first; i < this.live.length; i++) { const l = this.live[i]; if (l.t - j > this.r.ok) break; const e = Math.abs(l.t - j) + (l.n.lane === lane ? 0 : 0.03); if (!l.got && !l.n.dir && Math.abs(l.t - j) <= this.r.ok && e < d) { best = l; d = e; } if (l.n.end !== undefined && l.got && !l.tail && !l.grip && j < l.end) lost ??= l; }
+    let best: Live | null = null, d = 9, lost: Live | null = this.waits(j)[0] ?? null; for (let i = this.first; i < this.live.length; i++) { const l = this.live[i]; if (l.t - j > this.r.ok) break; const e = Math.abs(l.t - j) + (l.n.lane === lane ? 0 : 0.03); if (!l.got && !l.n.dir && Math.abs(l.t - j) <= this.r.ok && e < d) { best = l; d = e; } if (l.n.end !== undefined && l.got && !l.tail && !l.grip && j < l.end) lost ??= l; }
     if (best) this.strike(best, j - best.t, id); else if (lost) { lost.grip = true; lost.by = id; if (lost.wait) lost.wait = 0; else lost.late = true; }
   }
   /** 鍵盤的方向鍵：雙押的兩支箭一下就算兩邊 */
@@ -240,9 +246,9 @@ export class LaneGame {
     }
   }
   private lift(id: number, stamp: number) {
-    if (this.arrow) { const j = this.at(stamp); for (const h of this.held) h.delete(id); if (this.synced && this.screen === 'play') for (let i = this.first; i < this.live.length && this.live[i].t <= j + 1; i++) { const l = this.live[i]; if (l.grip && l.by === id) { if (j >= l.end - this.r.ok && l.k === l.path.length) this.tail(l, !l.late); else l.grip = false; } } this.fingers.delete(id); return; }
+    if (this.arrow) { const j = this.at(stamp); for (const h of this.held) h.delete(id); if (this.synced && this.screen === 'play') this.rewait(j, l => l.by === id); if (this.synced && this.screen === 'play') for (let i = this.first; i < this.live.length && this.live[i].t <= j + 1; i++) { const l = this.live[i]; if (l.grip && l.by === id) { if (j >= l.end - this.r.ok && l.k === l.path.length) this.tail(l, !l.late); else l.grip = false; } } this.fingers.delete(id); return; }
     this.held.forEach((h, lane) => {
-      if (!h.delete(id) || h.size || !this.synced || this.screen !== 'play') return; const j = this.at(stamp);
+      if (!h.delete(id) || h.size || !this.synced || this.screen !== 'play') return; const j = this.at(stamp); this.rewait(j, l => l.n.lane === lane);
       for (const l of this.live) if (l.grip && l.n.lane === lane) { l.grip = false; const e = j - l.end; if (e < -this.r.ok) this.lose(l, true); else this.tail(l, e >= -this.r.fine * 1.6 && !l.late); }
     });
   }

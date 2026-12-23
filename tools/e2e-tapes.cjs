@@ -1,5 +1,5 @@
 // 重編包：輪到才下載、沒好之前照原版播、離線不會沒聲音、循環接得上、記憶體只留一首、核心戰與音遊切得到段。
-// 用法同 e2e.cjs（URL 指到 ?debug）。ONLY=load、offline、cache、boss、lanes、sync 可以分開跑
+// 用法同 e2e.cjs（URL 指到 ?debug）。ONLY=load、offline、cache、boss、lanes、start、sync 可以分開跑
 const { chromium } = require('playwright'); const U = process.env.URL || 'http://127.0.0.1:5200/?debug'; let bad = 0; const ok = (n, c, x = '') => { console.log(c ? 'ok  ' : 'FAIL', n, x); if (!c) bad++; }, run = k => !process.env.ONLY || process.env.ONLY === k;
 async function page(b, o = {}, init) {
   const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW', serviceWorkers: 'block', ...o }), p = await c.newPage(), errs = [], asked = []; p.on('pageerror', e => errs.push(e.stack)); p.on('request', r => { if (/\/rearrange\/.*mp3/.test(r.url())) asked.push(r.url().match(/rearrange\/(\w+)-/)[1]); });
@@ -56,6 +56,14 @@ const heard = () => new Promise(r => { const a = new Array(14).fill(0); let m = 
     await L('level:3'); await L('song:soda_a'); ok('等音檔好了才寫音符數', await until(() => game.sound.arranged && /個音符/.test(document.querySelector('.cta small').textContent))); await L('go'); ok('打得到重編版', await until(() => game.lanes.screen === 'play' && game.lanes.c.id === 'soda_a' && game.lanes.now > 0.5));
     ok('整首照順序播，跟譜面同一小節', await go(() => { const s = game.sound, k = Math.floor(game.lanes.now / game.lanes.c.six / 16); return Math.abs(s.deck.reel.bar - 1 - k) <= 1; })); await go(() => { const L = game.lanes; L.live.forEach(l => { l.got = 2; if (l.n.end !== undefined) l.tail = 2; }); L.perfect = 10; L.miss = 0; L.top = 9; L.finish(); }); ok('成績跟原版分開記', await go(() => !!game.data.lanes['soda_a:3'] && !game.data.lanes['soda:3']));
     await L('pick'); await p.route(/rearrange\/plane-.*mp3/, r => r.abort()); await L('song:plane_a'); await L('go'); ok('下載不到就改打原版，不會卡住', await until(() => game.lanes.screen === 'play' && game.lanes.c.id === 'plane' && game.lanes.now > 0.2)); ok('音遊沒有丟出錯誤', !errs.length, errs[0] ?? ''); await c.close();
+  }
+  if (run('start')) { // ── 音遊：下載到一半又去做別的事 ──
+    const { c, p, errs, go, nap, until } = await page(b), L = a => p.locator(`#lanes [data-l="${a}"]`).click(); await p.mouse.click(5, 300); let gate, open = new Promise(r => (gate = r)); await p.route(/rearrange\/soda-.*mp3/, async r => { await open; await r.continue(); });
+    await go(() => game.act('lanes')); await L('song:soda_a'); await nap(300); await L('go'); await nap(300); await L('setup'); gate(); await until(() => game.sound.arranged); await nap(900); ok('下載中去開設定，不會被拉進遊戲', await go(() => game.lanes.screen === 'setup')); await L('back');
+    await L('song:orbit_a'); await until(() => game.sound.loading === 'ready'); const t0 = Date.now(); await L('go'); ok('已經下載好就很快開打', await until(() => game.lanes.screen === 'play' && game.lanes.c.id === 'orbit_a') && Date.now() - t0 < 7000, `${Date.now() - t0} ms`); await go(() => { game.lanes.pause(); game.lanes.act('pick'); });
+    const hide = h => go(h => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, h); open = new Promise(r => (gate = r)); await p.route(/rearrange\/edge-.*mp3/, async r => { await open; await r.continue(); });
+    await L('song:edge_a'); await nap(200); await L('go'); await hide(true); gate(); await nap(3000); ok('下載中切到背景，不會在背景響起來', await go(() => game.sound.ctx.state !== 'running')); await hide(false); ok('切回來還是重編版', await until(() => game.lanes.screen === 'play' && game.lanes.c.id === 'edge_a')); await go(() => { game.lanes.pause(); game.lanes.act('pick'); });
+    await go(() => { game.data.settings.music = 0; game.sound.volumes(0, 0.8); }); await L('song:noon_a'); await nap(200); await L('go'); ok('音樂關著也打得到重編版', await until(() => game.lanes.screen === 'play' && game.lanes.c.id === 'noon_a', null, 12000)); ok('沒有例外', !errs.length, errs[0] ?? ''); await c.close();
   }
   if (run('sync')) { // ── 對拍：瀏覽器解碼後，大鼓的起音跟樂譜差幾毫秒 ──
     const { c, p, go } = await page(b); await p.mouse.click(5, 400); const urls = {}; p.on('response', r => { const m = r.url().match(/rearrange\/(\w+)-.*(mp3|json)/); if (m) (urls[m[1]] ??= {})[m[2]] = r.url(); }); const { until } = { until: (f, a) => p.waitForFunction(f, a, { timeout: 30000 }).then(() => true, () => false) };

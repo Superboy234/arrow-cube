@@ -185,9 +185,9 @@ Boss 戰固定用立方，其他玩法都能換盤面。
 | 檔案 | 裝置 | 怎麼用 |
 |---|---|---|
 | `…-offline.html` | Windows、macOS、Linux、Android | 用瀏覽器打開 |
-| `…-ios-unsigned.ipa` | iPhone、iPad（iOS 15 以上） | 沒有簽章，用 AltStore 或 Sideloadly 以自己的 Apple 帳號安裝 |
+| `…-ios-unsigned.ipa` | iPhone、iPad（iOS 16.4 以上） | 沒有簽章，用 AltStore 或 Sideloadly 以自己的 Apple 帳號安裝 |
 
-**iPhone 建議直接加到主畫面**：用 Safari 打開線上版，按分享，選「加入主畫面」。免費 Apple 帳號簽的 App 七天到期，要重新簽。
+**iPhone 建議直接加到主畫面**：用 Safari 打開線上版，按分享，選「加入主畫面」。瀏覽器分頁連續七天沒開，系統會清掉進度，主畫面版不會。主畫面版從零開始，要接著玩就到設定的「備份與還原」把進度帶過去。免費 Apple 帳號簽的 App 七天到期，要重新簽。
 
 下載版不會自動更新，進度也跟線上版分開存。
 

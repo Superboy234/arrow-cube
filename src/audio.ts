@@ -664,7 +664,7 @@ export class Sound {
   }
   private early?: AudioContext; private opened = false; private room?: Room; private brewing?: Generator<void, Room>;
   private make() { const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext; return new AC({ latencyHint: 'interactive' }); }
-  private open(c: AudioContext) { if (this.ctx) return; this.attach(c); window.setInterval(() => this.pump(), 60); }
+  private open(c: AudioContext) { if (this.ctx) return; this.attach(c); c.addEventListener('statechange', () => { if (this.opened) this.lost = c.state === 'running' ? 0 : performance.now(); }); window.setInterval(() => this.pump(), 60); }
   /** 開場後趁空檔把音訊引擎建好，停在暫停狀態；手勢裡只剩 resume */
   prepare() {
     if (this.ctx || this.early) return;
@@ -676,8 +676,10 @@ export class Sound {
   }
   /** 切到背景的期間不排音效，不然回來那一刻會一次全響 */
   away = false;
+  /** 聲音被系統打斷（來電、Siri）的時刻，0 是正常。畫面可能還在，時鐘停著繼續排，恢復時也會一次全響，所以只放行剛斷的三分之一秒 */
+  private lost = 0;
   suspend() { this.away = true; const c = this.ctx as AudioContext | null; if (c?.state === 'running') void c.suspend(); }
-  resume() { this.away = false; const c = this.ctx as AudioContext | null; if (c && this.opened && c.state !== 'running') void c.resume().catch(() => {}); }
+  resume() { this.away = false; const c = this.ctx as AudioContext | null; if (c && this.opened) void c.resume().catch(() => {}); } // 不看 state：剛切出去又切回來時，暫停還沒生效，看起來仍是 running
 
   private gain(v: number, ...to: AudioNode[]) { const n = this.ctx!.createGain(); n.gain.value = v; for (const x of to) n.connect(x); return n; }
   private echo(beat: number, ...to: AudioNode[]) {
@@ -749,7 +751,7 @@ export class Sound {
   }
   /** 換歌並交叉淡化；soft 為 true 時淡得更慢，且新歌接續目前的層次而不從頭堆疊 */
   play(id: TrackId | 'home', soft = false, asked = false) {
-    this.want = 0; if (id === this.id) { if (asked && id.endsWith('_a') && !this.arranged && this.loading !== 'load') void this.fetchTape(true); return; }
+    this.want = 0; if (id === this.id) { if (id.endsWith('_a') && !this.arranged && (asked ? this.loading !== 'load' : this.loading === 'fail')) void this.fetchTape(asked); return; } // 上次沒下載到的，再輪到時重試
     this.phase = 0; this.id = id; this.song = SONGS[id]; if (!soft) this.intensity = 0; this.fresh = null; this.job?.abort(); this.job = undefined; this.loading = 'none'; this.tape = null;
     if (this.song.tape) void this.thread(); else if (id.endsWith('_a')) void this.fetchTape(asked);
     if (!this.ctx) return;
@@ -859,7 +861,7 @@ export class Sound {
     while (this.chords.length > 1 && this.chords[1].t <= now) this.chords.shift();
     const end = until ?? now + 0.6, six = 60 / this.song.bpm / 4;
     while (this.next < end) {
-      if (this.fresh && !this.script && !this.pinned && this.step % (this.song.steps * 4) === 0) this.adopt();
+      if (this.fresh && !this.script && !this.pinned && this.step % (this.song.steps * (this.hasty ? 1 : 4)) === 0) this.adopt();
       this.intensity += (this.level - this.intensity) * 0.06;
       this.tick(this.step, this.next + (this.step % 2 ? six * this.song.swing : 0), six);
       this.step++; this.next += six;
@@ -951,7 +953,7 @@ export class Sound {
     const id = this.id as TrackId, name = baseOf(id), job = this.job = new AbortController(), here = () => this.job === job && !job.signal.aborted, tell = (s: Sound['loading']) => { if (here()) { this.loading = s; this.onLoad(); } };
     const nap = (ms: number) => new Promise(r => setTimeout(r, ms));
     try {
-      while (here() && (!this.ctx || !this.opened || this.musicVol <= 0.001)) await nap(200); // 還沒點過畫面、或音樂關著，就先不花流量
+      while (here() && (!this.ctx || !this.opened || (!asked && this.musicVol <= 0.001))) await nap(200); // 還沒點過畫面、或音樂關著，就先不花流量；點名要的照樣抓
       if (!here() || (!asked && this.coming?.id !== id && await this.thrifty(name)) || !here()) return; tell('load');
       const early = this.coming?.id === id ? this.coming : null, got = await (early ? early.data.catch(() => this.grab(name, job.signal)) : this.grab(name, job.signal)); if (!here()) return;
       while (here() && this.dying.some(d => d.reel || d.tail)) await nap(60); // 上一首的音檔放掉了才解下一首，手機的記憶體放不下兩份
@@ -967,8 +969,13 @@ export class Sound {
     const { song, buf, late } = this.fresh!, d = this.deck, t = this.next, first = !this.step; this.fresh = null; this.song = song; this.tape = [buf]; this.late = late;
     for (const g of [d.out.gain, d.rev.gain]) g.setTargetAtTime(0, t, first ? 0.01 : 0.05); d.end = t + 0.5; d.bed?.stop(d.end); this.dying.push(d); this.start(t); this.phase = this.want; this.onLoad();
   }
-  /** 等這一首的重編版真的播出來；等不到（沒網路、太久）回傳 false */
-  async settle(ms: number) { const z = performance.now() + ms; while (!this.arranged && performance.now() < z) { if (this.loading === 'fail') return false; await new Promise(r => setTimeout(r, 60)); } return this.arranged; }
+  /** 有人在等：下一個小節線就換，不等樂句開頭 */
+  private hasty = false;
+  /** 等這一首的重編版真的播出來；等不到（沒網路、太久）回傳 false。切到背景時音訊停著換不上去，那段不算 */
+  async settle(ms: number) {
+    let was = performance.now(); this.hasty = true;
+    try { while (!this.arranged && ms > 0) { if (this.loading === 'fail') return false; await new Promise(r => setTimeout(r, 60)); const now = performance.now(); if (!document.hidden) ms -= now - was; was = now; } return this.arranged; } finally { this.hasty = false; }
+  }
   /** 音檔到之前的替身：鼓、低音與主旋律照樂譜走 */
   private critical({ k, bar, t, six, b, part, note, dur }: Q) {
     const h = SCORE[part * 8 + bar]?.[3][k] ?? '0', d = this.deck, v = 1;
@@ -1993,7 +2000,7 @@ export class Sound {
   private hat(t: number, v: number) { this.nz(t, 0.06, v * 1.4, 'bandpass', 6200, 0.6, this.deck.dry, 0.006); }
 
   // ── 音效 ──（音高一律取自正在響的和弦）
-  private get ok() { return !!this.ctx && this.opened && !this.away && this.sfxVol > 0.001; }
+  private get ok() { return !!this.ctx && this.opened && !this.away && this.sfxVol > 0.001 && (!this.lost || performance.now() - this.lost < 330); }
   private get now() { return this.ctx!.currentTime + 0.001; }
   /** 依序敲和弦音 [第幾個音, 延遲秒數] */
   private run(t: number, v: number, notes: [number, number][], spread = 0) { const n = notes.length; notes.forEach(([i, d], j) => this.kalimba(this.tone(i, t), t + d, v * 0.55, n > 1 ? (j / (n - 1) - 0.5) * spread : 0, this.sfxWet, 0.45)); }

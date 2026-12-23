@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.25.4', date: '2026-12-24',
+    zh: ['Boss 每種招式第一次出現時會說明，第一次沒擋下也不扣心；第一次被震開會說原因', '修正核心戰中按 R 重來，會直接接著打舊的核心', '限時衝刺破紀錄會顯示新紀錄', '音遊：按著長音時暫停，繼續後可以先按住；重編版下載好就能馬上開打，切到背景不會自己響起來', 'iPhone：連點再按住不會跳出放大鏡、從邊緣拖曳不會跳回上一頁、來電後音效不會一次全響', 'iPhone 瀏覽器七天沒開會清掉進度，備份頁教你怎麼帶到主畫面版', '修正首頁認不出沒打完的 Boss 戰、跨面的箭看不到鎖頭，以及幾個橫放時的版面問題'],
+    en: ['Each boss attack is explained the first time it appears, and the first miss costs no heart. The first knockback now says why', 'Fixed restarting with R during the core fight carrying on with the old core', 'Beating your best in Rush now shows a new record', 'Rhythm game: after pausing on a held note you can press it early. Rearrange versions start as soon as they are downloaded, and no longer play by themselves in the background', 'iPhone: no magnifier when you tap then hold, no jumping back when you drag from the edge, and no burst of sound after a call', 'iPhone browsers clear progress after 7 days away. The backup page shows how to move it to the Home Screen version', 'Fixed the home screen not naming an unfinished boss fight, missing locks on arrows that cross an edge, and a few landscape layout issues'] },
   { v: '1.25.3', date: '2026-12-24',
     zh: ['修正從首頁進 Boss 戰的第一局，扣血時血條不會震'],
     en: ['Fixed the boss health bar not shaking on hits in the first fight after the home screen'] },

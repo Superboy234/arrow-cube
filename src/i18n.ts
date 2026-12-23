@@ -33,6 +33,7 @@ const T = {
   o_glass: ['背面的箭', 'Arrows on the far side'], glass_dim: ['淡', 'Faint'], glass_mid: ['標準', 'Normal'], glass_clear: ['清楚', 'Clear'],
   o_quality: ['畫質', 'Quality'], quality_save: ['省電', 'Battery saver'], quality_auto: ['自動', 'Auto'], quality_max: ['最高', 'Best'],
   awake: ['遊玩時螢幕不變暗', 'Keep the screen on'], full: ['切換全螢幕', 'Toggle full screen'],
+  wipeS: ['七天沒開，iPhone 會清掉進度', 'iPhone clears progress after 7 days away'], wipeD: ['加到主畫面的版本不會被清掉。它會從零開始，把這串文字貼過去還原就能接著玩。', 'The Home Screen version is not cleared. It starts empty, so paste this text there and restore to carry on.'],
   backup: ['備份與還原', 'Backup and restore'], backupD: ['這串文字就是全部進度。複製起來存好，換裝置時貼上再按還原。還原會蓋掉現在的進度。', 'This text holds all your progress. Copy it somewhere safe, then paste it on another device and restore. Restoring replaces the current progress.'],
   copy: ['複製', 'Copy'], restore: ['還原', 'Restore'], codeCopied: ['已複製', 'Copied'], codeBad: ['這串內容不完整或格式不對', 'That text is incomplete or not valid'],
   defaults: ['恢復預設設定', 'Reset settings'], defaultsQ: ['再按一次就恢復預設，進度不受影響', 'Tap again to reset settings. Progress is kept'],
@@ -74,7 +75,7 @@ const T = {
   a_boss: ['破殼', 'Shell breaker'], a_bossD: ['打贏一場 Boss 戰', 'Win a boss fight'], a_boss3: ['直搗核心', 'To the core'], a_boss3D: ['打贏三層的極限 Boss', 'Beat the three-layer boss'],
   career: ['生涯紀錄', 'Career'], c_arrows: ['放走的箭', 'Arrows sent'], c_clears: ['通關', 'Cleared'], c_stars: ['旅程星星', 'Journey stars'], c_time: ['遊玩時間', 'Time played'], c_min: ['{n} 分', '{n} min'], c_hour: ['{n} 小時', '{n} h'],
   c_hits: ['最長連擊', 'Best combo'], c_clean: ['箭無虛發', 'Flawless'], c_faces: ['清空的面', 'Sides cleared'], c_day: ['連續天數', 'Day streak'], c_rush: ['衝刺最佳', 'Best rush'], c_boss: ['打贏 Boss', 'Bosses beaten'], c_fast: ['最快打贏 Boss', 'Fastest boss'], c_next: ['旅程關卡', 'Journey level'],
-  atkMark: ['被鎖定了，先放走圈起來的箭', 'Locked on. Send the circled arrow first'], atkGuard: ['Boss 張盾，先別放箭', 'Shield up. Hold your fire'], atkOrbs: ['火球環繞，別碰到', 'Fireballs. Do not touch them'], counter: ['反擊', 'Counter'], knock: ['被震開了', 'Knocked back'], fine: ['完美', 'Perfect'], good: ['不錯', 'Good'],
+  atkMark: ['被鎖定了，先放走圈起來的箭', 'Locked on. Send the circled arrow first'], atkGuard: ['Boss 張盾，先別放箭', 'Shield up. Hold your fire'], atkOrbs: ['火球環繞，別碰到', 'Fireballs. Do not touch them'], counter: ['反擊', 'Counter'], knock: ['被震開了', 'Knocked back'], knockD: ['漏太多了。再打破外殼就能繼續，打過的不用重來', 'Too many misses. Break the shell again to carry on from where you were'], fine: ['完美', 'Perfect'], good: ['不錯', 'Good'],
   mods: ['玩法', 'Mode'], m0: ['經典', 'Classic'], m0D: ['點一下，讓它飛走', 'Tap to send it off'], mlock: ['鑰匙', 'Keys'], mlockD: ['先找到帶鑰匙的箭，才能打開鎖住的', 'Find the key arrow to open the padlock'], mpair: ['連動', 'Pairs'], mpairD: ['綁在一起的兩支要同時飛走', 'Chained arrows must leave together'], mturn: ['彎道', 'Curves'], mturnD: ['箭經過彎道會轉 90 度', 'Curves turn passing arrows by 90°'], mvolley: ['齊發', 'Volley'], mvolleyD: ['連放四支同色，換一次同色齊發', 'Four of a colour in a row earn a volley'], mreverse: ['掉頭', 'Reverse'], mreverseD: ['有三次機會讓箭從尾巴飛走', 'Three times, an arrow may leave tail first'],
   
   timeUp: ['時間到', 'Time’s up'], score: ['分數', 'Score'], cubes: ['方塊', 'Cubes'], newBest: ['新紀錄', 'New best'], bestIs: ['最佳 {n}', 'Best {n}'], gotMedal: ['成就：{n}', 'Medal: {n}'],

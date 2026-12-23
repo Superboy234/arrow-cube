@@ -3,7 +3,7 @@
 # 預設產出未簽章的 ipa；加 sim 則產出模擬器用的 .app。
 set -euo pipefail
 HTML=${1:?} VER=${2:?} KIND=${3:-device}
-if [ "$KIND" = sim ]; then SDK=iphonesimulator TARGET=$(uname -m)-apple-ios15.0-simulator PLAT=iPhoneSimulator; else KIND=device SDK=iphoneos TARGET=arm64-apple-ios15.0 PLAT=iPhoneOS; fi
+if [ "$KIND" = sim ]; then SDK=iphonesimulator TARGET=$(uname -m)-apple-ios16.4-simulator PLAT=iPhoneSimulator; else KIND=device SDK=iphoneos TARGET=arm64-apple-ios16.4 PLAT=iPhoneOS; fi
 APP=ios/build/$KIND/Payload/ArrowCube.app
 mkdir -p "$APP"
 xcrun -sdk $SDK swiftc -O -parse-as-library -swift-version 5 -target "$TARGET" ios/App.swift -o "$APP/ArrowCube"
