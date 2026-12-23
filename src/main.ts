@@ -840,7 +840,7 @@ canvas.addEventListener('webglcontextrestored', () => { clearInterval(lostT); if
 let mercy = 0;
 stage.ev = {
   onExit(i, at, heat) {
-    if (!g.demo && stage.level === g.level) { sound.exit(g.quick, heat, stage.worldToScreen(at).x / innerWidth * 1.6 - 0.8); haptics.exit(); }
+    if (!g.demo && stage.level === g.level) { sound.exit(g.quick, heat, stage.worldToScreen(at).x / W * 1.6 - 0.8); haptics.exit(); }
     for (const w of flying) if (w.i === i) w.go();
   },
   onHit(i) {
