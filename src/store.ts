@@ -1,3 +1,4 @@
+import { VERSION } from './changelog.ts';
 import { SONG_IDS } from './audio.ts';
 /** 設定頁的新選項；預設值在 fresh() */
 export interface Prefs {
@@ -55,7 +56,7 @@ const read = () => { try { return localStorage.getItem(KEY); } catch { return nu
 const revOf = () => { try { return localStorage.getItem(KEY + '-rev') ?? ''; } catch { return ''; } };
 let rev = revOf();
 function load(): Data {
-  const raw = read(); if (!raw) return fresh();
+  const raw = read(); if (!raw) return { ...fresh(), ver: VERSION }; // 第一次來的人沒有「還沒看的更新」
   let d: Data | null = null; try { d = clean(JSON.parse(raw)); } catch { /* 下面處理 */ }
   if (!d) try { localStorage.setItem(KEY + '-bad', raw); } catch { /* 存不下就算了 */ } // 讀不懂的原文留一份，免得下次寫入就蓋掉
   return d ?? fresh();

@@ -67,9 +67,11 @@ svg { display: block; }
 .tools { transition: opacity .2s; }
 #ui:has(.coach:not(.up)) .tools { opacity: 0; }
 #ui:has(.coach:not(.up)) .tools button { pointer-events: none; }
-.coach { position: absolute; bottom: calc(var(--sb) + 26px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 40px); padding: 12px 20px; border-radius: 18px; background: var(--ink); color: var(--on); font-size: 17px; text-align: center; text-wrap: balance; animation: rise .35s var(--out); }
+.coach { position: absolute; bottom: calc(var(--sb) + 26px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 40px); padding: 12px 20px; border-radius: 18px; background: var(--ink); color: var(--on); font-size: 17px; text-align: center; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; animation: rise .35s var(--out); }
 .coach.up { bottom: calc(var(--sb) + 118px); pointer-events: none; }
 .finger { position: absolute; left: 0; top: 0; width: 58px; height: 58px; margin: -29px; border-radius: 50%; border: 3px solid var(--ink); animation: ring 1.25s infinite var(--out); }
+.finger.hold { animation: press 2.4s infinite var(--out); } @keyframes press { 0% { scale: 1.35; opacity: 0; } 22%, 78% { scale: .8; opacity: 1; background: color-mix(in srgb, var(--ink) 30%, transparent); } 100% { scale: 1.25; opacity: 0; } }
+#ui:has(.coach.up) .hud:has(.run) .np { opacity: 0; }
 @keyframes ring { 0% { scale: 1.35; opacity: 0; } 45% { scale: .8; opacity: 1; } 100% { scale: 1.25; opacity: 0; } }
 @keyframes rise { from { opacity: 0; translate: 0 12px; } }
 
@@ -137,7 +139,7 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; bord
   .run { top: calc(var(--st) + 84px); left: calc(var(--sl) + 18px); right: auto; } .coach.up { bottom: auto; }
   .medal { top: auto !important; bottom: calc(var(--sb) + 14px); }
   .hearts { padding-right: 2px; }
-  .coach { bottom: auto; top: 50%; left: calc(var(--sl) + 16px); transform: translateY(-50%); max-width: 24vw; }
+  .coach { bottom: auto; top: 50%; left: calc(var(--sl) + 16px); transform: translateY(-50%); max-width: 24vw; word-break: normal; overflow-wrap: normal; }
   #ui:has(.coach) .tools { opacity: 1; } #ui:has(.coach) .tools button { pointer-events: auto; }
   .sheet { max-height: 96%; overflow-y: auto; touch-action: pan-y; padding-top: 16px; }
 }

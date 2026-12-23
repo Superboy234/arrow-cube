@@ -29,7 +29,7 @@ const T = {
   twice: ['點兩下才放箭', 'Tap twice to launch'], twiceD: ['第一下看路線，第二下放箭', 'Tap to see the path, again to launch'],
   askRestart: ['重來前先確認', 'Ask before restarting'], askAgain: ['再按一次就重來', 'Tap again to restart'],
   o_pace: ['Boss 出招節奏', 'Boss attack speed'], pace_slow: ['慢', 'Slow'], pace_mid: ['標準', 'Normal'], pace_fast: ['快', 'Fast'],
-  autoTurn: ['自動轉到有箭的一面', 'Auto-turn to arrows'], autoTurnD: ['正面清空時才會轉', 'Only when nothing is left in view'], autoNext: ['過關後自動下一關', 'Auto-start next level'],
+  autoTurn: ['自動轉到有箭的一面', 'Auto-turn to arrows'], autoTurnD: ['正面清空，或撞到背面的箭時才會轉', 'Only when nothing is left in view, or you hit an arrow on the far side'], autoNext: ['過關後自動下一關', 'Auto-start next level'],
   o_glass: ['背面的箭', 'Arrows on the far side'], glass_dim: ['淡', 'Faint'], glass_mid: ['標準', 'Normal'], glass_clear: ['清楚', 'Clear'],
   o_quality: ['畫質', 'Quality'], quality_save: ['省電', 'Battery saver'], quality_auto: ['自動', 'Auto'], quality_max: ['最高', 'Best'],
   awake: ['遊玩時螢幕不變暗', 'Keep the screen on'], full: ['切換全螢幕', 'Toggle full screen'],
@@ -46,7 +46,7 @@ const T = {
   c5: ['箭會翻到下一面，稜上的記號就是它要去的方向', 'Arrows wrap onto the next side. Edge marks show where'],
  
   c7: ['雙指可以放大', 'Pinch to zoom'],
-  hintStar: ['用過提示，這關最多兩顆星', 'With a hint, two stars at most'],
+  hintStar: ['第一次提示免費，之後用了，那關最多兩顆星', 'The first hint is free. Later ones cap the level at two stars'],
   noSave: ['這個瀏覽器不讓遊戲存檔，關掉後進度會消失', 'This browser won’t let the game save. Progress is lost when you close it'],
   glLost: ['畫面中斷了', 'The picture was lost'], glLostD: ['進度已經存好，重新載入就能接著玩', 'Your progress is saved. Reload to carry on'], reload: ['重新載入', 'Reload'], secs: ['剩不到 {n} 秒', 'Under {n} seconds left'],
   selAt: ['第 {n} 支，共 {m} 支，往{d}，{s}', 'Arrow {n} of {m}, pointing {d}, {s}'], selFree: ['前面暢通', 'path is clear'], selStop: ['被擋住', 'blocked'], selLock: ['上鎖', 'locked'],
@@ -65,7 +65,7 @@ const T = {
   volley: ['齊發', 'Volley'], reverse: ['掉頭', 'Reverse'], energy: ['剩餘次數', 'Uses left'], volleyOn: ['選一個顏色，能飛的同色箭全部出發', 'Pick a colour. Every arrow of it that can fly, flies'], reverseOn: ['亮著的箭可以從尾巴那邊飛走，選一支', 'Lit arrows can leave tail first. Pick one'], noEnergy: ['連放四支同色，換一次齊發', 'Four of one colour in a row earns a Volley'], noTurns: ['掉頭的次數用完了', 'No reversals left'], noReverse: ['現在沒有箭需要掉頭', 'No arrow can use this right now'],
  
  c11: ['換到一次「齊發」，按下面的按鈕用掉', 'You earned a Volley. Use it below'],
-  mboss: ['Boss 戰', 'Boss'], mbossD: ['清空一面，那面外牆就破。牆沒破，裡面的箭飛不出去。外圈集滿氣，Boss 就出招：被鎖定的箭要趕快放走，亮起紅色護盾就先停手', 'Clear a side to break its wall. Inner arrows can’t get out while the wall stands. When the ring fills, the boss attacks: send marked arrows fast, and hold your fire while the shield is red'], wallT: ['撞到外牆了，先清掉那一面', 'Hit the outer wall. Clear that side first'],
+  mboss: ['Boss 戰', 'Boss'], mbossC: ['清空一面，那面外牆就破。牆沒破，裡面的箭飛不出去', 'Clear a side to break its wall. Inner arrows can’t get out while the wall stands'], mbossD: ['清空一面，那面外牆就破。牆沒破，裡面的箭飛不出去。外圈集滿氣，Boss 就出招：被鎖定的箭要趕快放走，亮起紅色護盾就先停手', 'Clear a side to break its wall. Inner arrows can’t get out while the wall stands. When the ring fills, the boss attacks: send marked arrows fast, and hold your fire while the shield is red'], wallT: ['撞到外牆了，先清掉那一面', 'Hit the outer wall. Clear that side first'],
   freeD: ['Boss 戰等玩法', 'Boss fights'], hits: ['連擊', ' combo'], topHits: ['最長連擊', 'Best combo'],
   layerNext: ['整層外殼打破了！裡面還有一層', 'Shell down! There’s another inside'], layerLast: ['最後一層了！', 'Last layer!'], coreUp: ['核心現身！光圈貼上的瞬間點它', 'The core is out! Tap when the ring touches it'], coreHit: ['對準光圈', 'Hit it on the ring'],
   a_hits: ['停不下來', 'On a roll'], a_hitsD: ['連擊 10 支', 'Reach a 10 combo'], a_hits2: ['行雲流水', 'In the zone'], a_hits2D: ['連擊 30 支', 'Reach a 30 combo'],
