@@ -8,7 +8,7 @@
     { id: 'l-fold', file: 'fold', len: 3.8, theme: 'market', ref: 'free-fold-1-mi-0', hud: '', plain: near, cue: () => H.folds([0.4, 1.3, 2.1, 2.7]), cam: (t, u) => ({ yaw: Y + 0.06 * sway(u), pitch: P, zoom: 1 }) },
     { id: 'l-combo', file: 'combo', len: 4.4, theme: 'persimmon', ref: 'free-cube-1-n4-0', hud: 'cb', plain: [0.13, 0.03], set: () => { game.g.hits = 0; },
       cue: () => { const n = H.left().length; return H.left().map((_, k) => [0.35 + 3.1 * (k / n) ** 0.75, () => H.go()]); }, cam: (t, u) => t > 3.5 ? null : ({ yaw: Y + 0.5 * ease(t / 3.4), pitch: P, zoom: 1 }) },
-    { id: 'l-boss', file: 'counter', len: 3.8, theme: 'harbor', ref: boss, hud: '', plain: [0.05, 0.05], set: F.SHOTS.find(s => s.id === 'mark').set,
+    { id: 'l-boss', file: 'counter', len: 3.8, theme: 'harbor', ref: boss, hud: '', plain: [0.05, 0.05], set: () => H.lock(),
       cue: () => { const a = game.g.atk; if (!a?.ids.length) return []; const ids = H.order([...a.ids]); a.t = Math.max(0, Math.min(...a.due) - 1.95); return ids.map((i, k) => [1.6 - (ids.length - 1 - k) * 0.45, () => H.go(i)]); }, cam: (t, u) => ({ yaw: Y - 0.05, pitch: P - 0.06, zoom: 1.02 + 0.06 * (t < 1.75 ? ease(t / 1.75) : 1 - out((t - 1.75) * 2)) }) },
     { id: 'l-core', size: 720, file: 'core', len: 4.6, theme: 'harbor', ref: 'free-cube-3-2o-32', hud: '', duel: ['climax', 2, 3], plain: [0, 0], set: () => H.duel(['climax', 2]), cam: () => null },
   ];

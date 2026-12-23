@@ -2,6 +2,8 @@
 // 外面呼叫 __film.step(毫秒) 前進一格，跟電腦快慢無關，每次重拍的結果都一樣。
 (() => {
   const real = { setTimeout: window.setTimeout.bind(window) };
+  // 截圖會暫時把像素倍率改成 1，遊戲若剛好重算大小，畫面就變糊；一開始就固定住
+  const DPR = window.devicePixelRatio; Object.defineProperty(window, 'devicePixelRatio', { get: () => DPR });
   const T0 = Date.UTC(2026, 4, 20, 4, 0, 0); // 固定日期，避開彩蛋的下雪日
   let now = 0, id = 1, rafs = [], seed = 20260520;
   const timers = new Map(), anims = new WeakMap();

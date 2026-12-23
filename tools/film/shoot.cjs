@@ -8,7 +8,7 @@ async function open(b, url, theme, fmt) {
   const p = await c.newPage(); p.on('pageerror', e => { if (!/vite|WebSocket/i.test(e.message)) console.error('頁面錯誤', e.message); });
   await p.addInitScript(s => localStorage.setItem('arrow-cube', s), save(theme)); await p.addInitScript({ path: path.join(__dirname, 'clock.cjs') });
   await p.goto(url); await p.waitForFunction(() => window.game, null, { polling: 100 });
-  await p.addScriptTag({ path: path.join(__dirname, 'shots.cjs') }); await p.addScriptTag({ path: path.join(__dirname, 'loops.cjs') }); await p.addScriptTag({ path: path.join(__dirname, 'page.cjs') });
+  await p.addScriptTag({ path: path.join(__dirname, 'shots.cjs') }); await p.addScriptTag({ path: path.join(__dirname, 'loops.cjs') }); await p.addScriptTag({ path: path.join(__dirname, 'logo.cjs') }); await p.addScriptTag({ path: path.join(__dirname, 'page.cjs') });
   p.cdp = await c.newCDPSession(p); p.clip = { x: 0, y: 0, width: f.w, height: f.h, scale: f.s }; return p; // 不給 scale 的話，截出來會是縮小版
 }
 const snap = async (p, q = 95) => Buffer.from((await p.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: q, optimizeForSpeed: true, clip: p.clip })).data, 'base64');

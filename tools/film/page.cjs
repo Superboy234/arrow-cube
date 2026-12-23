@@ -13,8 +13,8 @@
     body.loopy .hud .cb{transform:scale(1.5) translateY(-46px);transform-origin:50% 0}
     body.wide .hud .cb{transform:scale(1.7);transform-origin:50% 0}
     .sheet,.veil,.notes,.big{display:none!important}
-    #title{position:fixed;z-index:98;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff3e8;font-family:FilmHuninn,Huninn,sans-serif;pointer-events:none}
-    #title h1{margin:0;font-weight:400;font-size:var(--ts);line-height:1;white-space:nowrap;text-shadow:0 0 .5em rgba(255,140,60,.35)}#title b{margin-top:2.6em;font-weight:400;font-size:var(--us);letter-spacing:.08em;color:#e8b79c}
+    #title{position:fixed;z-index:98;inset:0;width:100%;height:100%;pointer-events:none}
+    #url{position:fixed;z-index:98;left:0;right:0;text-align:center;pointer-events:none;font:400 var(--us)/1 FilmHuninn,Huninn,sans-serif;letter-spacing:.08em;color:#e8b79c}
     #lens,#vig,#bar,#dark{position:fixed;inset:0;z-index:97;pointer-events:none}
     #vig{background:radial-gradient(ellipse 78% 82% at 50% 50%,transparent 52%,rgba(0,0,0,.62))}
     #lens{backdrop-filter:blur(calc(var(--v)*.011));-webkit-mask:linear-gradient(#000 12%,transparent 36%,transparent 62%,#000 90%);mask:linear-gradient(#000 12%,transparent 36%,transparent 62%,#000 90%)}
@@ -32,7 +32,7 @@
     crisp(k) { const b = game.back; if (b && 'scale' in b) { b.scale = k; b.resize(); } },
     beat() { if (film.shot?.loop) return ((film.t - film.shot.at) / (FILM.beatB * 0.8) + 1e-6) % 1; return (FILM.beatAt(film.t).beat + 1e-6) % 1; },
     async open(id) {
-      const s = film.shot = SHOTS.find(x => x.id === id), snd = game.sound, d = game.data;
+      const s = film.shot = SHOTS.find(x => x.id === id), _ = film.lang = s.lang, snd = game.sound, d = game.data;
       const st = document.createElement('style'); st.textContent = CSS; document.head.append(st);
       const f = document.createElement('link'); f.rel = 'stylesheet'; f.href = '/node_modules/@fontsource/huninn/index.css'; document.head.append(f);
       for (let k = 0; k < 40 && !f.sheet; k++) await __film.real(50);
@@ -45,7 +45,7 @@
       const { MEDALS } = await import('/src/medals.ts'); for (const m of MEDALS) d.medals[m.id] = 1; Object.assign(d.seen, { mboss: 1, duel: 1, marks: 9, twist: 1 });
       document.body.classList.add('film'); if (innerWidth > innerHeight) document.body.classList.add('wide'); for (const h of s.hud.split(' ')) if (h) document.body.classList.add('f-' + h);
       if (s.nostamp) document.body.classList.add('nostamp'); if (s.loop) document.body.classList.add('loopy'); const W = innerWidth, V = innerHeight, tall = V > W * 1.2, sq = !tall && W < V * 1.2, px = (k, v) => document.documentElement.style.setProperty(k, v + 'px');
-      px('--ts', tall ? W * 0.15 : V * 0.165); px('--us', tall ? W * 0.038 : V * 0.03); px('--v', V); px('--bar', tall ? 0 : V * (1 - 16 / 9 / 2.39) / 2);
+      px('--us', tall ? W * 0.038 : V * 0.03); px('--v', V); px('--bar', tall ? 0 : V * (1 - 16 / 9 / 2.39) / 2);
       film.crisp(0.75); film.fmt = { tall, sq, W, V }; film.plain = s.plain ? [s.plain[0], s.plain[1], 0, 0] : null;
       await __film.step(16); await film.warm(0.5);
       if (s.ref) { const r = Math.random; let first = true; Math.random = () => 0.999; const { parseRef } = await import('/src/core/levels.ts'); game.start(parseRef(s.ref), true); Math.random = r; game.guest.leave(); }
@@ -75,14 +75,17 @@
     /** 電影感：黑邊、暗角、特寫的景深、收黑，還有片名。都疊在遊戲畫面上，不改遊戲本身 */
     caps() {
       if (film.plain) return; const s = film.shot, add = (id, html = '') => { const e = document.createElement('div'); e.id = id; e.innerHTML = html; document.body.append(e); };
-      if (s.blur) add('lens'); add('vig'); add('bar'); add('dark'); if (s.title) add('title', '<h1>箭頭方塊</h1><b>superboy234.github.io/arrow-cube</b>');
+      if (s.blur) add('lens'); add('vig'); add('bar'); add('dark'); if (s.title) { const c = document.createElement('canvas'), d = devicePixelRatio; c.id = 'title'; c.width = innerWidth * d; c.height = innerHeight * d; document.body.append(c); add('url', 'superboy234.github.io/arrow-cube'); }
       document.body.style.background = '#000'; film.paint(0);
     },
     paint(t) {
       const s = film.shot, dur = s.to - s.at, d = document.querySelector('#dark'); if (!d) return;
-      const [a, b] = s.fade ?? [0, 0], k = Math.max(a ? 1 - ease(t / a) : 0, b ? ease((t - dur + b) / b) : 0, s.black !== undefined && t >= s.black - 0.004 ? 1 : 0, s.title ? ease((t - dur + 0.9) / 0.8) : 0); d.style.opacity = k;
+      const [a, b] = s.fade ?? [0, 0], k = Math.max(a ? 1 - ease(t / a) : 0, b ? ease((t - dur + b) / b) : 0, s.black !== undefined && t >= s.black - 0.004 ? 1 : 0, s.title ? ease((t - dur + 0.6) / 0.55) : 0); d.style.opacity = k;
       const w = document.querySelector('#bar'); if (w && (s.full || s.wide)) w.style.borderWidth = `calc(var(--bar)*${s.full ? 0 : 1 - ease((t - s.wide[0]) / s.wide[1])}) 0`; /* 核心戰把黑邊撐開 */
-      const h = document.querySelector('#title'); if (h) { const u = out((t - 0.5) / 2.6), v = ease((t - 1.9) / 0.9); h.children[0].style.cssText = `opacity:${ease((t - 0.5) / 1.1)};letter-spacing:${0.62 - 0.3 * u}em;margin-right:-${0.62 - 0.3 * u}em`; h.children[1].style.opacity = v; }
+      const h = document.querySelector('#title'); if (h) { // 片名：箭飛進來拼成字；直式排兩行
+        const g = h.getContext('2d'), dp = devicePixelRatio, { tall, W, V } = film.fmt, n = LOGO.NAMES[film.lang ?? 'zh'], rows = tall ? n.two : n.one, size = tall ? W * 0.0165 * n.k2 : V * 0.0098 * n.k, y = V * (tall ? 0.45 : 0.46), half = LOGO.strokes(rows).h / 2;
+        g.setTransform(dp, 0, 0, dp, 0, 0); g.clearRect(0, 0, W, V); LOGO.draw(g, { x: W / 2, y, size, rows, fat: n.fat, t: t - 0.25, colors: LOGO.LAIR });
+        const e = document.querySelector('#url'); e.style.top = y + size * half + V * 0.055 + 'px'; e.style.opacity = ease((t - 1.75) / 0.6); }
     },
     /** 演出第 n 格 */
     async step(n) {

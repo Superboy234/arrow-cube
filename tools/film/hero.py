@@ -4,7 +4,7 @@
 import bpy, bmesh, json, math, sys
 from mathutils import Vector
 src, out, W, H, SPP = sys.argv[1], sys.argv[2], *map(int, sys.argv[3:6])
-M = json.load(open(src)); A = M['size'][0]
+M = json.load(open(src)); ONLY = M.get('only'); A = M['size'][0]
 lin = lambda h: tuple(((c / 12.92) if c <= .04045 else ((c + .055) / 1.055) ** 2.4) for c in (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)))
 bpy.ops.wm.read_factory_settings(use_empty=True); S = bpy.context.scene; C = S.cycles
 S.render.engine = 'CYCLES'; C.device = 'CPU'; C.samples = SPP; C.use_adaptive_sampling = True; C.adaptive_threshold = .03; C.use_denoising = True; C.denoiser = 'OPENIMAGEDENOISE'
@@ -71,4 +71,34 @@ import random; r = random.Random(4); em, _, _ = emit('ember', lin('#ff7a2e'), 30
 bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1); base = bpy.context.object; base.data.materials.append(em); base.location = (0, 0, -500)
 for i in range(110):
     o = bpy.data.objects.new('e', base.data); S.collection.objects.link(o); z = r.uniform(-24, 45); w = (dist + z) * .55; o.location = back * z + right * r.uniform(-w - 6, w) + Vector((0, 0, r.uniform(-8, 13))); o.scale = [r.uniform(.012, .035)] * 3; o.visible_shadow = o.visible_diffuse = False
+# 片名：一支支箭排成的字，擺在鏡頭前、面向鏡頭，吃同一組光
+ttl = M.get('title')
+if ttl:
+    from mathutils import Matrix
+    dep = dist - A * .5; vw = 36 / cam.lens * dep; R3 = co.rotation_euler.to_matrix(); ax, ay = R3 @ Vector((1, 0, 0)), R3 @ Vector((0, 1, 0)); k = ttl['width'] * vw / ttl['w']
+    org = co.location + R3 @ Vector((0, 0, -dep)) + ax * ((ttl['x'] - .5 + cam.shift_x) * vw) + ay * ((.5 - ttl['y']) * vw * H / W + cam.shift_y * vw); fwd = R3 @ Vector((0, 0, 1))
+    pt = lambda q: org + ax * ((q[0]) * k) + ay * ((ttl['h'] / 2 - q[1]) * k); T, HL, HW = ttl['size']; mats = []
+    for c in ttl['colors']:
+        m = am.copy(); mats.append(m); t = m.node_tree; b = t.nodes['Principled BSDF']; [t.links.remove(l) for l in list(b.inputs['Base Color'].links)]; b.inputs['Base Color'].default_value = (*lin(c), 1); b.inputs['Coat Weight'].default_value = .35; b.inputs['Emission Color'].default_value = (*lin(c), 1); b.inputs['Emission Strength'].default_value = .06
+    for s in ttl['list']:
+        P2 = [pt(q) for q in s['p']]; tip = P2[-1]; dr = (P2[-1] - P2[-2]).normalized(); lift = fwd * (s['k'] * .06 * k)
+        if s['head']:
+            cut = HL * .75 * k  # 箭身縮回來，讓箭頭蓋住
+            while len(P2) > 2 and (P2[-1] - P2[-2]).length < cut: cut -= (P2[-1] - P2[-2]).length; P2.pop()
+            P2[-1] = P2[-1] - (P2[-1] - P2[-2]).normalized() * cut
+        cu = bpy.data.curves.new('s', 'CURVE'); cu.dimensions = '3D'; cu.bevel_depth = T / 2 * k; cu.bevel_resolution = 8; sp = cu.splines.new('POLY'); sp.points.add(len(P2) - 1)
+        for i, q in enumerate(P2): sp.points[i].co = (*(q + lift), 1)
+        o = bpy.data.objects.new('s', cu); S.collection.objects.link(o); cu.materials.append(mats[s['c']])
+        for q in (P2[0], P2[-1]):
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=T / 2 * k, location=q + lift); b = bpy.context.object; b.data.materials.append(mats[s['c']]); [setattr(f, 'use_smooth', True) for f in b.data.polygons]
+        if s['head']:
+            sd = fwd.cross(dr).normalized(); th = T * .62 * k; tri = [tip, tip - dr * HL * k + sd * HW * k, tip - dr * HL * k - sd * HW * k]
+            me = bpy.data.meshes.new('h'); me.from_pydata([tuple(q + lift - fwd * th) for q in tri] + [tuple(q + lift + fwd * th) for q in tri], [], [(0, 2, 1), (3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)]); o = bpy.data.objects.new('h', me); S.collection.objects.link(o); me.materials.append(mats[s['c']])
+            bv = o.modifiers.new('b', 'BEVEL'); bv.width = th * .7; bv.segments = 5; [setattr(f, 'use_smooth', True) for f in me.polygons]
+    light('AREA', org + ax * (ttl['width'] * vw * .2) + fwd * 9 + ay * 7, 210, lin('#fff3e6'), 3, org + ax * (ttl['width'] * vw * .5))
+    if ONLY: # 只算片名，疊在已經算好的底圖上
+        S.render.film_transparent = True
+        for o in S.objects:
+            if o.type in ('MESH', 'CURVE') and not (o.name.split('.')[0] in ('s', 'h', 'Sphere')): o.hide_render = True
+        cam.dof.use_dof = False
 bpy.ops.render.render(write_still=True)
