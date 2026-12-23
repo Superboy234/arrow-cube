@@ -924,6 +924,10 @@ ui.addEventListener('input', e => {
   if (!k) return;
   S[k] = +r.value / 100; r.style.setProperty('--v', (+r.value - +r.min) / (+r.max - +r.min) * 100 + '%'); if (k === 'sense') stage.sense = S.sense; else sound.volumes(S.music, S.sfx);
 });
+// 捲設定頁時手指經過滑桿：系統收走這一指就還原，不改到音量
+let was: { r: HTMLInputElement; v: string } | null = null;
+ui.addEventListener('pointerdown', e => { const r = e.target as HTMLInputElement; was = r.dataset.r ? { r, v: r.value } : null; }, true);
+ui.addEventListener('pointercancel', () => { if (was) { was.r.value = was.v; was.r.dispatchEvent(new Event('input', { bubbles: true })); was = null; } }, true);
 // 標題的箭：連點七下就飛走
 let logoN = 0, logoT = 0;
 ui.addEventListener('click', e => {
@@ -966,9 +970,16 @@ canvas.addEventListener('pointerdown', e => {
     const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); 
   }
 });
+/** 滑鼠移到箭上換游標，看得出會點到哪支；只換游標，不重畫 */
+let hoverF = 0;
+function hover(x: number, y: number) {
+  if (hoverF) return;
+  hoverF = requestAnimationFrame(() => { hoverF = 0; if (!pts.size) canvas.style.cursor = g.over || g.demo || sheetOpen || !ready() ? '' : (g.core ? stage.hitCore(x, y) : stage.pick(x, y) >= 0) ? 'pointer' : 'grab'; });
+}
 canvas.addEventListener('pointermove', e => {
   const p = pts.get(e.pointerId);
-  if (!p || !down) return;
+  if (!p || !down) { if (e.pointerType === 'mouse') hover(e.clientX, e.clientY); return; }
+  if (down.moved) canvas.style.cursor = 'grabbing';
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   if (pts.size === 1) {
     if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > slop(e)) { down.moved = true; clearTimeout(down.peek); stage.setHold(null); if (coach === 'spin' && !g.demo) { setCoach(null); if (g.ref.n === 1) coachTimer = window.setTimeout(intro, 900); } }
@@ -1012,7 +1023,7 @@ canvas.addEventListener('pointercancel', e => up(e, true));
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 // 只有真的點中箭才讓 label 切換 switch（= iOS 的觸感）
 canvas.addEventListener('click', e => { if (!hitTap) e.preventDefault(); hitTap = false; });
-canvas.addEventListener('wheel', e => { e.preventDefault(); if (sheetOpen) return; stage.pinch(Math.exp(-e.deltaY * 0.0016), e.clientX, e.clientY); clearTimeout(wheelT); wheelT = window.setTimeout(() => stage.endPinch(), 260); }, { passive: false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (sheetOpen) return; stage.pinch(e.ctrlKey ? Math.max(0.8, Math.min(1.25, Math.exp(-e.deltaY * 0.01))) : Math.exp(-e.deltaY * 0.0016), e.clientX, e.clientY, false); /* 觸控板捏合會帶 ctrlKey，數值小很多 */ clearTimeout(wheelT); wheelT = window.setTimeout(() => stage.endPinch(), 260); }, { passive: false });
 let wheelT = 0;
 for (const n of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(n, e => e.preventDefault());
 

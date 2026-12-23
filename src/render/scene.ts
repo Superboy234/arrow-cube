@@ -771,16 +771,17 @@ export class Stage {
     else if (this.zoomT > 1.02) this.drag(-x * 60, -y * 60);
     this.poke();
   }
-  pinch(f: number, cx: number, cy: number) {
+  /** snap：手指捏合要即時跟手；滾輪一格一格來，交給每格的緩動 */
+  pinch(f: number, cx: number, cy: number, snap = true) {
     const old = this.zoomT;
     this.zoomT = Math.max(0.75, Math.min(this.maxZoom(), this.zoomT * f));
     if (!this.isBox) {
       const px = this.worldH() / this.H, k = this.zoomT / old;
       const x = (cx - this.W / 2) * px - this.baseX(), y = (this.H / 2 - cy) * px - this.baseY();
       this.panTX = x - (x - this.panTX) * k; this.panTY = y - (y - this.panTY) * k;
-      this.clampPan(); this.panX = this.panTX; this.panY = this.panTY;
+      this.clampPan(); if (snap) { this.panX = this.panTX; this.panY = this.panTY; }
     }
-    this.zoom = this.zoomT;
+    if (snap) this.zoom = this.zoomT;
     this.poke();
   }
   endPinch() { if (this.zoomT < 1) { this.zoomT = 1; this.panTX = this.panTY = 0; } this.poke(); }

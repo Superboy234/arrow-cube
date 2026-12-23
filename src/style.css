@@ -89,7 +89,7 @@ svg { display: block; }
 .row { display: flex; align-items: center; justify-content: space-between; min-height: 56px; gap: 18px; font-size: 18px; width: 100%; text-align: start; }
 .row small { display: block; font-size: 14px; color: var(--soft); text-wrap: pretty; }
 .row input[type=range] { width: 52%; }
-input[type=range] { -webkit-appearance: none; appearance: none; height: 40px; background: none; touch-action: none; pointer-events: auto; }
+input[type=range] { -webkit-appearance: none; appearance: none; height: 40px; background: none; touch-action: pan-y; pointer-events: auto; }
 input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--accent) var(--v), color-mix(in srgb, var(--dot) 55%, transparent) var(--v)); }
 input[type=range]::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--accent) var(--v), color-mix(in srgb, var(--dot) 55%, transparent) var(--v)); }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -10px; border-radius: 50%; background: var(--ink); }
