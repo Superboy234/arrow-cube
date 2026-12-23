@@ -80,5 +80,18 @@ await p.evaluate(() => game.act('rush')); await p.waitForTimeout(2200);
 ok('衝刺換方塊並計分', await p.evaluate(async () => { const g = game.g; while (!g.over) game.tap(game.bestFree()); await new Promise(r => setTimeout(r, 2200)); return game.rush.cubes === 1 && game.rush.score >= 8 && game.g !== g && !game.g.over; }));
 await p.evaluate(() => { game.rush.left = 300; }); await p.waitForTimeout(1500); ok('時間到結算', await p.locator('.sheet [data-a=rush]').count() === 1 && await p.evaluate(() => game.data.stats.rush > 0));
 await p.goBack(); await p.waitForTimeout(800); ok('衝刺後回首頁', await p.locator('.home').count() === 1 && await p.evaluate(() => game.rush === null));
-await p.evaluate(() => { for (const id of ['noon','edge','auto']) game.act('song:' + id); game.act('look'); }); 
+// 配樂選單
+await p.tap('[data-a=music]'); await p.waitForTimeout(500); const M = () => p.evaluate(() => ({ track: game.sound.track, name: document.querySelector('.now span')?.firstChild.textContent, on: [...document.querySelectorAll('.tr [aria-pressed=true]')].map(e => e.dataset.a).join(), songs: game.data.settings.songs.join(), pack: game.data.settings.pack, checked: document.querySelectorAll('.ck[aria-checked=true]').length }));
+await p.locator('[data-a="music:try:rain_r"]').tap(); await p.waitForTimeout(300); let m = await M(); ok('試聽並標出正在播的', m.track === 'rain_r' && m.name === '雨窗 Remix' && m.on === 'music:try:rain_r');
+await p.locator('[data-a="music:pack:orig"]').tap(); await p.waitForTimeout(200); m = await M(); ok('換回原版包', m.track === 'rain' && m.pack === 'orig');
+await p.locator('[data-a="music:all"]').tap(); await p.waitForTimeout(200); m = await M(); ok('只留一首', m.songs === 'rain' && m.checked === 1);
+await p.locator('[data-a="music:use:rain"]').tap(); await p.waitForTimeout(200); m = await M(); ok('最後一首取消不掉', m.songs === 'rain' && m.checked === 1);
+await p.locator('[data-a="music:use:joy"]').tap(); await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('.sheet [data-a=close]').tap(); await p.waitForTimeout(300);
+ok('關閉後回到歌單', await p.evaluate(() => game.sound.track === 'rain_r'));
+const names = await p.evaluate(async () => { const out = []; for (const pack of ['remix', 'orig', 'mix']) { game.data.settings.pack = pack; for (const n of [1, 4, 7, 10]) { game.start(game.journeyRef(n), true); out.push(document.querySelector('.np span').textContent); } } return out.join(); });
+ok('輪播只播勾選的歌，曲名標出 remix ' + names, names === '雨窗 Remix,快樂頌 Remix,雨窗 Remix,快樂頌 Remix,雨窗,快樂頌,雨窗,快樂頌,雨窗,快樂頌 Remix,雨窗 Remix,快樂頌');
+// 1.6.0 的存檔固定播某一首，而且沒有歌單欄位
+await p.evaluate(() => { const d = JSON.parse(localStorage['arrow-cube']); delete d.settings.songs; delete d.settings.pack; d.settings.song = 'canon'; d.save = null; Storage.prototype.setItem = () => {}; localStorage['arrow-cube'] = JSON.stringify(d); });
+await p.reload(); await p.waitForTimeout(1200); ok('舊存檔的固定單曲', await p.evaluate(() => { const s = game.data.settings; return s.songs.join() === 'canon' && s.pack === 'orig' && game.sound.track === 'canon'; }));
+await p.evaluate(() => game.act('look')); ok('外觀面板不再有配樂', await p.locator('.sheet [data-a^="song"]').count() === 0);
 ok('沒有例外 ' + errs.join('\n'), !errs.length); await b.close(); process.exit(bad ? 1 : 0); })();

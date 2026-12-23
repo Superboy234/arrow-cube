@@ -30,7 +30,8 @@
 | `src/render/scene.ts` | 方塊、箭、起飛與撞擊特效 |
 | `src/render/backdrop.ts` | 場景背景的著色器 |
 | `src/render/geo.ts` | 線框幾何與極簡背景，純 SVG 與 CSS |
-| `src/audio.ts`、`src/samples/` | 配樂引擎、十一首曲子、音效、取樣 |
+| `src/audio.ts`、`src/samples/` | 配樂引擎、十一首曲子與各自的 remix（代號加 `_r`）、音效、取樣 |
+| `src/music.ts` | 配樂選單、音樂包、輪播歌單，決定每一局播哪首 |
 | `src/eggs.ts` | 彩蛋 |
 | `src/changelog.ts` | 版本號與更新紀錄 |
 | `tools/precache.mjs` | 建置後產生 service worker |
@@ -71,7 +72,7 @@ URL='http://127.0.0.1:5200/?debug' node tools/e2e.cjs      # 互動流程，也�
 URL='http://127.0.0.1:5200/?debug' node tools/play.cjs     # 用觸控把幾關玩到底
 URL='http://127.0.0.1:5200/?debug' node tools/promo.cjs    # 重拍 README 與分享圖
 npx vite --port 5311 --strictPort --host 127.0.0.1         # 音訊檢查要連開發伺服器
-node tools/audio.cjs                                       # 音量、破音、沒停的聲音
+node tools/audio.cjs                                       # 音量、破音、沒停的聲音；SET=orig、remix、sfx 可分開平行跑
 node tools/balance.ts                                      # 齊發玩法平衡
 ```
 

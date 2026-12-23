@@ -1,10 +1,11 @@
 // 配樂離線量測：響度、削波、同時發聲數、旋律對和弦，以及換歌殘音。
 // 先開 vite（預設 5311，可用 PORT 改），再 node tools/audio.cjs
-const { chromium } = require('playwright');
+// SET=orig、SET=remix、SET=sfx 只跑其中一組，可以分開平行跑；ONLY=home,rain 只量這幾首；LV=0.3,0.5 換層次；FULL=1 加跑完整曲式；WAV=資料夾 另存音檔
+const { chromium } = require('playwright'), { writeFileSync } = require('node:fs');
 const URL = `http://127.0.0.1:${process.env.PORT ?? 5311}/`;
 
 /** 瀏覽器內：每 0.2 秒停一次離線算圖，像真的遊戲那樣往前排程與觸發音效 */
-async function render({ id, lv, T, spam, swap, solo }) {
+async function render({ id, lv, T, spam, swap, solo, wav }) {
   const { Sound, SONGS } = await import('/src/audio.ts');
   const SR = 44100, c = new OfflineAudioContext(2, SR * T, SR), s = new Sound(), spans = [], open = new Set();
   for (const f of ['createOscillator', 'createBufferSource']) {
@@ -23,6 +24,7 @@ async function render({ id, lv, T, spam, swap, solo }) {
     s.pump(Math.min(T, t + 0.42)); c.resume();
   });
   const L = await c.startRendering(), d = L.getChannelData(0), e = L.getChannelData(1);
+  let file; if (wav) { const o = new Int16Array(d.length * 2); for (let i = 0; i < d.length; i++) { o[i * 2] = d[i] * 32767; o[i * 2 + 1] = e[i] * 32767; } const u = new Uint8Array(o.buffer); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768)); file = btoa(t); }
   let pk = 0, sq = 0, clip = 0, nan = 0, ph = 0, lp = 0, len = 0; const from = solo ? 0 : SR, win = [];
   const k = 1 - Math.exp(-2 * Math.PI * 250 / SR);
   for (let i = from; i < d.length; i++) {
@@ -33,13 +35,13 @@ async function render({ id, lv, T, spam, swap, solo }) {
   let max = 0, on = 0; for (const [, v] of spans.flatMap(x => [[x[0], 1], [x[1], -1]]).sort((x, y) => x[0] - y[0] || x[1] - y[1])) max = Math.max(max, on += v);
   const db = v => +(10 * Math.log10(v + 1e-12)).toFixed(1), N = d.length - from;
   const start = [...open].filter(x => x[0] < T).length, quiet = Math.min(...win.filter(v => v !== undefined).map(v => db(v / (SR / 4))));
-  return { id, lv, spam: !!spam, peak: +pk.toFixed(2), rms: db(sq / N), phone: db(ph / N), quiet, T, clip, nan, voices: max, unstopped: start, beatBad, bpm: SONGS[id].bpm, len: +len.toFixed(2) };
+  return { id, lv, spam: !!spam, peak: +pk.toFixed(2), rms: db(sq / N), phone: db(ph / N), quiet, T, clip, nan, voices: max, unstopped: start, beatBad, bpm: SONGS[id].bpm, len: +len.toFixed(2), file };
 }
 
 /** 旋律對和弦：強拍要是和弦音；其餘拍點不得比和弦音高半音（刺耳的小九度） */
 async function theory() {
-  const { SONGS, SONG_IDS } = await import('/src/audio.ts'), out = [];
-  for (const id of SONG_IDS) SONGS[id].parts.forEach((part, p) => {
+  const { SONGS } = await import('/src/audio.ts'), out = [];
+  for (const id of Object.keys(SONGS)) SONGS[id].parts.forEach((part, p) => {
     if (part.length !== 8) out.push(`${id} 段落${p} 不是八小節`);
     part.forEach((b, i) => {
       const st = SONGS[id].steps; let last = -1;
@@ -58,23 +60,24 @@ async function theory() {
 }
 
 (async () => {
-  const only = process.env.ONLY; // 例如 ONLY=home,rain 只量這幾首、不跑音效與換歌
-  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), ids = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit', 'joy', 'canon', 'gymno', 'minuet'];
+  const only = process.env.ONLY, set = process.env.SET, wav = process.env.WAV;
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), base = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit', 'joy', 'canon', 'gymno', 'minuet'], ids = [...base, ...base.map(x => x + '_r')];
   const T = +(process.env.T ?? 24), jobs = [{ id: 'home', lv: 0, T }];
-  for (const id of ids) jobs.push({ id, lv: 0.1, T }, { id, lv: 1, T }, { id, lv: 0.1, T, spam: 1 }, { id, lv: 1, T, spam: 1 });
+  for (const id of ids) if (process.env.LV) jobs.push(...process.env.LV.split(',').map(v => ({ id, lv: +v, T }))); else jobs.push({ id, lv: 0.1, T }, { id, lv: 1, T }, { id, lv: 0.1, T, spam: 1 }, { id, lv: 1, T, spam: 1 });
   ids.forEach((id, i) => jobs.push({ id, lv: 1, T: 8, swap: [ids[(i + 1) % ids.length], 4] }));
   const sfx = [['fly', 1, 8], ['fly', 7, 8], ['pair', 3], ['face'], ['fuse', 5], ['fuse', 1], ['burn'], ['pierceReady'], ['pierce'], ['rushTick', 9], ['rushTick', 1], ['rushNext'], ['medal'], ['win'], ['hit'], ['locked']];
   for (const solo of sfx) jobs.push({ id: 'noon', lv: 0, T: 4, solo });
-  // FULL=1：整個曲式跑完一輪，涵蓋每種旋律處理與過門
-  const FULL = { noon: 134, edge: 123, pixel: 114, drive: 116, rain: 120, bazaar: 125, orbit: 180, joy: 100, canon: 130, gymno: 100, minuet: 109 };
+  // 整個曲式跑完一輪，涵蓋每種旋律處理與過門
+  const FULL = { noon: 134, edge: 123, pixel: 114, drive: 116, rain: 120, bazaar: 125, orbit: 180, joy: 100, canon: 130, gymno: 100, minuet: 109, noon_r: 145, edge_r: 113, pixel_r: 124, drive_r: 153, rain_r: 110, bazaar_r: 142, orbit_r: 144, joy_r: 85, canon_r: 104, gymno_r: 99, minuet_r: 93 };
   if (process.env.FULL) for (const id of ids) jobs.push({ id, lv: 1, T: FULL[id] });
+  if (set) { const keep = jobs.filter(j => (j.solo ? 'sfx' : j.id.endsWith('_r') ? 'remix' : 'orig') === set); jobs.length = 0; jobs.push(...keep); }
   if (only) { const keep = jobs.filter(j => !j.solo && !j.swap && !j.spam && only.split(',').includes(j.id)); jobs.length = 0; jobs.push(...keep); }
   const res = [], errors = []; let i = 0;
   await Promise.all([0, 1, 2, 3].map(async w => {
     const p = await (await b.newContext()).newPage(); p.on('pageerror', e => errors.push(e.message));
     await p.route(URL + 'blank', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' })); await p.goto(URL + 'blank');
-    if (!w) console.log((await p.evaluate(theory)).join('\n') || '旋律檢查：無異常');
-    while (i < jobs.length) { const j = i++; res[j] = { ...(await p.evaluate(render, jobs[j])), swap: jobs[j].swap?.[0], solo: jobs[j].solo?.join(' ') }; }
+    if (!w && set !== 'sfx') console.log((await p.evaluate(theory)).join('\n') || '旋律檢查：無異常');
+    while (i < jobs.length) { const j = i++; res[j] = { ...(await p.evaluate(render, { ...jobs[j], wav: !!wav })), swap: jobs[j].swap?.[0], solo: jobs[j].solo?.join(' ') }; if (wav) { const h = Buffer.alloc(44), b = Buffer.from(res[j].file, 'base64'); h.write('RIFF', 0); h.writeUInt32LE(36 + b.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(2, 22); h.writeUInt32LE(44100, 24); h.writeUInt32LE(176400, 28); h.writeUInt16LE(4, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(b.length, 40); writeFileSync(`${wav}/${j}-${jobs[j].id}-${jobs[j].lv}.wav`, Buffer.concat([h, b])); delete res[j].file; } }
   }));
   for (const r of res) console.log(`${(r.solo ?? r.id + (r.swap ? '→' + r.swap : '')).padEnd(14)} ${String(r.T).padStart(3)}s x${r.lv}${r.spam ? ' 音效' : '     '} peak ${r.peak} rms ${r.rms} 手機 ${r.phone} 最靜 ${r.quiet} clip ${r.clip} nan ${r.nan} 發聲 ${r.voices} 未停 ${r.unstopped}${r.beatBad ? ' beat 錯' : ''}${r.solo ? ' 長 ' + (r.len - 0.2).toFixed(2) + 's' : ''}`);
   if (errors.length) console.log('錯誤', errors);
