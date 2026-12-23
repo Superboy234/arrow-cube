@@ -11,10 +11,37 @@ def layout(id,form):
     sc=sorted(sorted(pcs,key=pcs.get)[-7:]); 
     for sec,p,a,z,tr in form:
         for i in range(a,z):
-            q=d['parts'][p][i%8]; x=X(); x.sec=sec; x.i=i-a; x.n=z-a; x.last=i==z-1; x.first=i==a; x.b=len(o); x.c=[m+tr for m in q['c']]; x.r=q['b']+tr; x.h=([m+tr for m in q['half']['c']],q['half']['b']+tr) if q.get('half') else None
+            q=d['parts'][p][i%8]; x=X(); x.sec,_,x.v=sec.partition('~'); x.lab=x.sec+x.v; x.i=i-a; x.n=z-a; x.last=i==z-1; x.first=i==a; x.b=len(o); x.c=[m+tr for m in q['c']]; x.r=q['b']+tr; x.h=([m+tr for m in q['half']['c']],q['half']['b']+tr) if q.get('half') else None
             ks=[k for k,_ in q['m']]+[d['steps']]; x.m=[(k,m+tr,min(ks[j+1]-k,8)) for j,(k,m) in enumerate(q['m'])]; x.sc=[(t+tr)%12 for t in sc]; x.St=d['steps']; o.append(x)
     for i,x in enumerate(o): x.nx=o[(i+1)%len(o)]
+    for x in o: NEW.get(x.v,lambda x,o:0)(x,o)
     return o
+# 長版的新材料：獨奏與放慢兩倍的主題
+def near(x,m,k):
+    p={q%12 for q in ch(x,k)}; return min((z for z in range(m-6,m+7) if z%12 in p),key=lambda z:(abs(z-m),z))
+def solo(x,o): # 快速獨奏：每小節換句型，正拍落在和弦音，中間走音階；四小節一句，第四小節留長音
+    St=x.St; hi=84+[0,3,5,2,4,7,5,0][x.i%8]; lo=hi-14; m=[]; kind=[0,1,2,3,1,0,2,4][x.i%8]
+    if St==12: kind=kind%4
+    if kind in(0,1): # 上行或下行跑句，每拍退兩步再前進
+        d=1 if kind==0 else -1; p=near(x,lo if d>0 else hi,0)
+        for k in range(St):
+            if k%4==0: p=near(x,p-2*d if k else p,k)
+            m.append((k,p,1)); p=stp(p,x.sc,d)
+    elif kind==2: # 高低音交錯
+        for k in range(St): m.append((k,near(x,hi-(k//4)*2,k) if k%2==0 else near(x,lo+4-(k//4),k),1))
+    elif kind==3: # 三連重音，再接長音
+        q=near(x,hi,0); m=[(0,q,1),(1,stp(q,x.sc,-1),1),(2,q,1),(3,near(x,q-4,3),3),(6,near(x,q-6,6),1),(7,stp(near(x,q-6,6),x.sc,1),1),(8,near(x,q+2,8),St-8)]
+    else: # 最後一小節：一路衝上去
+        p=near(x,lo-3,0)
+        for k in range(St): m.append((k,p,1)); p=stp(p,x.sc,1 if k%4!=3 else -1)
+    x.m=m
+def slow(x,o): # 主題放慢兩倍，兩小節唱原本一小節
+    a=[z for z in o if z.v=='ht' and z.b-z.i==x.b-x.i]; src=x.src=getattr(a[0],'srcs',None) or [z.m for z in a]; a[0].srcs=src; cs=a[0].__dict__.setdefault('cs',[(z.c,z.r,z.h) for z in a]); j=x.i//2; h=x.St//2; off=(x.i%2)*h; x.c,x.r,x.h=cs[j]
+    x.m=[((k-off)*2,m,min(8,d*2)) for k,m,d in src[j] if off<=k<off+h] or [(0,near(x,79,0),8)]
+NEW={'sl':solo,'ht':slow}
+def half_time(S,x): # 半速段的鼓與低音
+    b=x.b; P(S.k,b,'x.........x.....' if x.i%2==0 else 'x..x......x...x.'); S.sn(b,8,1.); S.cl(b,8,.7); [S.h(b,k,.5 if k%4==0 else .32) for k in range(0,16)]; P(S.gh,b,'......-....-..-.',.9)
+    [S.reese(b,k,rt(x,k),d*.95,.9,c0,c1,q) for k,d,c0,c1,q in ((0,6,300,2200,3),(6,4,500,1400,2),(10,6,300,2800,1.5))]; S.wall(b,0,7.5,x.c,.8,7000); S.wall(b,10,5.5,x.c,.7,6000); x.last and S.fill(b,2)
 def ch(x,k): return x.h[0] if x.h and k>=x.St/2 else x.c
 def rt(x,k): return x.h[1] if x.h and k>=x.St/2 else x.r
 def low(m,c,g=3):
@@ -38,6 +65,10 @@ def emb(x,lv=1): # 旋律加花：長音後補經過音，句尾接下一小節
         else: o.append((k,p,g))
     return o
 def T(S,f,x,v=.8,tr=0,ln=None,cap=8,log=True,**kw):
+    if x.v=='sl':
+        if f==S.vln and not log: return # 弦樂跟不上十六分音符
+        if not log and ln is not None: return
+        ln=None
     if f==S.pno: kw.setdefault('bus','solo')
     if log: v*=1.3 if x.sec in('br','up') else 1.12
     for k,m,d in (ln or x.m):
@@ -111,7 +142,7 @@ def soda():
         if s=='C': T(S,S.ld,x,.85,octv=False,br=.7,ln=emb(x)); T(S,S.sax,x,.8,-12,log=False); st_(.7,((0,1),(7,1),(10,1.5)) if x.i%2 else ((0,1.5),)); S.strn(b,0,16,gt(S,'s',x.c,72,84),.5)
         if s=='out': T(S,S.sax,x,.8,-12); st_(.6,((0,1.5),(6,1),(10,1)))
         if x.first: S.cr(b,.45)
-    return S,dict(G=dict(bass=-17,sub=-24,gtr=-25,keys=-22,brass=-22,lead=-20),lufs=-11,duck=.25,wet=.2,T=1.1,echo=.15)
+    return S,dict(G=dict(bass=-17,sub=-24,gtr=-25,keys=-22,brass=-22,lead=-20),lufs=-12,duck=.25,wet=.2,T=1.1,echo=.15)
 def edmdrums(S,x,claps=True):
     b=x.b; [S.k(b,k) for k in(0,4,8,12)]; [S.oh(b,k,.5) for k in(2,6,10,14)]; [S.h(b,k,.35) for k in range(16)]
     if claps: [ (S.cl(b,k,.7),S.sn(b,k,.5)) for k in(4,12)]
@@ -141,7 +172,7 @@ def prism():
             if s=='C2': T(S,S.chop,x,.6,-12,log=False); T(S,lambda b,k,m,d,v:S.mal(b,k,m,v,.2,'box'),x,.6,12,log=False)
             if x.last or x.i==3: S.fill(b,1)
         if x.first: S.cr(b,.5 if drop else .3); drop and S.imp(b)
-    return S,dict(lufs=-9.5,duck=.6,rel=.2,wet=.35,T=2.)
+    return S,dict(lufs=-11.0,duck=.6,rel=.2,wet=.35,T=2.)
 def edge():
     S,xs=new('edge',std(('in',0,4,0),('A',0,8,0),('B',1,8,0),('br',0,4,0),('C',1,8,0),('C2',0,4,0),('out',0,2,0)),'lofi',.7)
     for x in xs:
@@ -162,7 +193,7 @@ def edge():
         if s=='out': T(S,S.ny,x,.8)
         if x.first and full: S.cr(b,.35)
     S.rev(24);S.rise(22,24,.3)
-    return S,dict(G=dict(solo=-18,gtr=-18,str=-21,perc=-22,brass=-24),lufs=-11.5,air=1.5,wet=.3,T=1.5,duck=.15,echo=.1)
+    return S,dict(G=dict(solo=-18,gtr=-18,str=-21,perc=-22,brass=-24),lufs=-12,air=1.5,wet=.3,T=1.5,duck=.15,echo=.1)
 def pixel():
     S,xs=new('pixel',std(('in',0,4,0),('A',0,8,0),('B',1,8,0),('A2',0,8,0),('br',1,4,0),('C',1,8,2),('C2',0,8,2),('out',0,4,2)),'pop')
     for x in xs:
@@ -181,7 +212,7 @@ def pixel():
         if s=='A2': ans(S,lambda b,k,m,d,v:S.mal(b,k,m,v,.3,'box'),x,.6,79); [S.pno(b,k,m,3,.5) for k in(0,6,10) for m in vo(x.c,57)]
         if s=='br': [S.pno(b,0,m,15,.6) for m in vo(x.c,55)]; S.h(b,0,.4);[S.k(b,k,.7) for k in(0,8)]; x.last and S.roll(b,0,16,.3,.9,2)
         if x.first and full: S.cr(b,.5)
-    return S,dict(G=dict(gtr=-22,arp=-27,bass=-18,sub=-23),lufs=-10.5,duck=.25,wet=.2,T=1.2,echo=.2)
+    return S,dict(G=dict(gtr=-22,arp=-27,bass=-18,sub=-23),lufs=-11.5,duck=.25,wet=.2,T=1.2,echo=.2)
 def plane():
     S,xs=new('plane',std(('in',0,4,0),('A',0,8,0),('B',1,8,0),('A2',0,8,0),('br',1,8,0),('C',1,8,2),('C2',1,8,2),('out',0,4,2)),'pop')
     for x in xs:
@@ -204,7 +235,7 @@ def plane():
         if s=='A': ans(S,lambda b,k,m,d,v:S.mal(b,k,m,v,.35,'vib'),x,.45,73)
         if s=='br': S.strn(b,0,16,gt(S,'c',x.c,50,60),.6); S.strn(b,0,16,gt(S,'d',x.c,66,78),.5); S.ag(b,0,x.r+12,6,.5); arp(S,S.ag,x,[0,2,4,3],52,.45,2,3); build(S,x)
         if x.first and s!='in': S.cr(b,.45)
-    return S,dict(G=dict(solo=-16,keys=-18,gtr=-26,str=-23,wall=-28,lead=-23),lufs=-10.5,air=1.5,duck=.25,wet=.25,T=1.5,echo=.1)
+    return S,dict(G=dict(solo=-16,keys=-18,gtr=-26,str=-23,wall=-28,lead=-23),lufs=-11.5,air=1.5,duck=.25,wet=.25,T=1.5,echo=.1)
 def skyline():
     S,xs=new('skyline',std(('in',0,8,0),('A',0,8,0),('B',1,8,0),('br',0,8,0),('C',1,8,0),('C2',1,8,0),('out',0,4,0)),'edm')
     for x in xs:
@@ -223,7 +254,7 @@ def skyline():
             x.i%4==3 and S.fill(b,1)
         if s=='out': edmdrums(S,x); T(S,S.pno,x,.8); [S.fmb(b,k,x.r,1.6,.7) for k in(2,6,10,14)]; arp(S,S.pl,x,[0,None,2,1,None,3,None,2],60,.6)
         if x.first and s!='in': S.cr(b,.5); drop and S.imp(b)
-    return S,dict(G=dict(kick=-12.5),lufs=-9.3,duck=.65,rel=.19,wet=.35,T=2.)
+    return S,dict(G=dict(kick=-12.5),lufs=-11.0,duck=.65,rel=.19,wet=.35,T=2.)
 def drive():
     S,xs=new('drive',std(('in',0,4,0),('A',0,8,0),('B',1,8,0),('br',0,4,0),('C',1,8,0),('C2',0,8,0),('out',0,4,0)),'edm',.4)
     S.kit=dict(S.kit,s=[snare(175,1.4,.2,900,.4,.34)]*3)
@@ -243,7 +274,7 @@ def drive():
         if big: [S.wall(b,k,d,x.c,.6,6000,low=False) for k,d in((0,6),(6,4),(10,6))]
         if s=='out': T(S,S.ld,x,.7,br=.5)
         if x.first: S.cr(b,.45); big and S.imp(b,.5)
-    return S,dict(G=dict(pad=-25,arp=-28,gtr=-20,bass=-18,snare=-16.5,wall=-25),lufs=-10,duck=.4,rel=.17,wet=.35,T=2.2,echo=.3)
+    return S,dict(G=dict(pad=-25,arp=-28,gtr=-20,bass=-18,snare=-16.5,wall=-25),lufs=-11.5,duck=.4,rel=.17,wet=.35,T=2.2,echo=.3)
 def rain():
     S,xs=new('rain',std(('in',0,4,0),('A',0,8,0),('B',1,8,0),('A2',0,8,0),('C',1,8,0),('out',0,4,0)),'lofi',1.8)
     for x in xs:
@@ -279,7 +310,7 @@ def shore():
         if s=='out': T(S,lambda b,k,m,d,v:S.mal(b,k,m,v,.1,'mar'),x,.8)
         if x.first: S.cr(b,.35)
     S.rise(28,32,.4); n=S.N; t=np.arange(n)/SR; S.B['fx']+=(filt(S.r.standard_normal((n,2)),'low',1800)*(np.maximum(0,np.sin(2*np.pi*t/(8*16*S.six)))**3)[:,None]*.12).astype(np.float32)
-    return S,dict(G=dict(gtr=-22,wall=-25,pad=-27,lead=-19),lufs=-10.5,duck=.5,rel=.19,wet=.35,T=2.,echo=.3)
+    return S,dict(G=dict(gtr=-22,wall=-25,pad=-27,lead=-19),lufs=-11.5,duck=.5,rel=.19,wet=.35,T=2.,echo=.3)
 def bazaar():
     S,xs=new('bazaar',std(('in',0,4,0),('A',0,8,0),('B',1,8,0),('A2',0,8,0),('br',1,4,0),('C',1,8,0),('C2',0,8,0),('out',0,4,0)),'pop',1.3)
     M=lambda p,kd='mar':(lambda b,k,m,d,v:S.mal(b,k,m,v,p,kd))
@@ -301,7 +332,7 @@ def bazaar():
         if s=='out': T(S,M(.1),x,.9)
         if s not in('in','br') and x.i%4==3: [S.tom(b,k,260-(k-12)*30,.8,(k-13.5)*.25) for k in(12,13,14,15)]
         if x.first and s!='in': S.cr(b,.35)
-    return S,dict(G=dict(perc=-18,keys=-18,gtr=-25,wind=-18,bass=-19,brass=-26,str=-25),lufs=-11,air=1.5,duck=.15,wet=.22,T=1.1,echo=.08)
+    return S,dict(G=dict(perc=-18,keys=-18,gtr=-25,wind=-18,bass=-19,brass=-26,str=-25),lufs=-12,air=1.5,duck=.15,wet=.22,T=1.1,echo=.08)
 def wheat():
     S,xs=new('wheat',std(('in',0,4,0),('A',0,8,0),('B',1,8,0),('A2',0,8,0),('br',1,8,0),('C',1,8,2),('C2',0,8,2),('out',0,4,2)),'lofi',1.3)
     for x in xs:
@@ -345,12 +376,15 @@ def bk(S,x,v=0): # 碎拍
     for k,c in enumerate(p[1]): c=='x' and S.sn(b,k); c=='-' and S.gh(b,k,.38)
     [S.h(b,k,.5 if k%4==0 else .33) for k in range(0,x.St,1 if v else 2)]; [S.rd(b,k,.35) for k in range(0,x.St,4)]
 def boss_drop(S,x,n=1.): x.first and (S.cr(x.b,.55),S.imp(x.b,.7))
+def ext(id,tr,intro=8): # 長版：外層→間奏→第一次高潮→獨奏→半速→第二次堆疊→升調大高潮→尾奏
+    if len(D[id]['parts'])==6: return std(('in',0,intro,0),('A',0,8,0),('B',1,8,0),('C',2,8,0),('B2',1,8,0),('br',3,8,0),('up',3,8,0),('D',4,8,0),('E',5,8,0),('C2~sl',2,8,0),('C2~sl',4,8,0),('br~ht',4,8,0),('br',0,8,0),('up',2,8,0),('D',4,8,tr),('E',5,8,tr),('D2~sl',2,8,tr),('D2',4,8,tr),('out',0,8,tr))
+    return std(('in',0,intro,0),('A',0,8,0),('B',1,8,0),('A2',0,8,0),('B2',1,8,0),('br',0,8,0),('up',1,8,0),('C',1,8,0),('C2',0,8,0),('A2~sl',0,8,0),('B2~sl',1,8,0),('br~ht',1,8,0),('br',1,8,0),('up',0,8,0),('C',1,8,tr),('C2',0,8,tr),('C2~sl',1,8,tr),('C3',1,8,tr),('out',0,8,tr))
 def bf(id,a=0,b=1,tr=1): # Boss 段落：前奏、外層兩段、間奏、最後一層、過門、核心
     six=len(D[id]['parts'])==6
     if six: return std(('in',0,8,0),('A',0,8,0),('B',1,8,0),('C',2,8,0),('br',3,8,0),('B2',1,8,0),('C2',2,8,0),('up',3,8,0),('D',4,8,0),('E',5,8,0),('D2',4,8,0),('out',0,4,0))
     return std(('in',0,8,0),('A',0,8,0),('B',1,8,0),('br',0,8,0),('A2',0,8,0),('B2',1,8,0),('up',1,8,0),('C',1,8,tr),('C2',0,8,tr),('C3',1,8,tr),('out',0,4,tr))
 def bosss():
-    S,xs=new('boss',bf('boss',tr=2),'dnb')
+    S,xs=new('boss',ext('boss',2),'dnb')
     fid=S.vln
     for x in xs:
         b=x.b;s=x.sec;big=s[0]=='C'; mid=s in('A2','B2')
@@ -372,17 +406,19 @@ def bosss():
         if s=='up': T(S,S.tpt,x,.8,0); S.k(b,0);S.k(b,8); [S.org(b,0,m,16,.35) for m in [x.r]+vo(x.c,57)]; build(S,x); [S.taiko(b,k,.7,58) for k in(0,4,8,12)]
         if big: T(S,S.ld,x,1.,ln=emb(x,2)); T(S,fid,x,.8,12 if s=='C3' else 0,log=False); T(S,S.ld,x,.5,ln=[(k,low(m,ch(x,k)),d) for k,m,d in x.m],octv=False,log=False); S.wall(b,0,15,x.c,.6,7000); arp(S,S.pl,x,[4,2,5,3],69,.5)
         if s=='C3': [S.org(b,0,m,16,.4) for m in vo(x.c,57)]
+        if x.v=='sl': T(S,S.eg,x,1.,-12,dist=1.5,pan=0.,log=False)
+        if x.v=='ht': half_time(S,x); T(S,S.ld,x,.8,br=.8,log=False)
         x.first and s not in('in',) and boss_drop(S,x)
-    return S,dict(G=dict(str=-20,gtr=-20,brass=-22,wall=-24,perc=-21,pad=-27,lead=-16.5,solo=-19),lufs=-9.3,duck=.4,rel=.12,wet=.28,T=1.6,echo=.12)
+    return S,dict(G=dict(str=-20,gtr=-20,brass=-22,wall=-24,perc=-21,pad=-27,lead=-16.5,solo=-19),lufs=-11.0,duck=.4,rel=.12,wet=.28,T=1.6,echo=.12)
 def whitenight():
-    S,xs=new('whitenight',bf('whitenight',tr=1),'dnb'); fid=S.vln
+    S,xs=new('whitenight',ext('whitenight',1,4),'dnb'); fid=S.vln
     for x in xs:
         b=x.b;s=x.sec;big=s[0]=='C'
         c=vo(x.c,64,9); pt=[0,1,2,3,4,5,4,3,2,3,4,5,6,5,4,2] if x.i%2==0 else [6,5,4,3,5,4,3,2,4,3,2,1,3,2,1,0]
         if s in('A','B','A2','B2') or big: [S.pno(b,k,vo(ch(x,k),64,9)[pt[k]],1,.62 if k%4==0 else .42,pan=(k%8-4)*.06) for k in range(16)]
         else: [S.pno(b,k,vo(ch(x,k),x.r+12,7)[[0,2,3,4,5,4,3,2][k//2]],3,.6) for k in range(0,16,2)]
         S.pno(b,0,x.r,8,.75); S.pno(b,0,x.r-12 if x.r>38 else x.r,8,.6); S.pno(b,8,rt(x,8),6,.6)
-        if s=='in': S.k(b,0,.8);S.k(b,8,.6); [S.h(b,k,.45) for k in range(0,16,4)]; x.i>3 and S.rim(b,4,.5); x.i>3 and S.rim(b,12,.5); T(S,S.pno,x,.95); x.i>3 and S.strn(b,0,16,gt(S,'v',x.c,68,80),.5); x.last and S.fill(b,1)
+        if s=='in': [S.k(b,k,.95) for k in(0,4,8,12)]; [S.h(b,k,.5) for k in range(0,16,2)]; [S.rd(b,k,.35) for k in(0,4,8,12)]; [S.pno(b,k,vo(ch(x,k),64,9)[pt[k]],1,.5 if k%4==0 else .32,bus='keys') for k in range(16)]; T(S,S.pno,x,1.25); T(S,S.pno,x,.95,12,log=False); S.strn(b,0,16,gt(S,'v',x.c,68,80),.6); x.i>1 and [S.gh(b,k,.4) for k in(2,6,7,10,14,15)]; x.i>1 and [S.sn(b,k,.6) for k in(4,12)]; S.sub(b,0,x.r,15,.6); x.i==0 and S.cr(b,.5); x.last and S.roll(b,8,16,.4,1.); x.i==2 and S.rise(b,b+2,.4)
         if s in('A','B','A2','B2') or big:
             bk(S,x,1 if s!='A' else 0); big and [S.k(b,k,.9) for k in(0,4,8,12)]; S.reese(b,0,rt(x,0),8 if x.h else 15.6,.8,350,1500 if not big else 2400); x.h and S.reese(b,8,rt(x,8),7.6,.8); x.i%4==3 and S.fill(b,1 if not x.last else 2)
             S.strn(b,0,8 if x.h else 16,gt(S,'c',x.c,49,60),.55)
@@ -393,10 +429,12 @@ def whitenight():
         if s=='up': T(S,fid,x,1.); T(S,S.soft,x,.8,cut=4500,log=False); S.strn(b,0,16,gt(S,'c',x.c,49,57),.6); [S.k(b,k,.7) for k in(0,8)]; build(S,x); [S.h(b,k,.4) for k in(0,4,8,12)]
         if big: T(S,S.ld,x,1.,ln=emb(x,2)); T(S,fid,x,.8,log=False); T(S,S.pno,x,.9,12 if s!='C2' else 0,log=False); T(S,S.ld,x,.5,ln=[(k,low(m,ch(x,k)),d) for k,m,d in x.m],octv=False,log=False); S.wall(b,0,8 if x.h else 15,x.c,.55,7000,low=False); S.brs(b,0,14,vo(x.c,50)[:3],.5) if s=='C3' else None
         if s=='out': T(S,S.pno,x,.9); [S.h(b,k,.4) for k in(0,4,8,12)]; S.k(b,0,.7)
+        if x.v=='sl': T(S,S.pno,x,1.1,log=False); T(S,S.pno,x,.7,-12,log=False)
+        if x.v=='ht': half_time(S,x); T(S,S.ld,x,.8,br=.8,log=False)
         x.first and s!='in' and boss_drop(S,x)
-    return S,dict(G=dict(keys=-16.5,str=-21,wall=-27,lead=-16.5,solo=-17.5),lufs=-9.5,duck=.4,rel=.12,wet=.32,T=2.,echo=.12)
+    return S,dict(G=dict(keys=-16.5,str=-21,wall=-27,lead=-16.5,solo=-16),lufs=-11.0,duck=.4,rel=.12,wet=.32,T=2.,echo=.12)
 def overload():
-    S,xs=new('overload',bf('overload',tr=2),'chip')
+    S,xs=new('overload',ext('overload',2),'chip')
     S.kit=dict(KITS['dnb'],k=kick(50,240,.5,.1,2.6,.22))
     for x in xs:
         b=x.b;s=x.sec;big=s[0]=='C';on=s in('A','B','A2','B2') or big
@@ -413,10 +451,12 @@ def overload():
         if s=='up': T(S,S.chip,x,.8,duty=.5); S.pad(b,0,16,vo(x.c,57),.6,3000); build(S,x); S.fmb(b,0,x.r,14,.6)
         if big: T(S,S.ld,x,1.,ln=emb(x,2)); T(S,S.chip,x,.7,log=False,ln=emb(x,2)); T(S,S.ld,x,.55,ln=[(k,low(m,ch(x,k)),d) for k,m,d in x.m],octv=False,log=False); [S.wall(b,k,d,x.c,1.,11000) for k,d in((0,3),(3,3),(6,2),(8,3),(11,3),(14,2))]; ans(S,S.chop,x,.8,68); s=='C3' and T(S,S.chop,x,.6,log=False)
         if s=='out': T(S,S.chip,x,.9); [S.tri(b,k,rt(x,k),1.6,.8) for k in(2,6,10,14)]; [S.oh(b,k,.4) for k in(2,6,10,14)]
+        if x.v=='sl': T(S,S.chip,x,1.,log=False)
+        if x.v=='ht': half_time(S,x); T(S,S.ld,x,.8,br=.8,log=False)
         x.first and s!='in' and boss_drop(S,x)
-    return S,dict(G=dict(arp=-27,wall=-23,lead=-18,chop=-23),lufs=-9.,duck=.55,rel=.13,wet=.25,T=1.5,echo=.15)
+    return S,dict(G=dict(arp=-27,wall=-23,lead=-18,chop=-23),lufs=-11.0,duck=.55,rel=.13,wet=.25,T=1.5,echo=.15)
 def lantern():
-    S,xs=new('lantern',bf('lantern',tr=2),'dnb'); fid=S.vln
+    S,xs=new('lantern',ext('lantern',2),'dnb'); fid=S.vln
     for x in xs:
         b=x.b;s=x.sec;big=s[0]=='C';on=s in('A','B','A2','B2') or big; c=vo(x.c,62,7)
         [S.koto(b,k,vo(ch(x,k),62,7)[[0,1,3,2,4,2,3,1][k%8]],2,.6 if k%4==0 else .4,-.35) for k in range(0,16,2 if s in('in','br','A') else 1)]
@@ -433,10 +473,12 @@ def lantern():
         if s=='up': T(S,S.koto,x,1.,pan=0.); T(S,S.koto,x,.6,12,pan=0.,log=False); S.strn(b,0,16,gt(S,'c',x.c,48,57),.6); S.strn(b,0,16,gt(S,'v',x.c,67,79),.6); [S.k(b,k,.8) for k in(0,8)]; build(S,x)
         if big: T(S,S.ld,x,1.,ln=emb(x,2)); T(S,S.koto,x,.95,log=False,ln=emb(x,2),pan=.15); T(S,S.fl,x,.8,log=False); T(S,fid,x,.75,ln=[(k,low(m,ch(x,k)),d) for k,m,d in x.m],log=False); [S.wall(b,k,d,x.c,.8,8500) for k,d in((0,6),(6,4),(10,6))]
         if s=='out': T(S,S.koto,x,1.,pan=0.)
+        if x.v=='sl': T(S,S.koto,x,1.1,pan=0.,log=False)
+        if x.v=='ht': half_time(S,x); T(S,S.ld,x,.8,br=.8,log=False)
         x.first and s!='in' and boss_drop(S,x)
-    return S,dict(G=dict(gtr=-18.5,wind=-19,perc=-19,wall=-24,lead=-19,str=-24),lufs=-9.3,duck=.4,rel=.13,wet=.3,T=1.8,echo=.12)
+    return S,dict(G=dict(gtr=-18.5,wind=-19,perc=-19,wall=-24,lead=-19,str=-24),lufs=-11.0,duck=.4,rel=.13,wet=.3,T=1.8,echo=.12)
 def abyss():
-    S,xs=new('abyss',bf('abyss',tr=1),'dnb')
+    S,xs=new('abyss',ext('abyss',1),'dnb')
     for x in xs:
         b=x.b;s=x.sec;big=s[0]=='C';on=s in('A','B','A2','B2') or big
         [S.rim(b,k,.5) for k in(0,4,8,12)] if s in('in','br','up') else None
@@ -455,8 +497,10 @@ def abyss():
         if s=='up': T(S,S.soft,x,.9,cut=3500); [S.k(b,k,.8) for k in(0,8)]; S.reese(b,0,x.r,15.6,.6,200,400+250*x.i,4); build(S,x)
         if big: T(S,S.ld,x,1.,ln=emb(x,2)); T(S,S.ld,x,.55,ln=[(k,low(m,ch(x,k)),d) for k,m,d in x.m],octv=False,log=False); arp(S,S.pl,x,[4,2,5,3,6,4,5,2],67,.55); T(S,S.pno,x,.7,log=False); S.wall(b,0,15,x.c,.5,6000,low=False); S.brs(b,0,14,vo(x.c,48)[:3],.6); s=='C3' and [S.k(b,k,.8) for k in(4,12)]
         if s=='out': T(S,S.pno,x,.8); S.reese(b,0,x.r,15.6,.6,150,600,8); S.k(b,0); S.sn(b,8,.8); [S.h(b,k,.4) for k in range(0,16,2)]
+        if x.v=='sl': T(S,S.pl,x,1.,bus='lead',cut=9000,log=False)
+        if x.v=='ht': half_time(S,x); T(S,S.ld,x,.8,br=.8,log=False)
         x.first and s!='in' and boss_drop(S,x)
-    return S,dict(G=dict(bass=-15.5,wall=-26,pad=-29,brass=-25,lead=-17.3,keys=-21),lufs=-9.,duck=.45,rel=.11,wet=.28,T=1.8,echo=.18)
+    return S,dict(G=dict(bass=-15.5,wall=-26,pad=-29,brass=-25,lead=-17.3,keys=-21),lufs=-11.0,duck=.45,rel=.11,wet=.28,T=1.8,echo=.18)
 def masquerade():
     S,xs=new('masquerade',(lambda f:f[:3]+[('A3',0,0,8,0),('B3',1,0,8,0)]+f[3:])(bf('masquerade',tr=1)),'dnb'); fid=S.vln
     for x in xs:
@@ -477,7 +521,7 @@ def masquerade():
         if big: T(S,S.ld,x,1.,ln=emb(x,2)); T(S,fid,x,.85,log=False); T(S,S.ld,x,.55,ln=[(k,low(m,x.c),d) for k,m,d in x.m],octv=False,log=False); [S.org(b,0,m,11.5,.5) for m in [x.r]+vo(x.c,57)]; [S.wall(b,k,d,x.c,.7,8000) for k,d in((0,4),(4,4),(8,4))]; S.brs(b,0,10,vo(x.c,48)[:3],.6)
         if s=='out': T(S,S.hpc,x,.9)
         x.first and s!='in' and boss_drop(S,x)
-    return S,dict(G=dict(keys=-18.5,pad=-23,str=-21,wall=-25,lead=-16.5,solo=-18.5,brass=-26),lufs=-9.3,duck=.35,rel=.12,wet=.3,T=2.,echo=.1)
+    return S,dict(G=dict(keys=-18.5,pad=-23,str=-21,wall=-25,lead=-16.5,solo=-18.5,brass=-26),lufs=-11.0,duck=.35,rel=.12,wet=.3,T=2.,echo=.1)
 def stampede():
     S,xs=new('stampede',bf('stampede'),'dnb')
     for x in xs:
@@ -496,9 +540,9 @@ def stampede():
         if cl: T(S,S.ld,x,1.,ln=nl if s!='D2' else emb(x,2)); T(S,S.ld,x,.55,ln=[(k,low(m,ch(x,k)),d) for k,m,d in x.m],octv=False,log=False); [S.wall(b,k,d,x.c,.9,10000) for k,d in((0,3),(3,3),(6,3),(9,3),(12,4))]; arp(S,S.pl,x,[4,2,5,3],66,.45); s!='D' and S.strn(b,0,16,gt(S,'t',x.c,78,90),.6); s=='D2' and S.brs(b,0,14,vo(x.c,50)[:3],.6)
         if s=='out': [S.k(b,k,1.,x.r) for k in(0,4,8,12)]; T(S,S.ld,x,.8); [S.oh(b,k,.45) for k in(2,6,10,14)]
         x.first and s!='in' and boss_drop(S,x)
-    return S,dict(G=dict(kick=-12.5,bass=-21,sub=-26,lead=-17.5,wall=-23),lufs=-9.,duck=.7,rel=.16,wet=.35,T=2.2,echo=.18)
+    return S,dict(G=dict(kick=-12.5,bass=-21,sub=-26,lead=-17.5,wall=-23),lufs=-11.0,duck=.7,rel=.16,wet=.35,T=2.2,echo=.18)
 def circuit():
-    S,xs=new('circuit',bf('circuit'),'dnb')
+    S,xs=new('circuit',ext('circuit',2),'dnb')
     for x in xs:
         b=x.b;s=x.sec;on=s in('A','B','C','B2','C2','D','E','D2');cl=s in('D','E','D2')
         arp(S,S.pl,x,[0,2,4,2,3,1,4,2],63,.5 if s!='br' else .4,1,cut=(1200+400*x.i) if s in('in','up') else 5000,pan=.2 if x.i%2 else -.2)
@@ -515,10 +559,12 @@ def circuit():
         if s=='up': T(S,S.ld,x,.75,br=.5); S.reese(b,0,x.r,15.6,.7,200,500+250*x.i,4); S.k(b,0);S.k(b,8); build(S,x)
         if cl: T(S,S.ld,x,1.,ln=x.m if s=='E' else emb(x,2 if s=='D2' else 1)); T(S,S.ld,x,.55,ln=[(k,low(m,ch(x,k)),d) for k,m,d in x.m],octv=False,log=False); [S.wall(b,k,d,x.c,.8,9500,low=False) for k,d in((0,6),(6,4),(10,6))]; T(S,S.pno,x,.7,log=False); S.strn(b,0,16,gt(S,'t',x.c,75,87),.6); s!='D' and [S.k(b,k,.7) for k in(4,12)]
         if s=='out': T(S,S.pl,x,.9,bus='lead'); S.reese(b,0,x.r,15.6,.7,300,900,8); S.k(b,0); S.sn(b,8,.8); [S.h(b,k,.4) for k in range(0,16,2)]; S.rim(b,4,.5)
+        if x.v=='sl': T(S,S.pl,x,1.,bus='lead',cut=9000,log=False)
+        if x.v=='ht': half_time(S,x); T(S,S.ld,x,.8,br=.8,log=False)
         x.first and s!='in' and boss_drop(S,x)
-    return S,dict(G=dict(bass=-16.5,wall=-24,lead=-18),lufs=-9.,duck=.45,rel=.11,wet=.28,T=1.8,echo=.18)
+    return S,dict(G=dict(bass=-16.5,wall=-24,lead=-18),lufs=-11.0,duck=.45,rel=.11,wet=.28,T=1.8,echo=.18)
 def comet():
-    S,xs=new('comet',bf('comet'),'edm')
+    S,xs=new('comet',ext('comet',2),'edm')
     S.kit=dict(KITS['dnb'],k=kick(50,220,.5,.11,2.4,.24))
     for x in xs:
         b=x.b;s=x.sec;on=s in('A','B','C','B2','C2','D','E','D2');cl=s in('D','E','D2')
@@ -536,14 +582,17 @@ def comet():
         if s=='up': T(S,S.chop,x,.9); S.wall(b,0,16,x.c,.6,1500+900*x.i); S.strn(b,0,16,gt(S,'v',x.c,65,77),.6); [S.k(b,k,.8) for k in((0,8) if x.i<4 else (0,4,8,12))]; build(S,x)
         if cl: T(S,S.ld,x,1.,ln=x.m if s=='E' else emb(x,2 if s=='D2' else 1)); T(S,S.ld,x,.55,ln=[(k,low(m,ch(x,k)),d) for k,m,d in x.m],octv=False,log=False); [S.wall(b,k,d*.9,x.c,1.,12000) for k,d in P1]; [S.fmb(b,k,rt(x,k),1.7,1.) for k in(2,6,10,14)]; T(S,S.pno,x,.7,12 if s=='D' else 0,log=False); S.strn(b,0,16,gt(S,'t',x.c,77,89),.6); s=='D2' and T(S,S.chop,x,.6,log=False)
         if s=='out': [S.k(b,k,.9) for k in(0,4,8,12)]; T(S,S.pl,x,.9,bus='lead'); [S.pno(b,k,m,d*.9,.6) for k,d in P2 for m in vo(x.c,58)]; [S.oh(b,k,.4) for k in(2,6,10,14)]; [S.fmb(b,k,rt(x,k),1.7,.8) for k in(2,6,10,14)]
+        if x.v=='sl': T(S,S.pno,x,1.1,log=False); T(S,S.chip,x,.5,log=False)
+        if x.v=='ht': half_time(S,x); T(S,S.ld,x,.8,br=.8,log=False)
         x.first and s!='in' and boss_drop(S,x)
-    return S,dict(G=dict(lead=-18,wall=-21.5,keys=-20.5),lufs=-9.,duck=.6,rel=.14,wet=.32,T=2.,echo=.18)
+    return S,dict(G=dict(lead=-18,wall=-21.5,keys=-20.5),lufs=-11.0,duck=.6,rel=.14,wet=.32,T=2.,echo=.18)
 FN=dict(noon=noon,soda=soda,prism=prism,edge=edge,pixel=pixel,plane=plane,skyline=skyline,drive=drive,rain=rain,shore=shore,bazaar=bazaar,wheat=wheat,orbit=orbit,boss=bosss,whitenight=whitenight,overload=overload,lantern=lantern,abyss=abyss,masquerade=masquerade,stampede=stampede,circuit=circuit,comet=comet)
+ARCHIVED={'masquerade','stampede'} # 玩家要求原曲就封存，預設不產生
 def report(S,y):
     m=y.mean(1);sd=(y[:,0]-y[:,1])/2; r=lambda a:10*np.log10((a**2).mean()+1e-12); L=[]
     secs=[]; 
     for x in S.xs:
-        if x.first: secs.append([x.sec,x.b,x.b+x.n])
+        if x.first: secs.append([x.lab,x.b,x.b+x.n])
     F=np.abs(np.fft.rfft(m[:len(m)//8192*8192].reshape(-1,8192)*np.hanning(8192),axis=1))**2; f=np.fft.rfftfreq(8192,1/SR); P_=F.sum(0); band=lambda a,z:10*np.log10(P_[(f>=a)&(f<z)].sum()/P_.sum())
     h=512; q=m[:len(m)//h*h].reshape(-1,h); sp=np.abs(np.fft.rfft(q*np.hanning(h),axis=1)); fl=np.maximum(0,np.diff(np.log1p(30*sp),axis=0)).sum(1); g=lambda b0,b1,o:np.mean([fl[max(0,int((S.at(b,k))/h)-2):int(S.at(b,k)/h)+2].max() for b in range(b0,b1) for k in range(o,S.st,4)])
     tp=np.abs(sg.resample_poly(y[:len(y)//2],4,1)).max()
@@ -551,8 +600,8 @@ def report(S,y):
 def main(ids,out):
     import time,subprocess
     for id in ids:
-        t=time.time(); S,k=FN[id](); dy={'in':.72,'br':.62,'up':.72,'out':.7,'A':.9} if k['lufs']>-11.2 else {'in':.8,'br':.78,'out':.72,'A':.9}; y=S.mix(k.pop('G',{}),au=[(x.b,x.b+x.n,dy.get(x.sec,1.)) for x in S.xs if x.first],**k); y=y[:min(len(y),S.at(S.bars)+int(2.5*SR))]; y=y*np.clip((len(y)-np.arange(len(y)))/(1.5*SR),0,1)[:,None]
+        t=time.time(); S,k=FN[id](); dy={'in':.72,'br':.62,'up':.72,'out':.7,'A':.8,'B':.86,'A2':.88,'B2':.9} if k['lufs']>-12.1 else {'in':.8,'br':.78,'out':.72,'A':.9}; y=S.mix(k.pop('G',{}),au=[(x.b,x.b+x.n,(.92 if x.v=='ht' else dy.get(x.sec,1.))) for x in S.xs if x.first],**k); y=y[:min(len(y),S.at(S.bars)+int(2.5*SR))]; y=y*np.clip((len(y)-np.arange(len(y)))/(1.5*SR),0,1)[:,None]
         sf.write(f'{out}/{id}.wav',y,SR,subtype='PCM_16'); subprocess.run(['ffmpeg','-y','-v','error','-i',f'{out}/{id}.wav','-b:a','160k',f'{out}/{id}.mp3'],check=True); report(S,y)
-        secs=[dict(name=x.sec,bar=x.b,time=round(S.at(x.b)/SR,4)) for x in S.xs if x.first]
+        secs=[dict(name=x.lab,bar=x.b,time=round(S.at(x.b)/SR,4)) for x in S.xs if x.first]
         json.dump(dict(id=id,bpm=S.bpm,steps=S.st,swing=S.sw,bars=S.bars,end=round(S.at(S.bars)/SR,4),sections=secs,lead=[[round(i/SR,4),q[0],q[1],q[2]] for i,q in sorted(S.L.items())]),open(f'{out}/{id}.json','w'),ensure_ascii=False,separators=(',',':')); print('  秒',round(time.time()-t),len(S.L),'音',flush=True)
-if __name__=='__main__': os.makedirs(HERE+'/out/rearrange',exist_ok=True); main(sys.argv[1:] or list(FN),HERE+'/out/rearrange')
+if __name__=='__main__': os.makedirs(HERE+'/out/rearrange',exist_ok=True); main(sys.argv[1:] or [i for i in FN if i not in ARCHIVED],HERE+'/out/rearrange')

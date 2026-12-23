@@ -100,7 +100,7 @@ class Song:
     def ag(s,b,k,m,d,v=.7,pan=-.25): s.smp('gtr','guitar-acoustic',b,k,m,d,v,pan)
     def eg(s,b,k,m,d,v=.7,pan=.3,dist=0.):
         x=samp(B_('guitar-electric'),m,d*s.six,v,r=.08)
-        if dist: x=filt(filt(np.tanh(filt(x,'high',110)*dist*4),'low',5200),'high',90)*.5*v
+        if dist: x=filt(filt(np.tanh(filt(x,'high',110)*dist*2.4),'low',4600),'high',90)*.5*v
         s.put('gtr',x,s.at(b,k)+s.j(2)-lagof('guitar-electric',m),1.,pan)
     def strum(s,f,b,k,ch,d,v=.6,up=False,sp=.011,**kw):
         for i,m in enumerate(sorted(ch,reverse=up)): f(b,k+i*sp/s.six,m,d,v*(.8+.2*(i==0)),**kw)
@@ -119,11 +119,11 @@ class Song:
     def fmb(s,b,k,m,d,v=.8,cut=2600,sq=False):
         while m>42:m-=12
         while m<31:m+=12
-        s.sub(b,k,m,d,.75*v); L=d*s.six*.9; n=int((L+.03)*SR); t=np.arange(n)/SR; e=np.minimum(1,t/.004)*np.clip((L+.03-t)/.03,0,1); f=hz(m); y=np.sin(2*np.pi*f*t+(2.2*np.exp(-t/.09)+.8)*np.sin(4*np.pi*f*t)); x=saw7(m+12,L,1.,.2,.8,.7,(cut*2,cut,.08),1.3); q=min(len(x),n); s.put('bass',filt(np.tanh((st((np.tanh(3*np.sin(2*np.pi*f*t)) if sq else np.tanh(y*2))*e)[:q]*.45+x[:q]*.8)*1.7),'high',95),s.at(b,k),.6*v)
+        s.sub(b,k,m,d,.75*v); L=d*s.six*.9; n=int((L+.03)*SR); t=np.arange(n)/SR; e=np.minimum(1,t/.004)*np.clip((L+.03-t)/.03,0,1); f=hz(m); y=np.sin(2*np.pi*f*t+(2.2*np.exp(-t/.09)+.8)*np.sin(4*np.pi*f*t)); x=saw7(m+12,L,1.,.2,.8,.7,(cut*2,cut,.08),1.3); q=min(len(x),n); s.put('bass',filt(np.tanh((st((np.tanh(3*np.sin(2*np.pi*f*t)) if sq else np.tanh(y*1.2))*e)[:q]*.45+x[:q]*.8)*1.05)*1.3,'high',95),s.at(b,k),.6*v)
     def reese(s,b,k,m,d,v=.8,c0=400,c1=1600,rate=8.):
         while m>42:m-=12
         while m<29:m+=12
-        s.sub(b,k,m,d,.7*v); L=d*s.six; x=sum(saw7(m+12+q,L-.05,.6,.35,.9,1.,(9000,9000,1.)) for q in(0,-12)); t=np.arange(len(x))/SR; cu=c0+(c1-c0)*(.5-.5*np.cos(2*np.pi*t/(rate*s.six))); s.put('bass',filt(np.tanh(np.stack([svf(x[:,c].astype(np.float32),cu,1.7,0) for c in(0,1)],1)*2.4),'high',95),s.at(b,k),.5*v)
+        s.sub(b,k,m,d,.7*v); L=d*s.six; x=sum(saw7(m+12+q,L-.05,.6,.35,.9,1.,(9000,9000,1.)) for q in(0,-12)); t=np.arange(len(x))/SR; cu=c0+(c1-c0)*(.5-.5*np.cos(2*np.pi*t/(rate*s.six))); s.put('bass',filt(np.tanh(np.stack([svf(x[:,c].astype(np.float32),cu,1.7,0) for c in(0,1)],1)*1.4)*1.3,'high',95),s.at(b,k),.5*v)
     def _syn(s,bus,y,b,k,v,pan): s.put(bus,st(y) if y.ndim==1 else y,s.at(b,k),v,pan)
     def ep(s,b,k,m,d,v=.6,pan=0.): # 電鋼琴：兩組 FM
         L=d*s.six; n=int((L+.18)*SR); t=np.arange(n)/SR; f=hz(m); y=np.sin(2*np.pi*f*t+(1.5*v+.35)*np.exp(-t/.5)*np.sin(2*np.pi*f*t*1.001))*np.exp(-t/1.5)+.22*np.sin(2*np.pi*f*t+.9*np.exp(-t/.06)*np.sin(2*np.pi*f*14*t))*np.exp(-t/.35); tr=1+.16*np.sin(2*np.pi*4.6*t)*np.array([[1],[-1]]); y=(np.tanh(y*1.1)*np.minimum(1,t/.002)*np.clip((L+.18-t)/.16,0,1)*tr).T; s.put('keys',y,s.at(b,k)+s.j(5),v*.5,pan)
@@ -166,14 +166,14 @@ class Song:
     def sax(s,b,k,m,d,v=.8,pan=0.): s.smp('wind','saxophone',b,k,m,d,v,pan,r=.1)
     def hrp(s,b,k,m,v=.6,pan=.3,d=8): s.smp('gtr','harp',b,k,m,d,v,pan,r=.5)
     def chop(s,b,k,m,d,v=.8,vow=0,pan=0.):
-        x=saw7(m,d*s.six*.9,1.,.05,.5,.3,(12000,12000,1.),glide=2**(-3/12)); F=[(780,1180,2650),(360,2250,3000),(480,900,2500)][vow%3]; y=sum(sg.sosfilt(sg.butter(2,[f*.88/(SR/2),f*1.12/(SR/2)],'band',output='sos'),x,axis=0)*g for f,g in zip(F,(1.,.8,.5)))*5; s.put('chop',np.tanh(y),s.at(b,k),.6*v,pan)
+        x=saw7(m,d*s.six*.9,1.,.05,.5,.3,(12000,12000,1.),glide=2**(-3/12)); F=[(780,1180,2650),(360,2250,3000),(480,900,2500)][vow%3]; y=sum(sg.sosfilt(sg.butter(2,[f*.88/(SR/2),f*1.12/(SR/2)],'band',output='sos'),x,axis=0)*g for f,g in zip(F,(1.,.8,.5)))*5; s.put('chop',np.tanh(y*.6)*1.4,s.at(b,k),.6*v,pan)
     def rise(s,b0,b1,v=.5,f0=300,f1=9000):
         i,j=s.at(b0),s.at(b1); n=j-i; u=np.arange(n)/n; w=s.r.standard_normal((n,2)); cu=f0*(f1/f0)**u; s.put('fx',np.stack([svf(w[:,c].astype(np.float32),cu,2.2,1) for c in(0,1)],1)*(u**1.8)[:,None],i,v)
     def imp(s,b,v=.7):
         n=int(2.*SR); t=np.arange(n)/SR; s.put('fx',st(np.tanh(1.6*np.sin(2*np.pi*np.cumsum(33+85*np.exp(-t/.09))/SR)*np.exp(-t/.5))),s.at(b),v*.7); s.put('fx',filt(s.r.standard_normal((n,2)),'low',2200)*np.exp(-t/.28)[:,None],s.at(b),v*.25)
     def rev(s,b,v=.5): x=CYM['c'][0][:int(1.4*SR)][::-1]; s.put('fx',x*np.linspace(0,1,len(x))[:,None]**2,s.at(b)-len(x),v)
     # 混音
-    def mix(s,G,duck=0.,rel=.16,wet=.3,T=1.6,lufs=-11.,air=0.,tape=False,echo=.25,au=None,ottd=.12):
+    def mix(s,G,duck=0.,rel=.16,wet=.3,T=1.6,lufs=-12.,air=0.,tape=False,echo=.25,au=None,ottd=.12):
         B=s.B; P=dict(kick=-14,snare=-18,hat=-29,perc=-25,sub=-22,bass=-19,wall=-22,pad=-28,lead=-19,keys=-20,gtr=-21,str=-25,brass=-25,wind=-20,arp=-28,chop=-24,fx=-27,solo=-20); P.update(G)
         HP=dict(hat=5000,perc=70,bass=35,wall=180,pad=170,lead=220,keys=95,gtr=95,str=150,brass=95,wind=200,arp=280,chop=300,fx=30,solo=180); W=dict(keys=.6,gtr=.75,str=.6,brass=.6,wind=.6,solo=.5)
         for k,x in B.items():
@@ -184,7 +184,7 @@ class Song:
             if k in('str','brass','gtr','wind','solo'): x=shelf(x,4800,3)
             if k in('wall','lead'): x=ott(peak(x,280,-2.5,1.2),.35)
             if k=='bass': x=comp(x,-18,3,.005,.09,3)
-            a=np.abs(x).max(1)>1e-3; B[k]=x*10**(P[k]/20)/np.sqrt((x[a]**2).mean())
+            a=np.abs(x).max(1)>1e-3; B[k]=(x*10**(P[k]/20)/np.sqrt((x[a]**2).mean())).astype(np.float32)
         def dk(dep):
             g=np.ones(s.N); n=int(rel*SR); c=1-dep*(1-np.arange(n)/n)**1.4
             for i,v in s.KT:
@@ -194,14 +194,20 @@ class Song:
             return g[:,None]
         d1=dk(duck); d2=dk(duck*.55); mel=B['lead']+B['keys']+B['gtr']+B['str']+B['brass']+B['wind']+B['chop']+B['solo']; soft=B['wall']+B['pad']+B['arp']
         plate=verb(mel*.55*wet/.3+soft*.25*wet/.3+B['fx']*.3+B['perc']*.35,T,.02,6500,300,7); room=verb(B['snare']*.45+B['perc']*.2+B['hat']*.05,.6,.004,7000,350,5); ec=pingpong(B['lead']+B['chop']+B['arp']*.8+B['wind']*.5,3*s.six)*echo if echo else 0
-        dr=B['kick']+B['snare']+B['hat']+B['perc']+room; dr=.72*dr+.42*np.tanh(comp(dr,-24,3.5,.004,.09,6)); x=(B['sub']+B['bass']+soft)*d1+mel*d2+(plate+ec)*d2+dr+B['fx']
-        if au is not None: g=np.ones(s.N); [g.__setitem__(slice(s.at(a),s.at(z)),v) for a,z,v in au]; x=x*sg.fftconvolve(g,np.ones(3000)/3000,'same')[:,None]
+        dr=B['kick']+B['snare']+B['hat']+B['perc']+room; dr=.8*dr+.28*comp(dr,-24,3,.006,.12,5); x=(B['sub']+B['bass']+soft)*d1+mel*d2+(plate+ec)*d2+dr+B['fx']
         if tape: # 磁帶：輕微抖動、悶一點、沙沙聲
             t=np.arange(s.N)/SR; p=np.arange(s.N)+22*np.sin(2*np.pi*.55*t)+5*np.sin(2*np.pi*6.1*t); p=np.clip(p,0,s.N-2); i=p.astype(int); f=(p-i)[:,None]; x=x[i]*(1-f)+x[i+1]*f; x=np.tanh(filt(x,'low',9500)*2.2)/2.2; cr=(s.r.random(s.N)<7e-5)*s.r.uniform(.2,1,s.N); x+=(filt(st(cr),'band',(1200,6500))*.05+filt(s.r.standard_normal((s.N,2)),'band',(700,6000))*.0009)
         x=filt(x,'high',28); m=x.mean(1,keepdims=True); sd=shelf(filt(x-m,'high',130),3500,2.)*1.12; x=m+sd; x=shelf(peak(ott(comp(x/np.abs(x).max(),-16,1.7,.03,.12,1),ottd),3200,-1,1.4),9000,1.8+air)
-        def fin(g): y=x*g; a=np.abs(y); return limit(limit(np.where(a<.75,y,np.sign(y)*(.75+.35*np.tanh((a-.75)/.35))),.8),.8)
+        if au is not None: g=np.ones(s.N); [g.__setitem__(slice(s.at(a),s.at(z)),v) for a,z,v in au]; x=x*sg.fftconvolve(g,np.ones(3000)/3000,'same')[:,None]
+        def fin(g): return limclean(x*g,.79)
         g=1.
-        for _ in range(4): y=fin(g); g*=10**((lufs-LUFS(y))/20)
+        for _ in range(5): y=fin(g); g*=10**((lufs-LUFS(y))/20)
         s.out=fin(g); return s.out
+def limclean(x,ceil=.79,look=.006,rel=.22): # 乾淨限幅：提早 6 毫秒慢慢收、放開要 0.22 秒，增益不跟著低音波形抖
+    from scipy.ndimage import maximum_filter1d,minimum_filter1d
+    k=int(look*SR); w=np.hanning(2*k+3)[1:-1]; w/=w.sum()
+    for _ in range(2):
+        p=np.abs(sg.resample_poly(x,4,1,axis=0)).max(1)[:len(x)*4].reshape(-1,4).max(1); g=np.minimum(1,ceil/np.maximum(p,1e-9)); g=minimum_filter1d(g,2*k+1); h=minimum_filter1d(g,int(.03*SR)); g=1-follow(1-h,0.,np.exp(-1/(rel*SR))); g=np.minimum(sg.fftconvolve(np.pad(g,k,'edge'),w,'valid'),1); x=x*g[:,None]
+    return np.clip(x,-ceil*1.02,ceil*1.02)
 def LUFS(x):
     y=sg.lfilter([1.53512485958697,-2.69169618940638,1.19839281085285],[1,-1.69065929318241,.73248077421585],x,axis=0); y=sg.lfilter([1,-2,1],[1,-1.99004745483398,.99007225036621],y,axis=0); h=int(.1*SR); p=(y**2).sum(1); c=np.concatenate([[0],np.cumsum(p)]); b=np.array([(c[i+4*h]-c[i])/(4*h) for i in range(0,len(p)-4*h,h)]); k=b[b>10**(-6.93)]; k=k[k>k.mean()/10]; return -.691+10*np.log10(k.mean())
