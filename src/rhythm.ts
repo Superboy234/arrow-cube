@@ -45,7 +45,7 @@ export class Duel {
   start(c: Chart, look: Look, o: Opt) {
     this.resized = true; this.c = c; this.look = look; this.ink = this.inks(look.arrows); this.o = o; this.on = true; this.block = o.from; this.ring = 0; this.grace = -1; this.synced = false; this.fx = []; this.fingers.clear(); this.beatAt = -99; this.taps = []; this.undo = 0; this.shut = this.skipped = false; this.cutV = 0; this.birth = performance.now();
     if (!o.from) { this.perfect = this.hits = this.total = this.streak = 0; }
-    this.from = c.blocks[o.from].from * c.steps; this.teach = o.teach ? 0 : -1; this.lesson = -1; this.live = [];
+    this.from = c.blocks[o.from].from * c.steps; this.teach = o.teach ? 0 : -1; this.lesson = -1; this.live = []; if (o.from) this.grace = (this.from + 2 * c.steps) * c.six; // 重來的頭兩小節不罰，讓手先跟上
     if (this.teach < 0) { this.build(); this.io.go(); }
   }
   stop() { if (!this.on) return; this.on = false; if (this.shut) { this.shut = false; this.io.scene(false, 0, false); } this.fingers.clear(); this.clear(); try { localStorage.setItem(LAG, this.lag.toFixed(3)); } catch { /* 同上 */ } }
@@ -135,7 +135,7 @@ export class Duel {
   /** 漏一個，核心外的圈長一格；滿了 Boss 就還手。開頭四小節不罰，順便對時 */
   private hurt() {
     if (this.o.zen || this.now < this.grace || this.now < 4 * this.c.steps * this.c.six) return; this.undo++;
-    if (++this.ring < this.c.level.ring) return; this.ring = 0; this.undo = 0; this.grace = this.now + this.c.steps * this.c.six; this.io.lash();
+    if (++this.ring < this.c.level.ring) return; if (this.c.level.safe) { this.ring = this.c.level.ring - 1; return; } this.ring = 0; this.undo = 0; this.grace = this.now + this.c.steps * this.c.six; this.io.lash();
   }
   /** 按住的箭：依序看每個彎與尾巴。彎只看手指有沒有往那邊帶，或本來就在那一軌 */
   private nodes(l: Live, t: number) {

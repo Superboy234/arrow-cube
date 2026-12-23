@@ -270,7 +270,7 @@ body.calm .guest { left: 60%; animation: none; } body.calm .guest svg, body.calm
 .np > div { display: flex; align-items: flex-end; gap: 2px; height: 16px; } .np i { width: 3px; height: 100%; border-radius: 1.5px; background: var(--accent); transform: scaleY(.12); transform-origin: 50% 100%; }
 .hud:has(.run) .np { top: auto; bottom: calc(var(--sb) + 116px); }
 @media (max-height: 480px) and (orientation: landscape) { .np, .hud:has(.run) .np { top: auto; bottom: calc(var(--sb) + 14px); left: calc(var(--sl) + 18px); right: auto; } }
-.np { transition: transform .25s var(--out); } .hud.hot:not(:has(.run)) .np { transform: translateY(32px); }
+.np { transition: transform .25s var(--out); } .hud.hot:not(:has(.run)) .np { transform: translateY(32px); } .hud.hot:not(:has(.run)):has(.cb :is(.t3, .t4)) .np { transform: translateY(44px); }
 .cb { position: absolute; top: calc(var(--st) + 78px); left: 0; right: 0; text-align: center; font-size: 14px; color: var(--soft); white-space: nowrap; pointer-events: none; }
 .cb span { position: relative; display: inline-flex; align-items: baseline; gap: 5px; padding-bottom: 6px; animation: cbfade 3.2s linear forwards; } .cb b { font-size: 26px; line-height: 1; font-weight: 400; color: var(--ink); font-variant-numeric: tabular-nums; animation: cbpop .22s var(--out); }
 .cb b[class^=fx] { animation-fill-mode: none; } .cb .t2 b { font-size: 29px; } .cb .t3 b { font-size: 33px; } .cb .t4 b { font-size: 38px; }
