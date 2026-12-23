@@ -20,7 +20,7 @@ const shade = ([lane, s]) => { const L = game.lanes, y = L.y1 - (s - L.now) / (L
     const { c, p, errs, go, nap, until, L, enter, at } = await page(b, { viewport: { width: 1000, height: 640 } }), launched = () => go(() => game.g.gone.size), hist = await go(() => history.length);
     await enter(); ok('從配樂選單進得去', await go(() => game.lanes.on && !document.querySelector('#lanes').hidden && !document.querySelector('#ui .sheet')));
     const g0 = await launched(); await nap(2500); ok('首頁方塊停住了', (await launched()) === g0 && await go(() => getComputedStyle(document.querySelector('#field')).visibility === 'hidden'));
-    ok('每首歌、每個版本、八個級數都選得到', await go(() => document.querySelectorAll('[data-l^="song:"]').length === 41 && document.querySelectorAll('[data-l^="level:"]').length === 8));
+    ok('每首歌、每個版本、八個級數都選得到', await go(() => document.querySelectorAll('[data-l^="song:"]').length === 61 && document.querySelectorAll('[data-l^="level:"]').length === 8));
     // 改按鍵：重複的擋下、改完立刻有效
     await L('setup'); await L('key:0'); await p.keyboard.press('j'); ok('重複的鍵會擋下來並說明', await go(() => game.data.settings.lanes.keys[0] === 'KeyD' && /第 3 軌/.test(document.querySelector('.lnsay').textContent)));
     await p.keyboard.press('a'); ok('改成別的鍵', await go(() => game.data.settings.lanes.keys[0] === 'KeyA' && JSON.parse(localStorage['arrow-cube']).settings.lanes.keys[0] === 'KeyA' && document.querySelector('[data-l="key:0"]').textContent === 'A'));
