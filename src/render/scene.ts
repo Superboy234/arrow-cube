@@ -657,6 +657,8 @@ export class Stage {
     await pause(500);
     const back = twin(this.bMat), quad = new PlaneGeometry(); back.side = BackSide; this.bossParts();
     this.spare.add(new Mesh(quad, tileMat()), new Mesh(quad, back)); await go(this.scene, this.spare);
+    // 變數的位置要等第一次畫才會去查，一支好幾毫秒：趁現在一支一支查好，第一次起飛、第一顆火球才不會頓一下
+    for (const p of [...r.info.programs ?? []]) { await pause(20); if (r.info.programs!.includes(p)) { p.getUniforms(); p.getAttributes(); } }
   }
 
   poke(s = 0.4) { this.wake = Math.max(this.wake, s); }
@@ -1537,10 +1539,10 @@ export class Stage {
     return on;
   }
 
-  private settle = 0; private until = 0; private good = 0; private need = 8; /** 連續幾次降了也沒變快 */ private fails = 0;
+  private settle = 0; private until = 0; private good = 0; private need = 8; /** 連續幾次降了也沒變快；剛升上來，還不知道撐不撐得住 */ private fails = 0; private rose = false;
   /** 現在的解析度倍率，給 FPS 顯示用 */
   get res() { return this.dpr; }
-  /** 底線是 60 fps。slow 累計比 57 fps 多花掉的時間：背景先讓，還不夠才分兩段降到七成；順了 need 秒升一段，撐不住就隔三倍久再試。wall 是真實經過的秒數 */
+  /** 底線是 60 fps。slow 累計比 57 fps 多花掉的時間：背景先讓，還不夠才分兩段降到七成；順了 need 秒升一段，撐不住就隔三倍久再試，撐過 20 秒就重新從 8 秒算起。wall 是真實經過的秒數 */
   private adapt(wall: number) {
     const now = performance.now(); if (this.quality !== 'auto' || wall > 0.25 || ++this.frames < 40 || now < this.settle) return;
     this.dtAvg += (wall - this.dtAvg) * 0.05;
@@ -1553,11 +1555,12 @@ export class Stage {
     }
     const lost = Math.min(0.05, Math.max(0, wall - 1 / 57)); this.slow = Math.max(0, this.slow + lost - wall * 0.05);
     this.good = lost > 0.004 ? Math.max(0, this.good - wall * 4) : this.good + wall;
-    if (at > 0 && this.good > this.need) { this.need = Math.min(600, this.need * 3); set(at - 1); return; }
+    if (at > 0 && this.good > this.need) { this.need = Math.min(600, this.need * 3); set(at - 1); this.rose = true; return; }
+    if (this.rose && this.good > 20) { this.need = 8; this.rose = false; } // 撐得住，代表剛才的慢已經過去，下一段不必久等
     if (at <= 0 && this.good > 60) { this.need = 8; this.fails = 0; }
     if (now < this.until) { this.slow = 0; return; }
     if (this.slow > 0.15 && this.relief()) this.slow = 0;
-    if (this.slow > 0.4 && next > 0) { this.dtWas = this.dtAvg; this.trial = 90; set(next); }
+    if (this.slow > 0.4 && next > 0) { this.dtWas = this.dtAvg; this.trial = 90; this.rose = false; set(next); }
   }
   private drawGuide() {
     const h = this.hold!, it = this.items[h.i], tk = it.track;
