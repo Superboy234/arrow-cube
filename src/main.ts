@@ -461,7 +461,7 @@ function intro() {
   // 先教點，等正面沒得走了再教轉（在 fire 裡）
   else if (ref.mode === 'journey' && ref.n === 1 && !data.stars[1]) { if (!g.gone.size) setCoach('tap', 'c1', headCell(bestFree(true))); }
   else if (ref.mode === 'journey' && ref.n === 2 && once('hold')) setCoach('hold', 'c3', headCell(bestFree(true)));
-  else if (rush && !rush.cubes && once('rush')) setCoach('rush', 'rushTip', -1, 4000);
+  else if (rush && !rush.cubes && once('rush')) setCoach('rush', 'rushTip', -1, 4000, true);
   else if (ref.kind === 'cube' && once('cube')) setCoach('spin', 'c4');
   else if (ref.kind === 'fold' && once('fold')) setCoach('fold', 'c5', -1, 6500);
   else if (stage.cellPx < 25 && hapticKind !== 'none' && once('zoom')) setCoach('zoom', 'c7', -1, 4500);
@@ -491,7 +491,7 @@ function tap(i: number) {
     const k = g.skill; g.energy--; arm(null); fire(i, k); return;
   }
   if (locked(i)) {
-    const k = g.level.arrows[i].key; stage.wiggle(i); sound.locked(); haptics.locked(); toast(t('lockT'));
+    const k = g.level.arrows[i].key; stage.wiggle(i); sound.locked(); haptics.locked(); toast(t('lockT'), true);
     stage.setHint(k); if (!stage.project(headCell(k)).front) stage.focus(k); return;
   }
   // 連動：任一邊被擋，就由被擋的那支去撞
@@ -727,7 +727,7 @@ function toast(s: string, up = false) {
   if (!$('.hud', ui) && !$('.sheet', ui)) return;
   ui.querySelectorAll('.coach,.finger').forEach(e => e.remove());
   ui.insertAdjacentHTML('beforeend', `<div class="coach ${up ? 'up' : ''}">${s}</div>`); live.textContent = s;
-  clearTimeout(toastTimer); toastTimer = window.setTimeout(() => ui.querySelectorAll('.coach').forEach(e => e.remove()), Math.max(1900, 700 + s.length * (S.lang === 'zh' ? 170 : 55))); // 長句停久一點，看得完
+  clearTimeout(coachTimer); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => ui.querySelectorAll('.coach').forEach(e => e.remove()), Math.max(1900, 700 + s.length * (S.lang === 'zh' ? 170 : 55))); // 長句停久一點，看得完
 }
 
 /** 結算畫面：從生涯紀錄關回來時還原 */
@@ -939,7 +939,7 @@ function act(a: string) {
     case 'another': start(nextRef(g.ref), true); break;
     case 'restart':
       // 已經走了一段才再確認一次，免得誤觸
-      if (S.askRestart && !rush && !g.over && g.gone.size > 4 && performance.now() - askT > 2600) { askT = performance.now(); toast(t('askAgain')); break; }
+      if (S.askRestart && !rush && !g.over && g.gone.size > 4 && performance.now() - askT > 2600) { askT = performance.now(); toast(t('askAgain'), true); break; }
       askT = -9e9;
     // eslint-disable-next-line no-fallthrough
     case 'retry': if (rush) startRush(); else start(g.ref, true); break;
@@ -953,7 +953,7 @@ function act(a: string) {
       if (!S.zen && once('hintStar')) setCoach('hint', 'hintStar', -1, 4500, true); else g.hints++; // 頭一次不算，順便講清楚
       stage.setHint(i); stage.focus(i); store(); break;
     }
-    case 'tog': { const s = v as Tog; S[s] = !S[s]; if (s === 'awake') void keepAwake(); persist(); applySettings(); if (s === 'haptic' && S.haptic) haptics.fly(3); if (s === 'calm' && g.demo) stage.autoSpin = S.calm ? 0 : 0.28; $(`[data-a="${a}"]`, ui).setAttribute('aria-checked', String(S[s])); break; }
+    case 'tog': { const s = v as Tog; S[s] = !S[s]; if (s === 'awake') void keepAwake(); persist(); applySettings(); if (s === 'haptic' && S.haptic) haptics.smash(); if (s === 'calm' && g.demo) stage.autoSpin = S.calm ? 0 : 0.28; $(`[data-a="${a}"]`, ui).setAttribute('aria-checked', String(S[s])); break; }
     case 'opt': { const [k, x] = a.split(':').slice(1), o = OPTS[k as Opt]; if (o && (o as readonly string[]).includes(x)) { (S as unknown as Record<string, string>)[k] = x; persist(); applySettings(); choice(`opt:${k}:`, a); } break; }
     case 'full': if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); break;
     case 'backup': backupSheet(); break;

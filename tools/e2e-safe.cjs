@@ -17,7 +17,7 @@ await go(() => { const D = Date; game.data.daily[new Date().toLocaleDateString('
 ok('過了午夜回來，每日換成新的一天', await go(() => !document.querySelector('[data-a=daily] small').textContent.includes('完成')));
 // 沒心後關掉頁面
 await go(() => game.start(game.freeRef('cube', 1, 0, 9), true)); await play(); await nap(900);
-await go(() => { const g = game.g; game.tap(game.bestFree()); g.level.arrows.map((_, i) => i).filter(i => !g.gone.has(i) && !game.isFree(i)).slice(0, 3).forEach(i => game.tap(i)); }); await p.waitForFunction(() => game.g.over, null, { timeout: 20000 });
+await go(() => { const g = game.g; game.data.seen.block = 1; game.tap(game.bestFree()); g.level.arrows.map((_, i) => i).filter(i => !g.gone.has(i) && !game.isFree(i)).slice(0, 3).forEach(i => game.tap(i)); }); await p.waitForFunction(() => game.g.over, null, { timeout: 20000 });
 ok('沒心時關掉頁面，進度還留著', await go(() => { const s = game.data.saves.free; return s?.gone.length > 0 && s.hearts === 3 && s.revived; }));
 await p.reload(); await home(); await go(() => game.act('play')); await play(); ok('重新開啟接得回來', await go(() => game.g.gone.size > 0 && game.g.hearts === 3 && game.g.revived)); await go(() => game.act('home')); await home();
 // 從連結贏了很後面的關卡

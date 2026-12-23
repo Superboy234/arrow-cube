@@ -16,16 +16,17 @@ let until = 0;
 export const haptics = {
   on: true,
   buzz(p: number | number[]) { until = performance.now() + [p].flat().reduce((a, b) => a + b, 0); if (this.on && can) try { if (native) native.postMessage([p].flat()); else navigator.vibrate(p); } catch { /* 部分 WebView 會丟錯 */ } },
-  peek() { this.buzz(6); },
-  fly(combo: number) { this.buzz(combo >= 6 ? [14, 26, 20] : combo >= 3 ? [12, 24, 12] : 14); },
+  // 很多手機的馬達要十幾毫秒才轉得起來，太短的一下等於沒有
+  peek() { this.buzz(14); },
+  fly(combo: number) { this.buzz(combo >= 6 ? [22, 24, 30] : combo >= 3 ? [20, 24, 20] : 22); },
   /** 箭離開盤面：很輕的一下；新的震動會切斷舊的，前一串還沒結束就讓它 */
-  exit() { if (performance.now() > until) this.buzz(8); },
+  exit() { if (performance.now() > until) this.buzz(16); },
   hit() { this.buzz([38, 34, 62]); },
   smash() { this.buzz([48, 22, 80]); },
-  locked() { this.buzz([9, 40, 9]); },
-  unlock() { this.buzz([10, 36, 10, 36, 22]); },
-  star() { this.buzz(18); },
-  face() { this.buzz([16, 30, 26]); },
+  locked() { this.buzz([18, 36, 18]); },
+  unlock() { this.buzz([18, 32, 18, 32, 32]); },
+  star() { this.buzz(26); },
+  face() { this.buzz([26, 28, 40]); },
   win() { this.buzz([22, 60, 22, 60, 22, 70, 90]); },
   lose() { this.buzz([70, 60, 120]); },
 };
