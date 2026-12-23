@@ -88,7 +88,7 @@ await p.locator('[data-a="music:all"]').tap(); await p.waitForTimeout(200); m = 
 await p.locator('[data-a="music:use:rain"]').tap(); await p.waitForTimeout(200); m = await M(); ok('最後一首取消不掉', m.songs === 'rain' && m.checked === 1);
 await p.locator('[data-a="music:use:plane"]').tap(); await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('.sheet [data-a=close]').tap(); await p.waitForTimeout(300);
 ok('關閉後回到歌單', await p.evaluate(() => game.sound.track === 'plane_r'));
-const names = await p.evaluate(async () => { const out = []; for (const pack of ['remix', 'orig', 'mix']) { game.data.settings.pack = pack; for (const n of [1, 4, 7, 10]) { game.start(game.journeyRef(n), true); out.push(document.querySelector('.np span').textContent); } } return out.join(); });
+const names = await p.evaluate(async () => { const out = []; game.data.settings.tune = 'three'; for (const pack of ['remix', 'orig', 'mix']) { game.data.settings.pack = pack; for (const n of [1, 4, 7, 10]) { game.start(game.journeyRef(n), true); out.push(document.querySelector('.np span').textContent); } } return out.join(); });
 ok('輪播只播勾選的歌，曲名標出 remix ' + names, names === '紙飛機 Remix,雨窗 Remix,紙飛機 Remix,雨窗 Remix,紙飛機,雨窗,紙飛機,雨窗,紙飛機,雨窗 Remix,紙飛機 Remix,雨窗');
 // 1.6.0 的存檔固定播某一首，而且沒有歌單欄位
 await p.evaluate(() => { const d = JSON.parse(localStorage['arrow-cube']); delete d.settings.songs; delete d.settings.pack; delete d.settings.set; d.settings.song = 'rain'; d.save = null; Storage.prototype.setItem = () => {}; localStorage['arrow-cube'] = JSON.stringify(d); });

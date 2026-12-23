@@ -14,7 +14,7 @@ import { ACTIONS, actionOf, bind, bindable, keyOf, label, type Action } from './
 import { MEDALS } from './medals.ts';
 import { Dizzy, GOLD_ODDS, GUEST_ODDS, Guest, snow } from './eggs.ts';
 import { haptics, hapticKind } from './haptics.ts';
-import { data, persist, wipe } from './store.ts';
+import { data, persist, wipe, backup, restore, PREFS } from './store.ts';
 import { t, type Key } from './i18n.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
@@ -56,7 +56,17 @@ function applyTheme(chapter: number, lair = !!g && !g.demo && g.ref.mods === MOD
   stage.setTheme(th); back.setTheme(th.id, th); geo.set(S.bg, th);
 }
 const chapterOf = (r: Ref) => (r.mode === 'journey' ? Math.floor((r.n - 1) / CHAPTER) : r.mode === 'daily' || r.mode === 'rush' ? r.n % 5 : KINDS.indexOf(r.kind));
+/** 遊玩時不讓螢幕自動關掉 */
+let wake: WakeLockSentinel | null = null, waking = false;
+async function keepAwake() {
+  const want = () => S.awake && !!g && !g.demo && !document.hidden;
+  if (!want()) { void wake?.release(); wake = null; return; }
+  if (wake || waking || !navigator.wakeLock) return;
+  waking = true; try { const w = await navigator.wakeLock.request('screen'); w.addEventListener('release', () => { if (wake === w) wake = null; }); if (want()) wake = w; else void w.release(); } catch { /* 省電模式會拒絕 */ } waking = false;
+}
 function applySettings() {
+  stage.sense = S.sense; stage.glide = S.glide; stage.setGlass({ dim: 0.94, mid: 0.86, clear: 0.72 }[S.glass] ?? 0.86); stage.setQuality(S.quality); keepAwake();
+  for (const [c, on] of [['no-np', !S.np], ['no-cb', !S.combo]] as const) document.body.classList.toggle(c, on);
   sound.volumes(S.music, S.sfx); haptics.on = S.haptic; stage.calm = S.calm; stage.setSkin(S.skin);
   back.setCalm(S.calm); back.setPaused(S.bg !== 'scene'); $('#b').style.display = S.bg === 'scene' ? '' : 'none';
   document.body.classList.toggle('calm', S.calm);
@@ -97,8 +107,17 @@ let rush: { seed: number; left: number; score: number; cubes: number; hold: numb
 const starSum = () => Object.values(data.stars).reduce((a, b) => a + b, 0);
 /** 下載版：單一檔案，沒有自動更新，分享連結指向線上版 */
 const OFFLINE = import.meta.env.MODE === 'offline';
-/** 配樂：旅程每三關換一首 */
-const songFor = (r: Ref): TrackId => r.mods === MOD.boss ? music.boss(r.seed + r.diff) : music.pick(r.mode === 'free' ? r.seed : r.mode === 'journey' ? Math.floor((r.n - 1) / 3) : r.n);
+/** 配樂：依設定每關、每三關、隨機換一首，或不換；同一局重來不換歌，Boss 戰有自己的曲子 */
+let tune: { key: string; id: TrackId } | null = null;
+function songFor(r: Ref): TrackId {
+  if (r.mods === MOD.boss) return music.boss(r.seed + r.diff);
+  const key = [refKey(r), S.tune, S.pack, S.songs].join(), was = tune?.id;
+  if (tune?.key === key) return tune.id;
+  const n = r.mode === 'free' ? r.seed : r.mode === 'journey' ? (S.tune === 'three' ? Math.floor((r.n - 1) / 3) : r.n - 1) : r.n;
+  let id = music.pick(S.tune === 'random' ? Math.floor(Math.random() * 997) : S.tune === 'keep' ? 0 : n);
+  if (S.tune === 'random' || S.tune === 'each') for (let k = 1; id === was && k < 9; k++) id = music.pick(n + k); // 不連播同一首
+  tune = { key, id }; return id;
+}
 function floater(text: string, x: number, y: number, cls = '') {
   const e = document.createElement('b'); e.textContent = text; e.className = cls; e.style.left = Math.max(50, Math.min(innerWidth - 50, x)) + 'px'; e.style.top = Math.max(110, y) + 'px';
   fx.append(e); setTimeout(() => e.remove(), 1000);
@@ -242,7 +261,7 @@ function start(ref: Ref, fresh = false) {
     <div class="tools">${tool('restart', I.redo, 'restart')}${tool('hint', I.bulb, 'hint')}${ref.mods === MOD.volley || ref.mods === MOD.reverse ? `<div class="skills">${ref.mods === MOD.volley ? tool('volley', I.volley, 'volley') : tool('reverse', I.reverse, 'reverse')}<div class="en" id="en" role="img"></div></div>` : tool('view', I.view, 'view')}</div></div>`;
   applyTheme(chapterOf(ref)); dizzy.reset(); guest.leave();
   if (!rush && !level.layer && Math.random() < GUEST_ODDS) guest.invite(theme.id);
-  sound.play(songFor(ref)); paintHud(); paintRun(); paintEnergy();
+  sound.play(songFor(ref)); armed = -1; keepAwake(); paintHud(); paintRun(); paintEnergy();
   const game = g;
   void swap(() => {
     insets(); stage.autoSpin = 0; stage.load(level, g.gone);
@@ -253,9 +272,16 @@ function start(ref: Ref, fresh = false) {
     setTimeout(() => { if (g !== game) return; if (level.layer && g.gone.size === level.arrows.length) showCore(); else intro(); }, S.calm ? 50 : 800);
   });
 }
+let leftShown = '';
+/** 剩幾支；開了計時就接在後面 */
+function paintLeft() {
+  const el = $('#left', ui); if (!el) return;
+  const s = (rush ? `${t('score')} ${rush.score}` : g.core ? t('coreHit') : t('left', { n: g.level.arrows.length - g.gone.size })) + (S.clock && !rush ? `・${clock(g.ms)}` : '');
+  if (s !== leftShown || !el.textContent) el.textContent = leftShown = s;
+}
 function paintHud(pop = false) {
   const n = g.level.arrows.length, left = n - g.gone.size;
-  $('#left').textContent = rush ? `${t('score')} ${rush.score}` : g.core ? t('coreHit') : t('left', { n: left });
+  paintLeft();
   const h = $('#hearts');
   h.setAttribute('aria-label', S.zen ? '∞' : t('hearts', { n: g.hearts }));
   if (rush) { h.innerHTML = '<span id="clock"></span>'; paintClock(); } else h.innerHTML = S.zen ? `<span style="color:var(--soft);font-size:24px;padding-right:8px">∞</span>` : [0, 1, 2].map(i => `<svg viewBox="0 0 24 24" class="${i < g.hearts ? '' : 'off'} ${pop && i === g.hearts ? 'pop' : ''}"><path d="${I.heart}"/></svg>`).join('');
@@ -489,7 +515,7 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   if (!done) {
     // 技能放走的不再換能量，免得無限循環
     if (g.ref.mods === MOD.volley && how === 'tap' && Math.floor(g.combo / RUN) > Math.floor((g.combo - n) / RUN)) earn();
-    refreshBadges(); const me = g; cleared.forEach((f, k) => setTimeout(() => { if (g === me) { stage.faceClear(f); if (!level.layer || Math.floor(f / 6) < level.spec.nest!.length - 1) stamp(f, !!level.layer); sound.face(); if (level.layer) { sound.thud(0.85); haptics.smash(); } else haptics.face(); back.pulse('face', 1); } }, 420 + k * 180));
+    refreshBadges(); const me = g; cleared.forEach((f, k) => setTimeout(() => { if (g === me) { stage.faceClear(f); if (S.faceText) if (!level.layer || Math.floor(f / 6) < level.spec.nest!.length - 1) stamp(f, !!level.layer); sound.face(); if (level.layer) { sound.thud(0.85); haptics.smash(); } else haptics.face(); back.pulse('face', 1); } }, 420 + k * 180));
   }
   if (stage.isBox) data.stats.faces += cleared.length;
   // Boss：整層打完，換下一層登場
@@ -498,18 +524,20 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   paintHud(); award();
   if (done) { g.over = true; badges.innerHTML = ''; badgeEls = []; chains = []; store(); if (rush) nextCube(); else void win(how === 'volley' ? n * 70 : 0); return; }
   store();
-  if (stage.isBox) { const me = g; setTimeout(() => { if (g === me && !g.over && !stage.anyVisible()) { const k = bestFree(); if (k >= 0) stage.focus(k); } }, 420); }
+  if (stage.isBox) { const me = g; setTimeout(() => { if (g === me && !g.over && S.autoTurn && !stage.anyVisible()) { const k = bestFree(); if (k >= 0) stage.focus(k); } }, 420); }
 }
 // ── Boss 出招：外圈集滿氣就攻擊。鎖定要搶先放走，護盾要停手；接住就反擊，震飛兩支箭 ──
 interface Attack { kind: 'mark' | 'guard'; t: number; dur: number; ids: number[] }
 const ring = document.querySelector<SVGSVGElement>('#ring')!, [track, burn] = [...ring.children] as SVGCircleElement[], marks = document.querySelector<SVGSVGElement>('#mark')!;
 /** 層數越裡面、難度越高，出招越勤 */
 const phase = () => (g.core ? 2 : g.level.layer!.some((l, i) => !l && !g.gone.has(i)) ? 0 : 1);
-const pace = () => (({ 4: 11, 5: 9.5, 6: 8 }) as Record<number, number>)[g.level.spec.nest![0]] - (g.level.spec.nest!.length > 2 ? 1 : 0);
+/** 設定裡的出招節奏 */
+const PACE = { slow: 1.5, mid: 1, fast: 0.75 };
+const pace = () => ((({ 4: 11, 5: 9.5, 6: 8 }) as Record<number, number>)[g.level.spec.nest![0]] - (g.level.spec.nest!.length > 2 ? 1 : 0)) * (PACE[S.pace] ?? 1);
 /** 護盾剛張開的這幾秒還不算，免得手指已經按下去了 */
 const GRACE = 0.5;
 function attack() {
-  const p = phase(), k = g.turn++, slow = S.calm ? 1.5 : 1; g.charge = 0;
+  const p = phase(), k = g.turn++, slow = Math.max(S.calm ? 1.5 : 1, PACE[S.pace] ?? 1); g.charge = 0;
   if ((p ? k % 2 : k % 3) === (p ? 1 : 2)) g.atk = { kind: 'guard', t: 0, dur: 2.2, ids: [] };
   else {
     const free = g.level.arrows.map((_, i) => i).filter(isFree).map(i => { const q = stage.project(headCell(i)); return { i, s: (q.front && stage.pick(q.x, q.y) === i ? 0 : 1) + Math.random() * 0.9 }; }).sort((a, b) => a.s - b.s);
@@ -634,6 +662,7 @@ async function win(extra = 0) {
   sheet(`<div class="res"><div class="stars" role="img" aria-label="${stars}/3">${[0, 1, 2].map(i => star(i < stars, i)).join('')}</div><h2>${t(('win' + stars) as Key)}</h2>
     <div class="nums"><div>${clock(g.ms)}<small>${t('time')}</small></div><div>${g.level.arrows.length}<small>${t('arrows')}</small></div>${ref.mods === MOD.volley ? `<div>×${g.best}<small>${t('combo')}</small></div>` : g.topHits > 1 ? `<div>${g.topHits}<small>${t('topHits')}</small></div>` : ''}</div>
     <button class="cta" data-a="${nextA[0]}">${nextA[1]}</button><div class="pair"><button class="cta alt" data-a="retry">${t('again')}</button><button class="cta alt" data-a="share">${t('share')}</button>${nextA[0] === 'home' ? '' : `<button class="cta alt" data-a="home">${t('home')}</button>`}<button class="cta alt ${nextA[0] === 'home' ? 'wide' : ''}" data-a="medals">${t('career')}</button></div></div>`, false);
+  if (S.autoNext && ref.mode !== 'daily') { const b = $(`.cta[data-a=${nextA[0]}]`, ui); b.classList.add('soon'); setTimeout(() => { if (b.isConnected && g === me) act(nextA[0]); }, 2600); }
   result = $('.sheet', ui).innerHTML;
   for (let i = 0; i < stars; i++) setTimeout(() => { if (g === me) { sound.star(i); haptics.star(); } }, 330 + i * 220);
 }
@@ -654,14 +683,27 @@ function sheet(html: string, dismiss = true) {
 function closeSheet(refocus = true) { if (!sheetOpen) return; const look = !!$('[data-k=look]', ui); ui.querySelectorAll('.veil,.sheet').forEach(e => e.remove()); sheetOpen = false; if (look) insets(); if (refocus) music.closed(); if (refocus && backTo?.isConnected) backTo.focus({ preventScroll: true }); }
 const head = (k: Key) => `<header><h2>${t(k)}</h2><button class="round" data-a="close" aria-label="${t('close')}">${ic(I.x)}</button></header>`;
 
+const OPTS = { tune: ['each', 'three', 'random', 'keep'], hold: ['short', 'mid', 'long'], glass: ['dim', 'mid', 'clear'], quality: ['save', 'auto', 'max'], pace: ['slow', 'mid', 'fast'] } as const;
+type Opt = keyof typeof OPTS;
+type Tog = 'haptic' | 'zen' | 'calm' | 'np' | 'combo' | 'clock' | 'faceText' | 'glide' | 'twice' | 'awake' | 'autoNext' | 'autoTurn' | 'askRestart';
 function settingsSheet() {
-  const range = (k: 'music' | 'sfx') => `<label class="row"><span>${t(k)}</span><input type="range" min="0" max="100" value="${S[k] * 100}" style="--v:${S[k] * 100}%" data-r="${k}"></label>`;
-  const tog = (k: 'haptic' | 'zen' | 'calm', d?: Key) => `<button class="row" role="switch" aria-checked="${S[k]}" data-a="tog:${k}"><span>${t(k)}${d ? `<small>${t(d)}</small>` : ''}</span><span class="tog"><i></i></span></button>`;
-  sheet(`${head('settings')}<div class="scroll">${range('music')}${range('sfx')}${hapticKind === 'tick' ? `<p class="note" style="margin:0">${t('silent')}</p>` : ''}${tog('haptic', hapticKind === 'tick' ? 'hTick' : hapticKind === 'none' ? 'hNone' : undefined)}
-    ${tog('zen', 'zenD')}${tog('calm')}<button class="row" data-a="keys"><span>${t('keys')}</span><span class="more">${ic(I.go)}</span></button>
-    <div class="row">${t('lang')}<div class="chips" style="margin:0"><button class="chip" aria-pressed="${S.lang === 'zh'}" data-a="lang:zh">中文</button><button class="chip" aria-pressed="${S.lang === 'en'}" data-a="lang:en">English</button></div></div>
-    <button class="row" data-a="log"><span>${t('log')}<small>v${VERSION}</small></span><span class="more">${ic(I.go)}</span></button>
-    <button class="row danger" data-a="wipe">${t('wipe')}</button></div>`);
+  resetArm = wipeArm = false;
+  const range = (k: 'music' | 'sfx' | 'sense', lo = 0, hi = 100) => `<label class="row"><span>${t(k)}</span><input type="range" min="${lo}" max="${hi}" value="${S[k] * 100}" style="--v:${(S[k] * 100 - lo) / (hi - lo) * 100}%" data-r="${k}"></label>`;
+  const tog = (k: Tog, d?: Key) => `<button class="row" role="switch" aria-checked="${S[k]}" data-a="tog:${k}"><span>${t(k === 'combo' ? 'cbShow' : k as Key)}${d ? `<small>${t(d)}</small>` : ''}</span><span class="tog"><i></i></span></button>`;
+  const opt = (k: Opt) => `<div class="row wrap"><span>${t(`o_${k}`)}</span><div class="chips">${OPTS[k].map(x => `<button class="chip" aria-pressed="${S[k] === x}" data-a="opt:${k}:${x}">${t(`${k}_${x}` as Key)}</button>`).join('')}</div></div>`;
+  const go = (a: string, k: Key, d = '') => `<button class="row" data-a="${a}"><span>${t(k)}${d ? `<small>${d}</small>` : ''}</span><span class="more">${ic(I.go)}</span></button>`, sec = (k: Key) => `<h3 class="sec">${t(k)}</h3>`;
+  sheet(`${head('settings')}<div class="scroll">
+    ${sec('s_sound')}${range('music')}${range('sfx')}${hapticKind === 'tick' ? `<p class="note" style="margin:0">${t('silent')}</p>` : ''}${opt('tune')}${tog('np')}${tog('haptic', hapticKind === 'tick' ? 'hTick' : hapticKind === 'none' ? 'hNone' : undefined)}
+    ${sec('s_ctrl')}${range('sense', 50, 200)}${tog('glide')}${opt('hold')}${tog('twice', 'twiceD')}${tog('askRestart')}${go('keys', 'keys')}
+    ${sec('s_play')}${opt('pace')}${tog('autoTurn', 'autoTurnD')}${tog('autoNext')}${tog('zen', 'zenD')}
+    ${sec('s_view')}${opt('glass')}${tog('combo')}${tog('faceText')}${tog('clock')}${tog('calm')}${opt('quality')}${navigator.wakeLock ? tog('awake') : ''}${document.fullscreenEnabled ? go('full', 'full') : ''}
+    ${sec('s_more')}<div class="row">${t('lang')}<div class="chips" style="margin:0"><button class="chip" aria-pressed="${S.lang === 'zh'}" data-a="lang:zh">中文</button><button class="chip" aria-pressed="${S.lang === 'en'}" data-a="lang:en">English</button></div></div>
+    ${go('backup', 'backup')}${go('log', 'log', `v${VERSION}`)}
+    <button class="row" data-a="defaults">${t('defaults')}</button><button class="row danger" data-a="wipe">${t('wipe')}</button></div>`);
+}
+function backupSheet() {
+  sheet(`${head('backup')}<p class="note">${t('backupD')}</p><textarea class="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="${t('backup')}"></textarea><div class="pair"><button class="cta alt" data-a="copy">${t('copy')}</button><button class="cta alt" data-a="restore">${t('restore')}</button></div>`);
+  $<HTMLTextAreaElement>('.code', ui).value = backup();
 }
 function logSheet() {
   data.ver = VERSION; persist(); $('.ver i', ui)?.remove();
@@ -736,7 +778,7 @@ async function share() {
   } catch { /* 使用者取消分享 */ }
 }
 
-let wipeArm = false;
+let wipeArm = false, resetArm = false, askT = -9e9;
 function act(a: string) {
   const [k, v] = a.split(':');
   if (k !== 'close') sound.ui();
@@ -768,7 +810,12 @@ function act(a: string) {
     case 'lv': start(journeyRef(+v)); break;
     case 'next': start(journeyRef(g.ref.n + 1)); break;
     case 'another': start(freeRef(g.ref.kind, g.ref.diff, g.ref.mods), true); break;
-    case 'restart': case 'retry': if (rush) startRush(); else start(g.ref, true); break;
+    case 'restart':
+      // 已經走了一段才再確認一次，免得誤觸
+      if (S.askRestart && !rush && !g.over && g.gone.size > 4 && performance.now() - askT > 2600) { askT = performance.now(); toast(t('askAgain')); break; }
+      askT = -9e9;
+    // eslint-disable-next-line no-fallthrough
+    case 'retry': if (rush) startRush(); else start(g.ref, true); break;
     case 'revive': g.over = false; g.hearts = 3; g.revived = true; closeSheet(); insets(); paintHud(); refreshBadges(); store(); break;
     case 'share': void share(); break;
     case 'view': stage.home(); break;
@@ -779,7 +826,13 @@ function act(a: string) {
       if (!g.hints && !S.zen && once('hintStar')) toast(t('hintStar'));
       g.hints++; stage.setHint(i); stage.focus(i); store(); break;
     }
-    case 'tog': { const s = v as 'haptic' | 'zen' | 'calm'; S[s] = !S[s]; persist(); applySettings(); if (s === 'haptic' && S.haptic) haptics.fly(3); if (s === 'calm' && g.demo) stage.autoSpin = S.calm ? 0 : 0.28; redraw(settingsSheet); break; }
+    case 'tog': { const s = v as Tog; S[s] = !S[s]; if (s === 'awake') void keepAwake(); persist(); applySettings(); if (s === 'haptic' && S.haptic) haptics.fly(3); if (s === 'calm' && g.demo) stage.autoSpin = S.calm ? 0 : 0.28; redraw(settingsSheet); break; }
+    case 'opt': { const [k, x] = a.split(':').slice(1), o = OPTS[k as Opt]; if (o && (o as readonly string[]).includes(x)) { (S as unknown as Record<string, string>)[k] = x; persist(); applySettings(); redraw(settingsSheet); } break; }
+    case 'full': if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); break;
+    case 'backup': backupSheet(); break;
+    case 'copy': { const x = $<HTMLTextAreaElement>('.code', ui), old = () => { x.select(); document.execCommand('copy'); }; (navigator.clipboard?.writeText(x.value) ?? Promise.reject()).catch(old).then(() => toast(t('codeCopied'))); break; }
+    case 'restore': if (restore($<HTMLTextAreaElement>('.code', ui).value)) location.reload(); else toast(t('codeBad'), true); break;
+    case 'defaults': if (!resetArm) { resetArm = true; $('[data-a=defaults]', ui).textContent = t('defaultsQ'); } else { Object.assign(S, PREFS, { music: 0.7, sfx: 0.8, haptic: true, zen: false }); persist(); applySettings(); settingsSheet(); } break;
     case 'theme': S.theme = v; persist(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); paintRun(); redraw(lookSheet); break;
     case 'lang': S.lang = v as 'zh' | 'en'; persist(); applySettings(); goHome(); settingsSheet(); break;
     case 'wipe': if (!wipeArm) { wipeArm = true; $('[data-a=wipe]', ui).textContent = t('wipeQ'); } else { wipeArm = false; wipe(); goHome(); } break;
@@ -787,9 +840,9 @@ function act(a: string) {
 }
 ui.addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]'); if (b) act(b.dataset.a!); });
 ui.addEventListener('input', e => {
-  const r = e.target as HTMLInputElement, k = r.dataset.r as 'music' | 'sfx' | undefined;
+  const r = e.target as HTMLInputElement, k = r.dataset.r as 'music' | 'sfx' | 'sense' | undefined;
   if (!k) return;
-  S[k] = +r.value / 100; r.style.setProperty('--v', r.value + '%'); applySettings();
+  S[k] = +r.value / 100; r.style.setProperty('--v', (+r.value - +r.min) / (+r.max - +r.min) * 100 + '%'); applySettings();
 });
 // 標題的箭：連點七下就飛走
 let logoN = 0, logoT = 0;
@@ -814,6 +867,8 @@ const pts = new Map<number, { x: number; y: number }>();
 let down: { x: number; y: number; t: number; i: number; moved: boolean; peek: number; multi: boolean } | null = null;
 let hist: { x: number; y: number; t: number }[] = [];
 let hitTap = false, pinchD = 0;
+const holdMs = () => ({ short: 250, mid: 380, long: 600 })[S.hold] ?? 380;
+let armed = -1;
 const slop = (e: PointerEvent) => (e.pointerType === 'mouse' ? 5 : 11);
 
 canvas.addEventListener('pointerdown', e => {
@@ -824,7 +879,7 @@ canvas.addEventListener('pointerdown', e => {
     const i = g.over || stage.level !== g.level ? -1 : stage.pick(e.clientX, e.clientY);
     down = { x: e.clientX, y: e.clientY, t: performance.now(), i, moved: false, peek: 0, multi: false };
     sel = -1; hist = []; hitTap = false; stage.release(0, 0);
-    if (i >= 0) { chainMark(i, 'on'); stage.setHold({ i, blocked: locked(i) ? -1 : blocker(i)?.by ?? -1, k: blocker(i)?.k }); down.peek = window.setTimeout(() => { if (down && !down.moved) haptics.peek(); }, 380); }
+    if (i >= 0) { chainMark(i, 'on'); stage.setHold({ i, blocked: locked(i) ? -1 : blocker(i)?.by ?? -1, k: blocker(i)?.k }); down.peek = window.setTimeout(() => { if (down && !down.moved) haptics.peek(); }, holdMs()); }
   } else if (pts.size === 2 && down) {
     down.multi = down.moved = true; clearTimeout(down.peek); stage.setHold(null);
     const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); 
@@ -860,7 +915,10 @@ const up = (e: PointerEvent, cancel: boolean) => {
     return;
   }
   // 按超過 0.38 秒視為只看路線，放開不會出手
-  if (!cancel && d.i >= 0 && performance.now() - d.t < 380) { hitTap = true; tap(d.i); if (g.demo) demoAt = performance.now() + 2500; }
+  if (!cancel && d.i >= 0 && performance.now() - d.t < holdMs()) {
+    // 點兩下才放：第一下只選取並亮出路線
+    if (S.twice && !g.demo && !g.skill && armed !== d.i) { armed = d.i; const b = blocker(d.i); stage.setHold({ i: d.i, blocked: locked(d.i) ? -1 : b?.by ?? -1, k: b?.k }); hitTap = true; sound.press(); return; }
+    armed = -1; hitTap = true; tap(d.i); if (g.demo) demoAt = performance.now() + 2500; }
   else if (d.i >= 0 && coach === 'hold') setCoach(null);
   else if (!cancel && d.i < 0 && g.core && !g.over && stage.hitCore(e.clientX, e.clientY)) { hitTap = true; strike(); }
   else if (!cancel && d.i < 0) {
@@ -879,7 +937,7 @@ for (const n of ['gesturestart', 'gesturechange', 'dblclick']) document.addEvent
 
 // 瀏覽器只在手勢內允許啟動音訊；iOS 只認 touchend / click
 for (const n of ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click']) document.addEventListener(n, () => sound.unlock(), { capture: true, passive: true });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { sound.suspend(); if (g) store(); } else { sound.resume(); stage.poke(1); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { sound.suspend(); if (g) store(); } else { sound.resume(); stage.poke(1); } void keepAwake(); });
 
 addEventListener('keydown', e => {
   if (waiting && $('.kb', ui)) {
@@ -936,6 +994,7 @@ function loop(now: number) {
     const s = Math.ceil(rush.left / 1000); if (s <= 10 && s < rush.tick && s > 0) sound.rushTick(s); rush.tick = s;
     if (rush.left <= 0) endRush();
   }
+  if (S.clock && !g.demo) paintLeft();
   paintBars(); bossLoop(dt);
   if (stage.frame(dt)) {
     placeBadges(); for (const s of stamps) { const m = stage.faceMatrix(s.n); s.el.style.visibility = m ? '' : 'hidden'; if (m) s.el.style.transform = m; } const v = stage.view;
