@@ -33,6 +33,8 @@ try { stage = new Stage(canvas); } catch (e) { document.body.classList.remove('b
 // ── 圖示 ──
 const ic = (d: string, c = 'ic') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = {
+  share: 'M12 15V4M8 7.8 12 3.8l4 4M5 12.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6.5', home: 'M4 11.5 12 4.5l8 7M6.5 9.8V19.5h11V9.8', bend: 'M6 20V11a5 5 0 0 1 5-5h7M14 2.2 18.2 6 14 9.8', clock: 'M12 7.5V12l3 2M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16z',
+  bolt: 'M13 3.5 6.5 13.5H11L10.5 20.5 17.5 10.5H13z', day: 'M5 6.5h14V20H5zM5 11h14M8.5 4v4M15.5 4v4', flag: 'M6.5 21V4.5h11L14.8 8.6l2.7 4.1h-11', gem: 'M12 3.5 19.5 12 12 20.5 4.5 12zM12 8.5 15.2 12 12 15.5 8.8 12z',
   gear: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5', go: 'M5 12h13M12 5.5 18.5 12 12 18.5', back: 'M15 5l-7 7 7 7', x: 'M6 6l12 12M18 6 6 18',
   bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5.9 1.1.9 1.7h5.4c0-.6.3-1.2.9-1.7A6 6 0 0 0 12 3z', view: 'M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4M12 12h.01',
   redo: 'M4.5 12a7.5 7.5 0 1 0 2.4-5.5M4 4.5v4.2h4.2', heart: 'M12 20.3C5.2 15.6 3 12.4 3 8.9 3 6.2 5.1 4.2 7.6 4.2c1.8 0 3.4 1 4.4 2.6 1-1.6 2.6-2.6 4.4-2.6 2.5 0 4.6 2 4.6 4.7 0 3.5-2.2 6.7-9 11.4z',
@@ -50,7 +52,11 @@ function applyTheme(chapter: number, lair = !!g && !g.demo && g.ref.mods === MOD
   const base = lair ? LAIR : THEMES.find(x => x.id === S.theme) ?? THEMES[chapter % THEMES.length];
   const th = theme = g && !g.demo && g.ref.mods === MOD.volley ? { ...base, arrows: base.vivid } : base;
   const r = document.documentElement.style;
-  const v: Record<string, string> = { bg0: th.bg[0], bg1: th.bg[1], face: th.face, dot: th.dot, ink: th.ink, soft: th.soft, accent: th.accent, on: th.onAccent, bad: th.bad, heart: th.id === 'persimmon' ? '#fff4e0' : th.bad, star: th.dark ? th.accent : '#eba417' };
+  const v: Record<string, string> = { bg0: th.bg[0], bg1: th.bg[1], face: th.panel ?? th.face, dot: th.dot, ink: th.ink, soft: th.soft, accent: th.accent, on: th.onAccent, bad: th.bad, heart: th.id === 'persimmon' ? '#fff4e0' : th.bad, star: th.dark ? th.accent : '#eba417',
+    // 別改用 light-dark()：建置時會被改寫成吃不到這裡設的 color-scheme
+    danger: th.dark ? 'color-mix(in srgb, var(--bad) 26%, var(--ink))' : th.bad, disc: th.dark ? 'color-mix(in srgb, var(--ink) 13%, var(--face))' : 'var(--face)',
+    // 沒拿到的星星、用完的心：亮色主題要往深處混，不然會化在天空裡
+    empty: th.dark ? 'color-mix(in srgb, var(--dot) 70%, var(--face))' : 'color-mix(in srgb, var(--dot) 84%, var(--ink))' };
   for (const k in v) r.setProperty('--' + k, v[k]);
   r.colorScheme = th.dark ? 'dark' : 'light';
   $<HTMLMetaElement>('meta[name=theme-color]').content = th.bg[0];
@@ -191,16 +197,20 @@ async function swap(fn: () => void) {
 }
 
 function insets() {
-  const land = innerHeight <= 480 && innerWidth > innerHeight, safe = safeArea();
-  if (g?.demo) {
-    if (land) stage.setInsets(8, 8, innerWidth * 0.17, Math.min(380, innerWidth * 0.44) + 24);
-    else if ($('[data-k=look]', ui) && innerWidth < 620) stage.setInsets(14 + safe.t, $('.sheet', ui).offsetHeight + 6);
-    else stage.setInsets(138 + safe.t, 236 + safe.b);
-    return;
+  const wide = innerWidth > innerHeight, land = innerHeight <= 480 && wide, safe = safeArea(), s = $('.sheet', ui), res = s && $('.res', s);
+  // 結算與外觀：面板在旁邊或下面，方塊讓到剩下空間的正中央。用 offset 量，進場動畫的位移才不會算進去
+  if (s && (res || $('[data-k=look]', s))) {
+    const k = land ? 12 : 60;
+    if (land || wide && innerWidth >= 700) { stage.setInsets(k + safe.t, k + safe.b, 0, innerWidth - s.offsetLeft + 10); return; }
+    if (!wide) { stage.setInsets((!res ? 24 : innerHeight > 620 ? 76 : 50) + safe.t, innerHeight - s.offsetTop + ($('.stars,.hearts3,.cup', s) ? 50 : 10)); return; }
   }
-  const res = $('.sheet .res', ui)?.closest<HTMLElement>('.sheet');
-  if (res && !land && innerWidth < 620) stage.setInsets(84 + safe.t, res.offsetHeight + 6);
-  else if (land) stage.setInsets(58 + safe.t, 8 + safe.b);
+  if (g?.demo) {
+    // 桌機首頁：選單在右欄（400＋左右留白），方塊佔左邊；數字跟 style.css 最後一段對著
+    const m = Math.max(0, (innerWidth - 1240) / 2);
+    if (land) stage.setInsets(8, 8, innerWidth * 0.17, Math.min(380, innerWidth * 0.44) + 24);
+    else if (wide && innerWidth >= 1000 && innerHeight >= 560) stage.setInsets(56, 56, m + 24, m + 472);
+    else stage.setInsets(138 + safe.t, 236 + safe.b);
+  } else if (land) stage.setInsets(8 + safe.t, 8 + safe.b);
   else stage.setInsets(84 + safe.t, 104 + safe.b);
 }
 function safeArea() {
@@ -618,7 +628,7 @@ function award() {
   for (const m of MEDALS) if (!data.medals[m.id] && m.now({ ...data, streak: streak() }) >= m.goal) {
     data.medals[m.id] = 1; persist();
     const at = Math.max(performance.now(), medalQ); medalQ = at + 2600;
-    setTimeout(() => { const e = document.createElement('div'); e.className = 'medal'; e.innerHTML = `${ic(I.cup)}<span>${t('gotMedal', { n: t(('a_' + m.id) as Key) })}</span>`; document.body.append(e); sound.medal(); haptics.star(); live.textContent = e.textContent; setTimeout(() => e.remove(), 2500); }, at - performance.now() + 500);
+    setTimeout(() => { const e = document.createElement('div'); e.className = 'medal'; e.innerHTML = `${ic(I[m.icon])}<span>${t('gotMedal', { n: t(('a_' + m.id) as Key) })}</span>`; document.body.append(e); sound.medal(); haptics.star(); live.textContent = e.textContent; setTimeout(() => e.remove(), 2500); }, at - performance.now() + 500);
   }
 }
 
@@ -631,9 +641,9 @@ function nextCube() {
 }
 function endRush() {
   const r = rush!; g.over = true; r.left = 0; paintClock(); arm(null);
-  const rec = r.score > data.stats.rush; data.stats.rush = Math.max(data.stats.rush, r.score); data.stats.cubes = Math.max(data.stats.cubes, r.cubes); award(); persist();
+  const was = data.stats.rush, rec = r.score > was; data.stats.rush = Math.max(data.stats.rush, r.score); data.stats.cubes = Math.max(data.stats.cubes, r.cubes); award(); persist();
   if (rec) { sound.win(); haptics.win(); back.pulse('win', 1); } else { sound.lose(); haptics.lose(); }
-  sheet(`<div class="res"><h2>${t(rec ? 'newBest' : 'timeUp')}</h2><div class="nums huge"><div>${r.score}<small>${t('score')}</small></div></div><div class="nums"><div>${r.cubes}<small>${t('cubes')}</small></div><div>${data.stats.rush}<small>${t('bestIs', { n: '' }).trim()}</small></div></div>
+  sheet(`<div class="res ${rec ? 'rec' : ''}">${rec ? `<span class="round cup">${ic(I.cup)}</span>` : ''}<h2>${t(rec ? 'newBest' : 'timeUp')}</h2><div class="nums huge"><div>${r.score}<small>${t('score')}</small></div></div><div class="nums"><div>${r.cubes}<small>${t('cubes')}</small></div><div>${rec ? was : data.stats.rush}<small>${rec ? t('oldBest') : t('bestIs', { n: '' }).trim()}</small></div></div>
     <button class="cta" data-a="rush">${t('again')}</button><button class="cta alt" style="margin-top:10px" data-a="home">${t('home')}</button></div>`, false);
 }
 stage.relief = () => back.ease();
@@ -675,15 +685,16 @@ async function win(extra = 0) {
   const nextA = ref.mode === 'journey' ? ['next', t('next')] : ref.mode === 'free' ? ['another', t('another')] : ['home', t('home')];
   sheet(`<div class="res"><div class="stars" role="img" aria-label="${stars}/3">${[0, 1, 2].map(i => star(i < stars, i)).join('')}</div><h2>${t(('win' + stars) as Key)}</h2>
     <div class="nums"><div>${clock(g.ms)}<small>${t('time')}</small></div><div>${g.level.arrows.length}<small>${t('arrows')}</small></div>${ref.mods === MOD.volley ? `<div>×${g.best}<small>${t('combo')}</small></div>` : g.topHits > 1 ? `<div>${g.topHits}<small>${t('topHits')}</small></div>` : ''}</div>
-    <button class="cta" data-a="${nextA[0]}">${nextA[1]}</button><div class="pair"><button class="cta alt" data-a="retry">${t('again')}</button><button class="cta alt" data-a="share">${t('share')}</button>${nextA[0] === 'home' ? '' : `<button class="cta alt" data-a="home">${t('home')}</button>`}<button class="cta alt ${nextA[0] === 'home' ? 'wide' : ''}" data-a="medals">${t('career')}</button></div></div>`, false);
+    <button class="cta" data-a="${nextA[0]}">${nextA[1]}</button><div class="quad">${([['retry', I.redo, 'again'], ['share', I.share, 'share'], ['home', I.home, 'home'], ['medals', I.cup, 'career']] as const).filter(x => x[0] !== nextA[0]).map(([k, i, n]) => `<button data-a="${k}"><span class="round">${ic(i)}</span>${t(n)}</button>`).join('')}</div></div>`, false);
   if (S.autoNext && ref.mode !== 'daily') { const b = $(`.cta[data-a=${nextA[0]}]`, ui); b.classList.add('soon'); setTimeout(() => { if (b.isConnected && g === me) act(nextA[0]); }, 2600); }
   result = $('.sheet', ui).innerHTML;
-  for (let i = 0; i < stars; i++) setTimeout(() => { if (g === me) { sound.star(i); haptics.star(); } }, 330 + i * 220);
+  // 音符跟著星星自己的動畫走，畫面慢了也對得上：開始後 160 毫秒縮到定位（style.css 的 starhit）；安靜模式星星直接出現
+  ui.querySelectorAll('.res .stars .yes').forEach((e, i) => e.addEventListener('animationstart', () => setTimeout(() => { if (g === me) { sound.star(i); haptics.star(); } }, S.calm ? 0 : 160)));
 }
 function lose() {
   sound.lose(); haptics.lose(); setCoach(null);
-  sheet(`<div class="res"><h2>${t('loseT')}</h2><p class="note">${t('loseD', { n: g.level.arrows.length - g.gone.size })}</p>
-    <button class="cta" data-a="revive">${t('revive')}</button><div class="pair"><button class="cta alt" data-a="retry">${t('restart')}</button><button class="cta alt" data-a="home">${t('home')}</button></div></div>`, false);
+  sheet(`<div class="res"><div class="hearts3" aria-hidden="true">${ic(I.heart, '').repeat(3)}</div><h2>${t('loseT')}</h2><p class="note">${t('loseD', { n: g.level.arrows.length - g.gone.size })}</p>
+    <button class="cta" data-a="revive">${t('revive')}<small>${t('oneStar')}</small></button><div class="pair"><button class="cta alt" data-a="retry">${t('restart')}</button><button class="cta alt" data-a="home">${t('home')}</button></div></div>`, false);
 }
 
 // ── 面板 ──
@@ -734,7 +745,7 @@ function medalSheet() {
   const st = data.stats, min = Math.floor(st.ms / 60000), won = MEDALS.filter(m => data.medals[m.id]).length;
   const nums: [Key, string | number][] = [['c_arrows', data.total], ['c_clears', st.clears], ['c_stars', starSum()], ['c_time', min < 60 ? t('c_min', { n: min }) : t('c_hour', { n: (min / 60).toFixed(1) })],
     ['c_hits', st.hits], ['c_clean', st.flawless], ['c_faces', st.faces], ['c_day', d.streak], ['c_rush', st.rush], ['c_boss', st.boss], ['c_fast', st.bossMs ? clock(st.bossMs) : '–'], ['c_next', data.next]];
-  sheet(`${head('career')}<div class="scroll"><div class="car">${nums.map(([k, v]) => `<div>${v}<small>${t(k)}</small></div>`).join('')}</div><h3>${t('medals')} ${won}/${MEDALS.length}</h3>${MEDALS.map(m => { const v = Math.min(m.goal, m.now(d)), ok = data.medals[m.id]; if (m.secret && !ok) return `<div class="md"><span class="round">${ic(I.cup)}</span><div>？？？<small>${t('secretD')}</small></div><em></em></div>`; return `<div class="md ${ok ? 'got' : ''}"><span class="round">${ic(I.cup)}</span><div>${t(('a_' + m.id) as Key)}<small>${t(('a_' + m.id + 'D') as Key)}</small>${ok ? '' : `<div class="mb"><i style="width:${(v / m.goal) * 100}%"></i></div>`}</div><em>${ok ? '' : `${v}/${m.goal}`}</em></div>`; }).join('')}</div>`);
+  sheet(`${head('career')}<div class="scroll"><div class="car">${nums.map(([k, v]) => `<div>${v}<small>${t(k)}</small></div>`).join('')}</div><h3>${t('medals')} ${won}/${MEDALS.length}</h3>${MEDALS.map(m => { const v = Math.min(m.goal, m.now(d)), ok = data.medals[m.id]; if (m.secret && !ok) return `<div class="md"><span class="round">${ic(I.cup)}</span><div>？？？<small>${t('secretD')}</small></div><em></em></div>`; return `<div class="md ${ok ? 'got' : ''}"><span class="round">${ic(I[m.icon])}</span><div>${t(('a_' + m.id) as Key)}<small>${t(('a_' + m.id + 'D') as Key)}</small>${ok ? '' : `<div class="mb"><i style="width:${(v / m.goal) * 100}%"></i></div>`}</div><em>${ok ? '' : `${v}/${m.goal}`}</em></div>`; }).join('')}</div>`);
 }
 const music = new Music(sound, { ic, head, sheet, redraw, toast, bars: () => BARS });
 let waiting: Action | null = null;
@@ -779,6 +790,10 @@ function levelSheet() {
   sheet(`${head('levels')}<div class="scroll">${h}</div>`);
   $('.now', ui)?.scrollIntoView({ block: 'center' });
 }
+/** 多選一的晶片：只換選取狀態，不重畫面板，過渡動畫與焦點才留得住 */
+const choice = (group: string, a: string) => ui.querySelectorAll<HTMLElement>(`[data-a^="${group}"]`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.a === a)));
+/** 要按兩次的列：按了別的就改回原本的字 */
+function unask(k: 'wipe' | 'defaults') { const b = $(`[data-a=${k}]`, ui); if (b) b.textContent = t(k); }
 /** 重畫面板但保留捲動位置與焦點 */
 function redraw(fn: () => void) { const y = $('.scroll', ui)?.scrollTop ?? 0, a = (document.activeElement as HTMLElement)?.dataset?.a; fn(); $('.sheet', ui).style.animation = 'none'; $('.veil', ui).style.animation = 'none'; $('.scroll', ui).scrollTop = y; if (a) $(`[data-a="${a}"]`, ui)?.focus({ preventScroll: true }); }
 
@@ -799,7 +814,8 @@ function act(a: string) {
   const [k, v] = a.split(':');
   if (k !== 'close') sound.ui();
   haptics.peek();
-  if (k !== 'wipe') wipeArm = false;
+  if (k !== 'wipe' && wipeArm) { wipeArm = false; unask('wipe'); }
+  if (k !== 'defaults' && resetArm) { resetArm = false; unask('defaults'); }
   if (!ready() && ['hint', 'volley', 'reverse', 'view'].includes(k)) return;
   switch (k) {
     case 'play': { const s = saved(), r = s && parseRef(s.key); start(r ?? journeyRef(data.next)); break; }
@@ -818,8 +834,8 @@ function act(a: string) {
     case 'keyreset': S.keys = {}; waiting = null; persist(); redraw(keySheet); break;
     case 'look': lookSheet(); break;
     case 'medals': medalSheet(); break;
-    case 'skin': { const k = SKINS.find(x => x.id === v)!, need = k.need - starSum(); if (need > 0) { toast(t('needStar', { n: need })); break; } S.skin = v; persist(); stage.setSkin(v); redraw(lookSheet); break; }
-    case 'bg': S.bg = v as typeof S.bg; persist(); applySettings(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); redraw(lookSheet); break;
+    case 'skin': { const k = SKINS.find(x => x.id === v)!, need = k.need - starSum(); if (need > 0) { toast(t('needStar', { n: need })); break; } S.skin = v; persist(); stage.setSkin(v); choice('skin:', a); const tile = $('.home [data-a=look] small', ui); if (tile) tile.textContent = t(v as Key); break; }
+    case 'bg': S.bg = v as typeof S.bg; persist(); applySettings(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); choice('bg:', a); break;
     case 'music': music.act(a.slice(6)); break;
     case 'volley': case 'reverse': if (!g.over && !g.demo && g.ref.mods === MOD[k]) arm(g.skill === k ? null : k); break;
     case 'fd': fd = +v; redraw(freeSheet); break;
@@ -843,14 +859,14 @@ function act(a: string) {
       if (!g.hints && !S.zen && once('hintStar')) toast(t('hintStar'));
       g.hints++; stage.setHint(i); stage.focus(i); store(); break;
     }
-    case 'tog': { const s = v as Tog; S[s] = !S[s]; if (s === 'awake') void keepAwake(); persist(); applySettings(); if (s === 'haptic' && S.haptic) haptics.fly(3); if (s === 'calm' && g.demo) stage.autoSpin = S.calm ? 0 : 0.28; redraw(settingsSheet); break; }
-    case 'opt': { const [k, x] = a.split(':').slice(1), o = OPTS[k as Opt]; if (o && (o as readonly string[]).includes(x)) { (S as unknown as Record<string, string>)[k] = x; persist(); applySettings(); redraw(settingsSheet); } break; }
+    case 'tog': { const s = v as Tog; S[s] = !S[s]; if (s === 'awake') void keepAwake(); persist(); applySettings(); if (s === 'haptic' && S.haptic) haptics.fly(3); if (s === 'calm' && g.demo) stage.autoSpin = S.calm ? 0 : 0.28; $(`[data-a="${a}"]`, ui).setAttribute('aria-checked', String(S[s])); break; }
+    case 'opt': { const [k, x] = a.split(':').slice(1), o = OPTS[k as Opt]; if (o && (o as readonly string[]).includes(x)) { (S as unknown as Record<string, string>)[k] = x; persist(); applySettings(); choice(`opt:${k}:`, a); } break; }
     case 'full': if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); break;
     case 'backup': backupSheet(); break;
     case 'copy': { const x = $<HTMLTextAreaElement>('.code', ui), old = () => { x.select(); document.execCommand('copy'); }; (navigator.clipboard?.writeText(x.value) ?? Promise.reject()).catch(old).then(() => toast(t('codeCopied'))); break; }
     case 'restore': if (restore($<HTMLTextAreaElement>('.code', ui).value)) location.reload(); else toast(t('codeBad'), true); break;
     case 'defaults': if (!resetArm) { resetArm = true; $('[data-a=defaults]', ui).textContent = t('defaultsQ'); } else { Object.assign(S, PREFS, { music: 0.7, sfx: 0.8, haptic: true, zen: false }); persist(); applySettings(); settingsSheet(); } break;
-    case 'theme': S.theme = v; persist(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); paintRun(); redraw(lookSheet); break;
+    case 'theme': S.theme = v; persist(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); paintRun(); choice('theme:', a); break;
     case 'lang': S.lang = v as 'zh' | 'en'; persist(); applySettings(); goHome(); settingsSheet(); break;
     case 'wipe': if (!wipeArm) { wipeArm = true; $('[data-a=wipe]', ui).textContent = t('wipeQ'); } else { wipeArm = false; wipe(); goHome(); } break;
   }

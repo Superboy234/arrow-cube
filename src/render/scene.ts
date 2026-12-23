@@ -565,11 +565,11 @@ export class Stage {
     const s = this.level?.topo.shape;
     if (!s) return;
     const px = this.worldH() / this.H;
-    const aw = Math.min(this.W - this.insets.left - this.insets.right, 760) - 28, ah = Math.max(120, this.H - this.insets.top - this.insets.bottom - 16);
+    const aw = Math.min(this.W - this.insets.left - this.insets.right, Math.max(760, this.H * 0.92)) - 28, ah = Math.max(120, this.H - this.insets.top - this.insets.bottom - 16);
     let w: number, h: number;
     if (s.kind === 'flat') { w = s.w + 0.3; h = s.h + 0.3; }
     else { const d = this.level!.topo.lay ? this.span * Math.sqrt(3) : Math.hypot(s.a, s.b, s.c); w = d * 0.94; h = d * 0.97; }
-    this.fit = Math.min((aw * px) / w, (ah * px) / h, 76 * px);
+    this.fit = Math.min((aw * px) / w, (ah * px) / h, Math.max(76, this.H * 0.096) * px); // 大螢幕上方塊跟著畫面高度長大
     this.unit = this.fit / px;
     this.poke();
   }

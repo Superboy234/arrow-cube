@@ -36,6 +36,7 @@ const T = {
   copy: ['複製', 'Copy'], restore: ['還原', 'Restore'], codeCopied: ['已複製', 'Copied'], codeBad: ['這串內容不完整或格式不對', 'That text is incomplete or not valid'],
   defaults: ['還原預設設定', 'Reset settings'], defaultsQ: ['再按一次，設定會回到預設，進度不受影響', 'Tap again to reset settings. Progress is kept'],
   time: ['時間', 'Time'], combo: ['同色連發', 'Best streak'], arrows: ['箭數', 'Arrows'],
+  oneStar: ['這關最多一顆星', 'One star at most'], oldBest: ['原本最佳', 'Old best'],
   loseT: ['愛心用完了', 'Out of hearts'], loseD: ['還剩 {n} 支箭', '{n} arrows left'], revive: ['補滿愛心，接著解', 'Refill and carry on'],
   left: ['剩 {n} 支', '{n} left'], lockT: ['先放走帶著鑰匙的那支', 'Send off the arrow with the key first'],
   c1: ['點一下箭，讓它飛出去', 'Tap an arrow to send it off'],
