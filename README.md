@@ -1,10 +1,7 @@
 <div align="center">
 
 <a href="https://superboy234.github.io/arrow-cube/">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/banner-light.jpg">
-    <img src="docs/banner-dark.jpg" width="100%" alt="箭頭方塊：半透明的正方體，六個面上都是箭，有幾支正往外飛">
-  </picture>
+  <img src="docs/banner.jpg" width="100%" alt="箭頭方塊：半透明的方塊懸在日蝕前的水面上，幾支箭正往外飛">
 </a>
 
 <h1>箭頭方塊</h1>
@@ -36,19 +33,19 @@
     <td width="33%"><img src="docs/loop-combo.webp" width="100%" alt="一支接一支放走，連擊數往上跳，方塊的邊框越來越亮"></td>
   </tr>
   <tr>
-    <td align="center">點一下，讓它飛走</td>
-    <td align="center">翻稜：衝過邊，再跑一面</td>
-    <td align="center">連擊：接得越快，方塊越亮</td>
+    <td align="center">放箭</td>
+    <td align="center">翻稜</td>
+    <td align="center">連擊</td>
   </tr>
 </table>
 
 <div align="center">
 
-<a href="docs/trailer.mp4?raw=true"><img src="docs/trailer-poster.jpg" width="100%" alt="播放宣傳影片：Boss 的核心現身，光圈正往核心縮"></a>
+<a href="docs/trailer.mp4?raw=true"><img src="docs/trailer-poster.jpg" width="100%" alt="播放預告片：Boss 的核心現身，光圈正往核心縮"></a>
 
-**[▶ 完整影片](docs/trailer.mp4?raw=true)** · [直式版](docs/trailer-vertical.mp4?raw=true)（44 秒，有聲音，點了會下載）
+**[▶ 預告片](docs/trailer.mp4?raw=true)** · [直式版](docs/trailer-vertical.mp4?raw=true)（44 秒，有聲音，點了會下載）
 
-<sub>影片與動圖都是遊戲實際畫面，配樂也是遊戲裡的曲子。最上面的橫幅是拿其中一關另外打光算的。</sub>
+<sub>預告片和動圖都是遊戲實際畫面，配樂是遊戲裡的曲子。橫幅是拿其中一關重新打光算的。</sub>
 
 </div>
 
@@ -107,8 +104,8 @@ Boss 戰固定用立方，其他玩法都能換盤面。
     <td width="50%"><img src="docs/loop-core.webp" width="100%" alt="光圈縮到核心邊上時點下去，三下打爆核心"></td>
   </tr>
   <tr>
-    <td align="center">被鎖定了，搶先放走就能反擊</td>
-    <td align="center">光圈貼上核心時打下去，三下打爆</td>
+    <td align="center">反擊</td>
+    <td align="center">打核心</td>
   </tr>
 </table>
 

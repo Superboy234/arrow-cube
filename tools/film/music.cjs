@@ -1,8 +1,10 @@
 // 配樂：用遊戲自己的引擎離線算，再把錄影時記下的音效照原時間疊進去。
 const fs = require('node:fs');
 async function render(b, base, FILM, { log = [], wav }) {
+  // 全黑那一段連音效也不出，過關的勝利音效才不會掉進來
+  const quiet = FILM.SHOTS.filter(s => s.black !== undefined).map(s => [s.at + s.black, s.to]); log = log.filter(([t, k]) => k === 'thud' || !quiet.some(([a, b]) => t >= a && t < b));
   const p = await b.newPage(); await p.goto(base + 'tools/film/blank.html');
-  const r = await p.evaluate(async ({ cuts, level, volume, songs, END, log }) => {
+  const r = await p.evaluate(async ({ cuts, level, volume, hits, songs, END, log }) => {
     const { Sound } = await import('/src/audio.ts');
     const SR = 44100, LEAD = 0.12, c = new OfflineAudioContext(2, Math.ceil(SR * (END + LEAD)), SR), s = new Sound();
     s.musicVol = 0.8; s.sfxVol = 0.55; s.play(songs[cuts[0][1]].id); s.attach(c); await s.ready; s.setIntensity(cuts[0][2]); s.intensity = cuts[0][2];
@@ -11,7 +13,8 @@ async function render(b, base, FILM, { log = [], wav }) {
     // 換歌：引擎會在呼叫後 0.1 秒開始新歌，所以提早 0.1 秒
     for (const [t, k, v] of cuts.slice(1)) add(t - 0.1, () => { s.play(songs[k].id); s.setIntensity(v); s.intensity = v; });
     for (const [t, v] of level) add(t, () => s.setIntensity(v));
-    for (const [t, v] of volume) add(t, () => s.volumes(v, 0.55));
+    for (const [t, v, fx = 0.55] of volume) add(t, () => s.volumes(v, fx));
+    for (const [t, n] of hits) add(t, () => { for (let i = 0; i < n; i++) s.thud(1); });
     for (const [t, k, a] of log) add(t, () => s[k]?.(...a));
     for (const [k, fs] of at) if (k * 128 < c.length) c.suspend(k * 128 / SR).then(() => { fs.forEach(f => f()); c.resume(); });
     s.pump(0.4);
