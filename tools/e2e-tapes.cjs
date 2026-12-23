@@ -1,5 +1,5 @@
 // 重編包：輪到才下載、沒好之前照原版播、離線不會沒聲音、循環接得上、記憶體只留一首、核心戰與音遊切得到段。
-// 用法同 e2e.cjs（URL 指到 ?debug）。ONLY=load、offline、boss、lanes、sync 可以分開跑
+// 用法同 e2e.cjs（URL 指到 ?debug）。ONLY=load、offline、cache、boss、lanes、sync 可以分開跑
 const { chromium } = require('playwright'); const U = process.env.URL || 'http://127.0.0.1:5200/?debug'; let bad = 0; const ok = (n, c, x = '') => { console.log(c ? 'ok  ' : 'FAIL', n, x); if (!c) bad++; }, run = k => !process.env.ONLY || process.env.ONLY === k;
 async function page(b, o = {}, init) {
   const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW', serviceWorkers: 'block', ...o }), p = await c.newPage(), errs = [], asked = []; p.on('pageerror', e => errs.push(e.stack)); p.on('request', r => { if (/\/rearrange\/.*mp3/.test(r.url())) asked.push(r.url().match(/rearrange\/(\w+)-/)[1]); });
@@ -36,6 +36,10 @@ const heard = () => new Promise(r => { const a = new Array(14).fill(0); let m = 
     await q.go(() => game.act('music:try:soda_a')); ok('解碼失敗：照原版播', await q.until(() => game.sound.track === 'soda_a' && game.sound.loading === 'fail') && await q.go(heard)); await q.go(() => { game.act('close'); game.start(game.journeyRef(3), true); }); ok('下載不到也照樣開局', await q.until(() => !game.g.demo && game.stage.level === game.g.level)); ok('離線沒有丟出錯誤', !q.errs.length, q.errs[0] ?? ''); await q.c.close();
     // 省流量
     const s = await page(b, {}, () => { Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true }); }); await s.go(() => { game.data.settings.pack = 'arr'; game.start(game.journeyRef(2), true); }); await s.p.mouse.click(5, 400); await s.nap(2500); ok('省流量模式不自動下載，照原版播', s.asked.length === 0 && await s.go(heard)); await s.go(() => game.act('home')); await s.until(() => document.querySelector('.home') && game.g.demo); await s.p.locator('[data-a=music]').click(); await s.p.locator('[data-a="music:try:edge_a"]').click(); ok('自己點名要聽就下載', await s.until(() => game.sound.arranged) && s.asked.join() === 'edge'); await s.c.close();
+  }
+  if (run('cache')) { // ── 下載過的留在快取，斷網重開還播得出來；沒聽過的不會先下載 ──
+    const { c, p, go, until } = await page(b, { serviceWorkers: 'allow' }); await p.mouse.click(5, 400); await go(() => game.sound.play('orbit_a', false, true)); await until(() => game.sound.arranged); ok('service worker 裝好，重編包沒有跟著預先下載', await until(() => navigator.serviceWorker.controller, null, 40000) && await go(async () => { const k = (await caches.keys()).find(x => x.startsWith('arrow-cube-')); return !(await (await caches.open(k)).keys()).some(r => r.url.includes('/rearrange/')); }));
+    await go(() => game.sound.play('noon_a', false, true)); await until(() => game.sound.arranged); await p.waitForTimeout(500); await c.setOffline(true); await p.reload(); await until(() => window.game && document.querySelector('.home') && game.stage.level === game.g.level); await p.mouse.click(5, 400); await go(() => game.sound.play('noon_a', false, true)); ok('斷網重開，聽過的歌照樣播重編版', await until(() => game.sound.arranged)); await go(() => game.sound.play('edge_a', false, true)); ok('斷網時沒聽過的歌播原版', await until(() => game.sound.loading === 'fail') && await go(heard)); await c.close();
   }
   if (run('boss')) {
     const { c, p, errs, go, nap, until } = await page(b); await go(() => { game.data.settings.pack = 'arr'; game.data.seen.duel = 1; }); await p.mouse.click(5, 400);

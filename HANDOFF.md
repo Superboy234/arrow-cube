@@ -37,6 +37,8 @@
 | `src/maker.ts`、`src/maker.worker.ts` | 在背景執行緒先備好接下來的關卡，備不到就當場出題 |
 | `src/render/backdrop.ts` | 場景背景的著色器 |
 | `src/render/geo.ts` | 線框幾何與極簡背景，純 SVG 與 CSS |
+| `src/core/rearrange.ts`、`src/tracks/rearrange*`、`tools/rearrange.py`、`studio/` | 重編包：切段與對時、音檔與樂譜的位置、抽樂譜的工具、離線編曲程式與音檔 |
+| `src/credits.ts` | 音色與授權，顯示在更新紀錄最下面；要跟 `src/samples/LICENSE.txt` 一致 |
 | `src/tracks/`、`tools/score.py` | 離線製作的成品曲：伴奏與主奏兩個 mp3 加一份樂譜。`score.py` 把 `score.json` 轉成 `<代號>.ts`。引擎照樣數拍子，`roll` 在小節線檢查音檔是不是播到對的地方，不是才跳接；`cut` 指定核心戰取哪幾小節。打到那首 Boss 才下載，沒下載好之前由 `critical()` 用合成器頂著。目前沒有 remix（`hasRemix`） |
 | `src/audio.ts`、`src/samples/` | 配樂引擎、音效、取樣。`SONG_IDS` 進輪播，每首都有 remix（代號加 `_r`），`BOSS_IDS` 只在 Boss 戰播，同樣有 remix，另分三個階段：`setPhase` 等到小節線才換，拍子不能斷，核心對拍靠它。玩家嫌過核心戰重複，新的 Boss 曲寫六段不同旋律（主題、主歌、加壓、換氣、副歌、終曲），`chart.ts` 的 `arrange` 會自動用上沒出場的段落 |
 | `src/music.ts` | 配樂選單、音樂包、輪播歌單，決定每一局播哪首。增減歌曲時把 `SET` 加一並補 `ADDED`，舊歌單才會補上新歌 |
@@ -57,6 +59,10 @@
 - **核心戰**（音遊）：`core/chart.ts` 由曲子的旋律與鼓點排譜，`rhythm.ts` 判定與繪圖。光圈從四周收向核心，貼上判定圈時點、滑、按住；左右拇指各管半邊。難度表是 `LEVELS`，套路（交互、階梯、縱連、折返、雙押）依曲子段落挑。音符要落在聽得到的拍子上，別為了湊密度塞進沒有聲音的格子。中段有兩小節過場（`Io.scene`），點一下就跳過，音樂不停。漏太多會被震開，外殼長回一部分。
 - **音遊小遊戲** 有兩種玩法，共用選歌、設定、時間、判定與成績：四軌（`lane`）與箭頭（`arrow`，1.19 版核心戰的樣子，畫面在 `lanes-arrow.ts`）。跟現在的 Boss 核心戰互不影響。譜面都由 `core/lanes.ts` 的 `build` 產生：`chart()` 提供乾跑結果、長條與重點，再依 `RATE` 定總數、分到各小節、排配置；箭頭玩法最後多一步 `gestures` 分手勢。玩家嫌過難度跳太快、後面過不去，所以總數由最低到最高級等比往上，每小節有上限，後半段最多比前半段多一成多，測試會擋。`fits` 是「手按不按得出來」的唯一標準。慢歌聽得到的格子少，最高級也密不起來，這是刻意的。改了 `chart()` 這裡的譜也會變。
 - **音遊不能卡**：譜面切段算，跑滿 4 毫秒就讓出（最長的一段是 `chart()`，桌機約 5 到 8 毫秒）；選歌、換級數只改有變的字（`mark`），不要整張重畫；不會動的畫在下面那張畫布（`still`），字先畫成小圖（`glyph`），逐格描字在手機上比畫音符還貴。漏掉要多等 `LATE` 才宣告，因為卡頓時觸控事件會晚到。
+- **重編包（Rearrange）**：曲目代號加 `_a`，二十首成品音檔只在 `studio/deliver/rearrange` 放一份，建置時才複製到 `assets/rearrange/`；不進預先快取，也不進離線單檔版（`vite.config.ts` 的 `noTapes` 把清單換成空的，選單就不出現）。樂譜（和弦、旋律、鼓點）由 `tools/rearrange.py` 用假樂器跑一遍編曲程式抽出來，重編之後要重跑。
+- **重編包怎麼換上去**：`SONGS['noon_a']` 預設就是原版那一份，所以下載中、離線、解碼失敗都自然播原版；音檔就緒後由 `adopt` 在四小節線整組換過去，速度一樣，拍子不斷。照小節表播放時、核心露出來之後（`pinned`）不換，不然譜會中途變掉。
+- **重編包的記憶體**：一首解碼後 38 到 81 MB，只留正在播的。上一首淡完才解下一首；播完要把來源的 `buffer` 設成 `null`，只等垃圾回收的話三首都不會放。下一首在這一局解到六成時先抓壓縮檔（`cue`、`Sound.queue`）。省流量模式只有點名要聽才下載。
+- **重編包切段**：`core/rearrange.ts` 的 `cuts`。外層是第一個 `br` 之前，最後一層到獨奏結束，核心在 `brht` 之後取約一分鐘；日常曲整首照順序。核心戰的密度上限照舊由 `core/duel.ts` 管。MP3 的編碼延遲由 `skew` 處理：長度剛好就不補，多出來才拿大鼓起音比對。
 - **音遊的生命週期**：開著時 `wakeUp` 不排下一格，首頁整個停住，背景留著最後一格；離開一律走 `goHome`。暫停不凍結音訊，而是 `endDuel` 後從那一小節重新 `duel`，前面有預備拍。有搖擺的歌（`swing`）弱拍會晚一點，音符時間要一起加。`聲音延遲` 會動畫面與判定，`判定偏移` 只動判定。裡面沒有教學，舊版就是示範教學卡住才一直沒有音符，不要加回來。
 - **核心的外形** 由 `formOf` 依曲子決定，過場後換成下一種，光圈跟著變形（`rhythm.ts` 的 `shape`）。
 - **最後一層** 不會一面一面開：`crackShell` 依剩下的箭加裂痕（`uCrack`），全清掉才由 `wakeCore` 一起揭開。
@@ -138,6 +144,7 @@ URL='http://127.0.0.1:5200/?debug' node tools/e2e-boss.cjs # 連擊與 Boss 戰�
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-settings.cjs # 設定頁
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-safe.cjs     # 存檔、返回鍵、鍵盤與朗讀、畫面中斷
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-lanes.cjs    # 音遊；會用真的按鍵對拍，機器太忙會誤判。ONLY=desk、touch、arrow、swipe、mouse、mute 可分開跑
+URL='http://127.0.0.1:5200/?debug' node tools/e2e-tapes.cjs    # 重編包：下載、離線、循環、記憶體、切段、對拍。ONLY=load、offline、cache、boss、lanes、sync 可分開跑
 URL='http://127.0.0.1:5200/?debug' node tools/play.cjs     # 用觸控把幾關玩到底
 node tools/film.cjs                                        # 重拍影片、動圖、主視覺與分享圖，不用先建置；見 tools/film/README.md
 npx vite --port 5311 --strictPort --host 127.0.0.1         # 音訊檢查要連開發伺服器

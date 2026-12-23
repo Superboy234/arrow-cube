@@ -958,7 +958,7 @@ export class Sound {
       if (!here()) return; if (early && this.coming === early) this.coming = null;
       const [raw, score] = got, buf = await this.ctx!.decodeAudioData(raw); if (!here()) return;
       const boss = (BOSS_IDS as readonly string[]).includes(name), old = SONGS[id], { route, cut } = cuts(score, boss), parts: Bar[][] = Array.from({ length: Math.ceil(score.bars.length / 8) }, (_, p) => Array.from({ length: 8 }, (_, i): Bar => { const [c, b, m, , half] = score.bars[Math.min(p * 8 + i, score.bars.length - 1)]; return { c, b, m, ...(half && { half: { c: half[0], b: half[1] } }) }; }));
-      const song: Song = { bpm: score.bpm, steps: score.steps, swing: score.swing, seed: old.seed + 5000, parts, form: [[0, 0]], ...(boss ? { phases: [[[0, 0]], [[0, 0]], [[0, 0]]], vols: [0.5, 0.54, 0.6] } : {}), vol: [0.4, 0.56], echo: 0, route, cut, bars: score.bars.length, hits: Array.from({ length: parts.length * 8 }, (_, i) => score.bars[i]?.[3] ?? '') };
+      const song: Song = { bpm: score.bpm, steps: score.steps, swing: score.swing, seed: old.seed + 5000, parts, form: [[0, 0]], ...(boss ? { phases: [[[0, 0]], [[0, 0]], [[0, 0]]], vols: [0.86, 0.97, 1.14] } : {}), vol: [0.64, 0.9], echo: 0, route, cut, bars: score.bars.length, hits: Array.from({ length: parts.length * 8 }, (_, i) => score.bars[i]?.[3] ?? '') };
       this.fresh = { song, buf, late: skew(buf.getChannelData(0), buf.sampleRate, score) }; tell('ready'); if (!this.step && this.next > this.ctx!.currentTime + 0.12) this.next = this.ctx!.currentTime + 0.1;
     } catch { tell('fail'); }
   }
