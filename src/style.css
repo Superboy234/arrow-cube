@@ -52,6 +52,11 @@ svg { display: block; }
 @keyframes pop { 30% { transform: scale(1.5) rotate(-14deg); } }
 .bar { position: absolute; top: calc(var(--st) + 66px); left: 50%; width: min(210px, 50vw); height: 5px; margin-left: calc(min(210px, 50vw) / -2); border-radius: 3px; background: color-mix(in srgb, var(--dot) 45%, transparent); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); transition: transform .4s var(--out); }
+/* 最後一支箭離開盤面：進度條的尖端跟著往前衝出去 */
+.bar.out { overflow: visible; }
+.bar.out::after { content: ''; position: absolute; right: 0; top: 0; width: 22px; height: 100%; border-radius: 3px; background: var(--accent); transform-origin: 100% 50%; animation: tip .4s linear both; }
+@keyframes tip { 0% { transform: none; opacity: 1; animation-timing-function: cubic-bezier(.12,.75,.3,1); } 55% { transform: translateX(62px) scaleX(1.5); opacity: 1; animation-timing-function: ease-in; } 100% { transform: translateX(78px) scaleX(.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .bar.out::after { display: none; } } body.calm .bar.out::after { display: none; }
 .tools { position: absolute; bottom: calc(var(--sb) + 14px); left: 0; right: 0; display: flex; justify-content: center; gap: 16px; }
 .tools button { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 13px; color: var(--soft); min-width: 58px; }
 .tools .round { color: var(--ink); width: 52px; height: 52px; }

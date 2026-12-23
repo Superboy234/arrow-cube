@@ -11,11 +11,15 @@ const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse
 export const hapticKind: 'full' | 'tick' | 'none' =
   can && coarse ? 'full' : typeof HTMLInputElement !== 'undefined' && 'switch' in HTMLInputElement.prototype && coarse ? 'tick' : 'none';
 
+/** 目前這串震動到什麼時候結束 */
+let until = 0;
 export const haptics = {
   on: true,
-  buzz(p: number | number[]) { if (this.on && can) try { if (native) native.postMessage([p].flat()); else navigator.vibrate(p); } catch { /* 部分 WebView 會丟錯 */ } },
+  buzz(p: number | number[]) { until = performance.now() + [p].flat().reduce((a, b) => a + b, 0); if (this.on && can) try { if (native) native.postMessage([p].flat()); else navigator.vibrate(p); } catch { /* 部分 WebView 會丟錯 */ } },
   peek() { this.buzz(6); },
   fly(combo: number) { this.buzz(combo >= 6 ? [14, 26, 20] : combo >= 3 ? [12, 24, 12] : 14); },
+  /** 箭離開盤面：很輕的一下；新的震動會切斷舊的，前一串還沒結束就讓它 */
+  exit() { if (performance.now() > until) this.buzz(8); },
   hit() { this.buzz([38, 34, 62]); },
   smash() { this.buzz([48, 22, 80]); },
   locked() { this.buzz([9, 40, 9]); },

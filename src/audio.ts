@@ -1349,6 +1349,11 @@ export class Sound {
     this.kalimba(this.tone(up, t), t, 0.11, -0.45, this.sfxWet, 0.3); this.kalimba(this.tone(up + 2, t), t + 0.018, 0.1, 0.45, this.sfxWet, 0.3);
     this.yield(t); this.whoosh(t, 8, 0);
   }
+  /** 箭離開盤面：極輕的一聲「嗒」，接著起飛那個音往上；短時間內放越多支越小聲 */
+  exit(combo: number, heat: number, pan: number) {
+    if (!this.ok) return; const t = this.now, v = 0.07 / (1 + Math.max(0, heat - 0.5) * 0.7); if (v < 0.012) return;
+    this.osc('sine', hz(this.tone(this.climb(combo) + 2, t) + 12), t, t + 0.06, this.env(v, t, 0.002, 0.035, this.panned(pan * 0.5, this.sfx)));
+  }
   hit() {
     if (!this.ok) return; const t = this.now;
     const o = this.osc('sine', 190, t, t + 0.3, this.env(0.3, t, 0.004, 0.2, this.sfx)); o.frequency.exponentialRampToValueAtTime(58, t + 0.14);
