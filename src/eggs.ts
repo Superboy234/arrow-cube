@@ -61,3 +61,38 @@ export class Dizzy {
     this.sum = -30; return true;
   }
 }
+
+/** 睡在選單後面的那支箭 */
+const SLEEPER = '<path class="f" d="M64 8C67 8 69 9 71 12L99 44C103 49 100 54 94 54H80V84H48V54H34C28 54 25 49 29 44L57 12C59 9 61 8 64 8Z"/><path class="h" d="M50 41Q54 45 58 41M70 41Q74 45 78 41"/><circle class="e" cx="54" cy="40" r="3.6"/><circle class="e" cx="74" cy="40" r="3.6"/>';
+/** 首頁選單往下拉，後面躲著誰。第一次是那支箭，之後輪到稀客 */
+export class Den {
+  private nav: HTMLElement | null = null; private el: HTMLElement | null = null; private id = -1; private y0 = 0; private x0 = 0; private n = 0;
+  /** 正在拉、剛拉完：這一下不算按到按鈕 */
+  pulled = false;
+  constructor(ui: HTMLElement, private io: { wake(): void; leave(n: number): void }) {
+    ui.addEventListener('pointerdown', e => {
+      const nav = (e.target as HTMLElement).closest<HTMLElement>('.home nav'); this.pulled = false; if (!nav || this.id >= 0 || (e.pointerType === 'mouse' && e.button)) return;
+      this.nav = nav; this.id = e.pointerId; this.y0 = e.clientY; this.x0 = e.clientX;
+    });
+    addEventListener('pointermove', e => { if (e.pointerId === this.id) this.pull(e.clientX - this.x0, e.clientY - this.y0); });
+    for (const k of ['pointerup', 'pointercancel']) addEventListener(k, e => { if ((e as PointerEvent).pointerId === this.id) this.drop(); });
+    ui.addEventListener('click', e => { if (!this.pulled) return; this.pulled = false; e.stopImmediatePropagation(); e.preventDefault(); }, true);
+  }
+  private pull(dx: number, dy: number) {
+    const nav = this.nav!; if (!this.pulled && (dy < 12 || dy < Math.abs(dx))) return;
+    if (!nav.isConnected) { this.id = -1; return; }
+    if (!this.el?.isConnected) {
+      this.el = document.createElement('div'); this.el.className = 'den'; this.el.setAttribute('aria-hidden', 'true');
+      this.el.innerHTML = `<svg viewBox="0 0 128 84">${this.n ? GUESTS[(this.n - 1) % GUESTS.length] : SLEEPER}</svg>`; nav.prepend(this.el);
+    }
+    this.pulled = true; nav.classList.add('pull'); const y = 120 * (1 - Math.exp(-Math.max(0, dy - 12) / 110)); nav.style.setProperty('--y', `${y.toFixed(1)}px`);
+    const up = y > 78; if (up && !this.el.classList.contains('up')) this.io.wake(); this.el.classList.toggle('up', up);
+  }
+  private drop() {
+    this.id = -1; const nav = this.nav, e = this.el; if (!this.pulled || !nav) return;
+    setTimeout(() => (this.pulled = false), 60); nav.classList.remove('pull'); nav.style.setProperty('--y', '0px'); this.el = null; if (!e) return;
+    if (!e.classList.contains('up')) { setTimeout(() => e.remove(), 320); return; }
+    // 被發現了：跳起來飛走
+    e.classList.add('off'); setTimeout(() => e.remove(), 1500); this.io.leave(this.n++);
+  }
+}

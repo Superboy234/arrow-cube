@@ -213,8 +213,10 @@ const arrowMat = () => new ShaderMaterial({
       float ground = smoothstep(0.0, 0.085, vH), neck = smoothstep(0.0, 0.13, toHead);
       float ao = mix(0.76, 1.0, ground) * mix(0.76, 1.0, neck);  // 貼地處與箭頭底下壓暗
       float shade = 0.80 + 0.27 * smoothstep(-0.35, 1.0, d);
+      float back = uHalf > 0.0 ? smoothstep(0.02, -0.20, dot(normalize(vU.xyz), normalize(-vP))) * smoothstep(0.2, 0.9, vU.w) : 0.0;
       vec3 sky = mix(vec3(1.0), base, 0.35), c;
-      if (uSkin == 1 && vF.z < 2.5) { // 糖果：斜紋糖衣
+      if (back >= 1.0 && uSkin != 1) c = base; // 隔著殼看的背面只留底色，光影不用算
+      else if (uSkin == 1 && vF.z < 2.5) { // 糖果：斜紋糖衣
         float w = fract((s + x * 0.075) / 0.36), aw = e / 0.36;
         float st = head ? 0.0 : smoothstep(0.52 - aw, 0.52 + aw, w) * (1.0 - smoothstep(1.0 - 2.0 * aw, 1.0, w));
         base = mix(base, dk > 0.62 ? base * 0.72 : mix(base, vec3(1.0), 0.72), st * (1.0 - scar));
@@ -243,7 +245,6 @@ const arrowMat = () => new ShaderMaterial({
         c += tone * (0.32 + 0.68 * sqrt(dk)) * (smoothstep(0.962, 0.992, na) * 0.17 + pow(na, 14.0) * 0.07) * (1.0 - 0.65 * crown) * smoothstep(0.25, 0.65, nv);
       }
       // 隔著殼看的背面只留底色，高光碎點不會透過來搶戲
-      float back = uHalf > 0.0 ? smoothstep(0.02, -0.20, dot(normalize(vU.xyz), normalize(-vP))) * smoothstep(0.2, 0.9, vU.w) : 0.0;
       c = mix(c, base, back);
       if (lk > 0.0) {
         float w = fract((s + x * 0.11) / 0.26), aw = e / 0.26, st = smoothstep(0.5 - aw, 0.5 + aw, w) * (1.0 - smoothstep(1.0 - 2.0 * aw, 1.0, w));
@@ -257,14 +258,11 @@ const arrowMat = () => new ShaderMaterial({
         c = mix(c, vec3(0.10, 0.05, 0.01), (1.0 - smoothstep(0.115, 0.115 + e, k)) * 0.9);
         c = mix(c, vec3(1.0, 0.62, 0.10) * (0.55 + 0.55 * smoothstep(-0.2, 0.9, d)) + vec3(0.8, 0.7, 0.5) * smoothstep(0.93, 0.985, nh), 1.0 - smoothstep(0.075, 0.075 + e, k));
       }
-      // 連動：箭身中線一排鏈節
+      // 連動：箭身中段兩圈細環。平常只說「這支有伴」，伴是誰等碰到才連線
       if (vF.z > 1.5 && vF.z < 2.5 && !head) {
-        float m = abs(fract(s / 0.42) - 0.5) * 0.42, y = abs(x), ay = fwidth(x) + 0.01;
-        float rim2 = (1.0 - smoothstep(0.155, 0.155 + e, m)) * (1.0 - smoothstep(0.62, 0.62 + ay, y));
-        float core = (1.0 - smoothstep(0.115, 0.115 + e, m)) * (1.0 - smoothstep(0.42, 0.42 + ay, y));
-        bool pale = dk > 0.5;
-        c = mix(c, pale ? vec3(1.0) : vec3(0.02, 0.03, 0.05), rim2 * 0.85);
-        c = mix(c, pale ? vec3(0.02, 0.03, 0.05) : vec3(1.0), core);
+        float k = abs(abs(s - len * 0.5) - 0.105);
+        c = mix(c, vec3(0.03, 0.05, 0.08), (1.0 - smoothstep(0.072, 0.072 + e, k)) * 0.8);
+        c = mix(c, vec3(1.0) * (0.74 + 0.30 * smoothstep(-0.2, 0.9, d)), 1.0 - smoothstep(0.045, 0.045 + e, k));
       }
       c = mix(c, uFaceC, vF.w * 0.7);
       c = mix(c, c * 1.12 + mix(vC, vec3(1.0), 0.5) * 0.16, vG < 0.0 ? -vG * 0.45 : vG);

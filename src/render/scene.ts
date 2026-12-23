@@ -6,12 +6,14 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { DIRS, type Topo, type V3 } from '../core/topo.ts';
 import type { Level } from '../core/gen.ts';
+import { bestSide, YAW } from '../core/side.ts';
 import type { Theme } from '../themes.ts';
 import { SKINS, type Skin } from '../skins.ts';
 import { Track, EDGE, TURN, type Frame } from './track.ts';
 import { Arrows, COLOR_OUT, TIP, TAIL } from './arrows.ts';
 
-const PULL = 0.13, T_PULL = 0.075, V0 = 3, ACC = 105, VMAX = 46; // 起飛：先往後縮，再加速到上限（格/秒）
+const PULL = 0.16, T_PULL = 0.06, V0 = 12, ACC = 150, VMAX = 50; // 起飛：先往後縮，再加速到上限（格/秒）
+const GLIDE = 3.6, SLOW = 0.7; // 放手滑行的衰減率；打爆核心後慢動作幾秒
 const T_FLIP = 0.26, T_LOCK = 0.55, T_BLOCK = 0.62;
 
 /** 起飛後 t 秒的位移 */
@@ -36,6 +38,8 @@ interface Item {
   flash: number; glow: number; shake: number; head: number;
   /** 被撞到：沿撞擊方向彈一下，外框亮起 */
   jolt: number; push: V3; wall?: V3;
+  /** 後座力給過了 */
+  kicked?: boolean;
 }
 
 // 半透明外殼：箭先畫，外殼再蓋上去，所以背面的箭會隔著一層透出來；
@@ -145,13 +149,15 @@ const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Q = new Quaternion(), 
 
 /** 翻稜磚的長（跨稜方向）與寬 */
 const FOLD_L = 1, FOLD_W = 0.8;
+/** 轉彎磚的編號從這裡往下數，跟路標（0 起）與「沒選」（-9）錯開 */
+const BEND = -100;
 /** 翻稜的位置：從格 a 翻到格 b；同一處可能兩個方向都有箭要走。users 為還會用到的箭 */
 interface Fold { a: number; b: number; users: [Set<number>, Set<number>] }
 function foldsOf(level: Level, gone: Set<number>): Map<string, Fold> {
   const t = level.topo, m = new Map<string, Fold>();
-  if (level.spec.wrap) level.arrows.forEach((ar, i) => {
+  if (level.spec.wrap || level.folds) level.arrows.forEach((ar, i) => {
     if (gone.has(i)) return;
-    [ar.cells[ar.cells.length - 1], ...level.rays[i]].forEach((c, k, all) => {
+    [ar.cells[ar.cells.length - 1], ...level.rays[i].slice(0, level.own?.[i])].forEach((c, k, all) => {
       const q = all[k - 1]; if (!k || t.nor[q] === t.nor[c]) return;
       const a = Math.min(q, c), b = Math.max(q, c), key = `${a}:${b}`;
       if (!m.has(key)) m.set(key, { a, b, users: [new Set(), new Set()] }); m.get(key)!.users[q === a ? 0 : 1].add(i);
@@ -159,45 +165,65 @@ function foldsOf(level: Level, gone: Set<number>): Map<string, Fold> {
   });
   return m;
 }
+/** Boss 的轉彎磚還有哪些箭會走到；沒有人走就收掉，不然那一層打掉之後，磚會自己飄在半空中 */
+function bendsOf(level: Level, gone: Set<number>): Map<number, Set<number>> {
+  const t = level.topo, m = new Map<number, Set<number>>(); if (!level.spec.nest) return m;
+  t.bend.forEach((b, c) => { if (b >= 0) m.set(c, new Set()); });
+  if (m.size) level.arrows.forEach((_, i) => { if (!gone.has(i)) for (const c of level.rays[i].slice(0, level.own?.[i])) m.get(c)?.add(i); });
+  return m;
+}
 /**
  * 路標磚：彎道畫出箭實際會走的兩條彎線；翻稜的跨在稜上，箭號指向要翻過去的那一面。
  * 頂點貼著方塊的圓角走，稜邊上的磚才不會翹起來。
  */
-function tileMesh(t: Topo, folds: Fold[]): Mesh {
-  const pos: number[] = [], uv: number[] = [], out: number[] = [], id: number[] = [], nrm: number[] = [], idx: number[] = [], N = 8;
-  const half = t.shape.kind === 'box' ? [t.shape.a / 2, t.shape.b / 2, t.shape.c / 2] : null;
-  const grid = (nu: number, nv: number, at: (u: number, v: number) => number[], n: V3 | null, w: (u: number, v: number) => [number, number], o: [number, number], k: number) => {
-    const base = pos.length / 3;
+function tileMesh(t: Topo, folds: Fold[], bends: Map<number, Set<number>>, sizes?: number[]): Mesh {
+  const cut: number[] = []; let mit = [0, 0, 0, 0];
+  /** 轉角那格的兩條稜都有路標時，兩塊各讓一半：在哪一側（u 的正負）要沿對角線切掉。順序是 a 面 −、＋，b 面 −、＋ */
+  const mitre = (f: Fold, w: number[]) => [f.a, f.b].flatMap(c => [-1, 1].map(s => +folds.some(o => o !== f && (o.a === c || o.b === c) && DIRS[t.nor[o.a === c ? o.b : o.a]].reduce((n, x, i) => n + x * w[i], 0) * s > 0.5)));
+  const pos: number[] = [], uv: number[] = [], out: number[] = [], id: number[] = [], nrm: number[] = [], idx: number[] = [];
+  let half = t.shape.kind === 'box' ? [t.shape.a / 2, t.shape.b / 2, t.shape.c / 2] : null;
+  /** Boss 的裡層比較小，磚要貼著自己那層的圓角 */
+  const on = (c: number) => { if (sizes && t.lay) half = new Array(3).fill(sizes[t.lay[c]] / 2) as number[]; };
+  /** 一個方向的取樣：平的地方幾格就夠，圓角上每 6 度一格。取樣太疏，兩點之間的直線會陷進圓角裡，磚就被方塊啃掉一塊 */
+  const cuts = (len: number, corners: number[]) => {
+    const v = new Set<number>(); for (let i = 0; i <= 8; i++) v.add(i / 8 - 0.5);
+    for (const c of corners) for (let a = 0; a <= 45; a += 6) { const d = EDGE * (1 - Math.tan(a * Math.PI / 180)); for (const x of [(c - d) / len, (c + d) / len]) if (Math.abs(x) < 0.5) v.add(x); }
+    return [...v].sort((a, b) => a - b).filter((x, i, l) => !i || x - l[i - 1] > 1e-4);
+  };
+  const grid = (us: number[], vs: number[], at: (u: number, v: number) => number[], n: V3 | null, w: (u: number, v: number) => [number, number], o: [number, number], k: number) => {
+    const base = pos.length / 3, nu = us.length - 1, nv = vs.length - 1;
     for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
-      const p = at(i / nu - 0.5, j / nv - 0.5);
+      const p = at(us[i], vs[j]);
       if (half) {
-        const inn = p.map((q, a) => Math.max(EDGE - half[a], Math.min(half[a] - EDGE, q))), dl = p.map((q, a) => q - inn[a]), l = Math.hypot(...dl) || 1;
+        const inn = p.map((q, a) => Math.max(EDGE - half![a], Math.min(half![a] - EDGE, q))), dl = p.map((q, a) => q - inn[a]), l = Math.hypot(...dl) || 1;
         for (let a = 0; a < 3; a++) p[a] = inn[a] + dl[a] / l * (EDGE + 0.004);
         nrm.push(...dl.map(q => q / l));
       } else { for (let a = 0; a < 3; a++) p[a] += n![a] * 0.004; nrm.push(...n!); }
-      pos.push(...p); uv.push(...w(i / nu - 0.5, j / nv - 0.5)); out.push(...o); id.push(k);
+      pos.push(...p); uv.push(...w(us[i], vs[j])); out.push(...o); id.push(k); cut.push(...mit);
     }
     for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = base + i * (nv + 1) + j, b = a + nv + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
   };
   for (let c = 0; c < t.count; c++) {
-    const k = t.bend[c]; if (k < 0) continue;
+    const k = t.bend[c]; if (k < 0) continue; on(c);
     const ax = t.nor[c] >> 1, ua = (ax + 1) % 3, va = (ua + 1) % 3;
-    grid(N, N, (u, v) => { const p = [...t.pos[c]]; p[ua] += u; p[va] += v; return p; }, DIRS[t.nor[c]], (u, v) => [k ? u : -u, v], [1e9, 1e9], -1); // 磚 0 是磚 1 的鏡像
+    const rim = (a: number) => (half ? [half[a] - t.pos[c][a], -half[a] - t.pos[c][a]] : []);
+    grid(cuts(1, rim(ua)), cuts(1, rim(va)), (u, v) => { const p = [...t.pos[c]]; p[ua] += u; p[va] += v; return p; }, DIRS[t.nor[c]], (u, v) => [k ? u : -u, v], bends.get(c)?.size === 0 ? [-9, -9] : [1e9, 1e9], BEND - c); // 磚 0 是磚 1 的鏡像
   }
   folds.forEach((f, k) => {
-    const na = DIRS[t.nor[f.a]], nb = DIRS[t.nor[f.b]], w = [na[1] * nb[2] - na[2] * nb[1], na[2] * nb[0] - na[0] * nb[2], na[0] * nb[1] - na[1] * nb[0]];
-    grid(2, 20, (u, v) => { const y = v * FOLD_L; return [0, 1, 2].map(a => t.pos[f.a][a] + nb[a] * (0.5 + Math.min(y, 0)) - na[a] * Math.max(y, 0) + w[a] * u * FOLD_W); }, null, (u, v) => [u * FOLD_W, v * FOLD_L], [f.users[0].size ? 1e9 : -9, f.users[1].size ? 1e9 : -9], k);
+    on(f.a); const na = DIRS[t.nor[f.a]], nb = DIRS[t.nor[f.b]], w = [na[1] * nb[2] - na[2] * nb[1], na[2] * nb[0] - na[0] * nb[2], na[0] * nb[1] - na[1] * nb[0]];
+    const wa = w.findIndex(x => x), side = half ? [half[wa] - t.pos[f.a][wa], -half[wa] - t.pos[f.a][wa]].map(x => x * w[wa]) : []; mit = mitre(f, w);
+    grid(cuts(FOLD_W, side), cuts(FOLD_L, [0]), (u, v) => { const y = v * FOLD_L; return [0, 1, 2].map(a => t.pos[f.a][a] + nb[a] * (0.5 + Math.min(y, 0)) - na[a] * Math.max(y, 0) + w[a] * u * FOLD_W); }, null, (u, v) => [u * FOLD_W, v * FOLD_L], [f.users[0].size ? 1e9 : -9, f.users[1].size ? 1e9 : -9], k);
   });
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-  g.setAttribute('aOut', new BufferAttribute(new Float32Array(out), 2)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3)); g.setAttribute('aId', new BufferAttribute(new Float32Array(id), 1)); g.setIndex(idx);
+  g.setAttribute('aOut', new BufferAttribute(new Float32Array(out), 2)); g.setAttribute('aCut', new BufferAttribute(new Float32Array(cut), 4)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3)); g.setAttribute('aId', new BufferAttribute(new Float32Array(id), 1)); g.setIndex(idx);
   const m = new Mesh(g, tileMat());
   m.frustumCulled = false; m.renderOrder = 0.5;
   return m;
 }
 const tileMat = () => new ShaderMaterial({
     side: DoubleSide, transparent: true, depthWrite: false, uniforms: { uLo: { value: new Color() }, uHi: { value: new Color() }, uOn: { value: new Color() }, uSel: { value: -9 }, uTime: { value: 0 }, uInk: { value: new Color() }, uBorn: { value: -9 }, uPop: { value: 1 } },
-    vertexShader: 'attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; uniform float uBorn; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vK = step(-0.5, aId); float q = uTime - uBorn - 0.5 - fract(aId * 0.618) * 0.4; vS = max(1.0 - step(0.5, abs(aId - uSel)), smoothstep(0.0, 0.1, q) * (1.0 - smoothstep(0.14, 0.55, q))); vA = 1.0 - smoothstep(0.0, 0.35, uTime - aOut); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: /* glsl */`varying float vF; uniform float uPop; uniform vec3 uLo; uniform vec3 uHi; uniform vec3 uOn; uniform vec3 uInk; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS;
+    vertexShader: 'attribute vec4 aCut; varying vec4 vC; attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; uniform float uBorn; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vC = aCut; vK = step(-0.5, aId); float q = uTime - uBorn - 0.5 - fract(aId * 0.618) * 0.4; vS = max(1.0 - step(0.5, abs(aId - uSel)), smoothstep(0.0, 0.1, q) * (1.0 - smoothstep(0.14, 0.55, q))); vA = 1.0 - smoothstep(0.0, 0.35, uTime - aOut); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: /* glsl */`varying vec4 vC; varying float vF; uniform float uPop; uniform vec3 uLo; uniform vec3 uHi; uniform vec3 uOn; uniform vec3 uInk; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS;
       float cov(float d){ float w = fwidth(d) * 0.75 + 0.002; return 1.0 - smoothstep(-w, w, d); }
       float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
       // 實心箭頭：尖端在 0.41，底邊在 0.13。遠看時實心比線條好認得多
@@ -208,9 +234,11 @@ const tileMat = () => new ShaderMaterial({
           // 跟箭的軌跡同一條線：直走到格子中間，圓角半徑 TURN
           vec2 q = vU.x + vU.y < 0.0 ? vU + 0.5 : 0.5 - vU, e = q - ${(0.5 - TURN).toFixed(3)};
           float r = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - ${TURN.toFixed(3)};
-          plate = box(vU, vec2(0.47), 0.13); icon = cov(abs(r) - 0.088);
+          al = vA.x; plate = box(vU, vec2(0.47), 0.13); icon = cov(abs(r) - 0.088);
         } else {
           al = max(vA.x, vA.y); plate = box(vU, vec2(${(FOLD_W / 2 - 0.02).toFixed(3)}, ${(FOLD_L / 2 - 0.02).toFixed(3)}), 0.14);
+          vec2 m = vU.y < 0.0 ? vC.xy : vC.zw; float on = vU.x < 0.0 ? m.x : m.y; // 隔壁那條稜也有路標：沿對角線讓開
+          plate = mix(plate, max(plate, (abs(vU.y) + abs(vU.x) - 0.5) * 0.7071 + 0.035), on);
           // 粗箭跨過稜線：沒有箭要去的那一頭只留箭尾
           float stem = cov(box(vU, vec2(0.075, mix(0.3, 0.2, min(vA.x, vA.y))), 0.03));
           icon = max(stem, max(cov(head(vU)) * vA.x, cov(head(-vU)) * vA.y));
@@ -296,33 +324,89 @@ class Rings {
   }
 }
 
+// ── 環繞 Boss 的火球：不能碰。跟著鏡頭而不跟著方塊轉，繞到後面時會被方塊擋住 ──
+const TAIL_N = 9, ORB = 0.5;
+class Orbs {
+  readonly mesh = new InstancedMesh(new PlaneGeometry(2, 2), new ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms: { uBad: { value: new Color() }, uT: { value: 0 } },
+    // instanceMatrix 只當資料用：第一欄是大小、拖尾位置、亂數，第四欄是位置
+    vertexShader: 'varying vec2 vU; varying vec3 vD; void main(){ vU = position.xy; vD = instanceMatrix[0].xyz; vec4 q = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0); q.xy += position.xy * vD.x * length(modelViewMatrix[0].xyz); gl_Position = projectionMatrix * q; }',
+    fragmentShader: `uniform vec3 uBad; uniform float uT; varying vec2 vU; varying vec3 vD; void main(){
+      float r = length(vU), a = atan(vU.y, vU.x); vec3 hot = vec3(1.0, 0.86, 0.45);
+      if (vD.y > 0.0) { float k = 1.0 - vD.y; gl_FragColor = vec4(mix(uBad, hot, k * 0.55), smoothstep(1.0, 0.55, r) * k * 0.62);${COLOR_OUT} return; }
+      float w = 0.07 * sin(a * 5.0 + uT * 9.0 + vD.z) + 0.05 * sin(a * 9.0 - uT * 13.0 + vD.z), e = 0.74 + w, aa = fwidth(r) * 1.2;
+      vec3 c = mix(uBad, hot, smoothstep(0.62, 0.30, r)); c = mix(c, vec3(1.0), smoothstep(0.32, 0.16, r)); c = mix(c, vec3(1.0), smoothstep(aa, 0.0, abs(r - e + 0.05) - 0.035) * 0.9);
+      gl_FragColor = vec4(c, max(smoothstep(e + aa, e - aa, r), 0.34 * smoothstep(1.0, 0.7, r)));${COLOR_OUT}
+    }` }), 5 * TAIL_N);
+  private list: { a: number; tilt: number; roll: number; t: number; out: number }[] = []; private R = 1; private w = 1; private left = 0; private t = 0; private m = new Matrix4();
+  constructor() { this.mesh.count = 0; this.mesh.visible = this.mesh.frustumCulled = false; this.mesh.renderOrder = 8; }
+  get busy() { return this.list.length > 0 || this.mesh.count > 0; }
+  get on() { return this.list.some(o => o.out < 0); }
+  tint(c: Color) { ((this.mesh.material as ShaderMaterial).uniforms.uBad.value as Color).copy(c); }
+  /** n 顆、繞一圈幾秒、留幾秒、方塊邊長 */
+  start(n: number, lap: number, secs: number, size: number) { this.R = size * 0.9 + 0.35; this.w = 6.2832 / lap; this.left = secs; this.list = Array.from({ length: n }, (_, k) => ({ a: -1.5708 + k * 6.2832 / n, tilt: [0.34, -0.34, 0.12, -0.55][k % 4], roll: [0.35, -0.35, 1.2, -1.2][k % 4], t: -k * 0.12, out: -1 })); }
+  clear() { this.list = []; this.mesh.count = 0; this.mesh.visible = false; }
+  /** 一起縮掉 */
+  end() { for (const o of this.list) if (o.out < 0) o.out = 0; }
+  drop(k: number) { const o = this.list[k]; if (o) o.out = 0.6; }
+  /** 第 k 顆往回 back 弧度的位置；縮掉中或還沒長好就不能碰 */
+  at(k: number, back = 0): Vector3 { const o = this.list[k], a = o.a - back, x = Math.cos(a), s = Math.sin(a), y = s * Math.sin(o.tilt), z = s * Math.cos(o.tilt), c = Math.cos(o.roll), d = Math.sin(o.roll); return new Vector3(x * c - y * d, x * d + y * c, z).multiplyScalar(this.R); }
+  live(k: number) { const o = this.list[k]; return o.out < 0 && o.t > 0.7; }
+  get n() { return this.list.length; }
+  step(dt: number) {
+    this.t += dt; if ((this.left -= dt) <= 0) this.end(); let i = 0; const e = this.m.elements; (this.mesh.material as ShaderMaterial).uniforms.uT.value = this.t % 62.832;
+    for (const o of this.list) { o.t += dt; o.a += this.w * dt; if (o.out >= 0) o.out += dt * 3; }
+    this.list.forEach((o, k) => {
+      const s = Math.max(0, Math.min(1, o.t * 1.8)) * (o.out < 0 ? 1 : Math.max(0, 1 - o.out)); if (s <= 0) return;
+      for (let j = TAIL_N - 1; j >= 0; j--) { const p = this.at(k, j * 0.075), u = j / TAIL_N; e[0] = ORB * s * (j ? 0.78 * (1 - u * 0.75) : 1); e[1] = j ? u : 0; e[2] = k * 2.1; e[12] = p.x; e[13] = p.y; e[14] = p.z; this.mesh.setMatrixAt(i++, this.m); }
+    });
+    this.list = this.list.filter(o => o.out < 1); this.mesh.count = i; this.mesh.visible = i > 0; this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
 // ── Boss 的核心：一顆多面晶體，外殼每挨一下就裂開一點，露出裡面的光 ──
+/** 全是三角面，稜線才不會多出對角線。面要成對平行，折射才找得到背後那一片 */
+const FORMS: (() => V3[][])[] = [
+  () => { const p = new IcosahedronGeometry(1, 0).attributes.position, o: V3[][] = []; for (let i = 0; i < p.count; i += 3) o.push([0, 1, 2].map(k => [p.getX(i + k), p.getY(i + k), p.getZ(i + k)] as V3)); return o; },
+  // 六角長晶
+  () => Array.from({ length: 12 }, (_, i) => { const a = (k: number): V3 => [0.76 * Math.cos(k * Math.PI / 3), 0, 0.76 * Math.sin(k * Math.PI / 3)]; return [a(i), a(i + 1), [0, i < 6 ? 1.28 : -1.28, 0] as V3]; }),
+  // 每面隆起的方塊
+  () => [0, 1, 2].flatMap(x => [1, -1].flatMap(s => [0, 1, 2, 3].map(i => { const at = (k: number): V3 => { const v: V3 = [0, 0, 0]; v[x] = 0.66 * s; v[(x + 1) % 3] = 0.66 * [1, -1, -1, 1][k % 4]; v[(x + 2) % 3] = 0.66 * [1, 1, -1, -1][k % 4]; return v; }, top: V3 = [0, 0, 0]; top[x] = 1.06 * s; return [at(i), at(i + 1), top]; }))),
+  // 八面稜石
+  () => [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const [a, b, c] = [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1]; return [[a * 0.98, 0, 0], [0, b * 1.22, 0], [0, 0, c * 0.98]] as V3[]; }),
+  // 八角刺星：復活後的樣子
+  () => [0, 1, 2, 3, 4, 5, 6, 7].flatMap(i => { const s = 0.72, q = [i & 1 ? s : -s, i & 2 ? s : -s, i & 4 ? s : -s] as V3, e = [[q[0], 0, 0], [0, q[1], 0], [0, 0, q[2]]] as V3[]; return [0, 1, 2].map(k => [e[k], e[(k + 1) % 3], q]); }),
+];
+interface Form { geo: BufferGeometry; planes: Vector4[]; count: number; inner: number }
+const formOf = (() => { const made: Form[] = []; return (id: number): Form => made[id] ??= (() => {
+  const pos: number[] = [], nor: number[] = [], planes: Vector4[] = []; let inner = 9;
+  for (const f of FORMS[id]()) { let [a, b, c] = f.map(p => new Vector3(...p)); const n = b.clone().sub(a).cross(c.clone().sub(a)).normalize(); if (n.dot(a) < 0) { n.negate(); [b, c] = [c, b]; } const d = n.dot(a); inner = Math.min(inner, d); for (const p of [a, b, c]) { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); } if (!planes.some(q => Math.abs(q.x * n.x + q.y * n.y + q.z * n.z) > 0.999)) planes.push(new Vector4(n.x, n.y, n.z, d)); }
+  const geo = new BufferGeometry(); geo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); geo.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3)); const count = planes.length; while (planes.length < 12) planes.push(new Vector4(1, 0, 0, 9)); return { geo, planes, count, inner };
+})(); })();
 class Core {
   readonly group = new Group();
-  private u = { uCol: { value: new Color() }, uHot: { value: new Color() }, uGap: { value: 0 }, uBurst: { value: 0 }, uFlash: { value: 0 }, uAwake: { value: 0 } };
+  private u = { uCol: { value: new Color() }, uHot: { value: new Color() }, uGap: { value: 0 }, uBurst: { value: 0 }, uFlash: { value: 0 }, uAwake: { value: 0 }, uN: { value: formOf(0).planes }, uC: { value: formOf(0).count } }; private inner = 1;
   private burst = -1; private t = 0; private size = 0; private sizeV = 0; private gapT = 0; awake = false;
   constructor() {
     this.group.add(
       // 切割寶石：每一片用折射光線找到背後那一片，明暗在面內分格，隨著轉動流動。gl_VertexID 當重心座標，所以幾何不能有索引
-      new Mesh(new IcosahedronGeometry(1, 0), new ShaderMaterial({
+      new Mesh(formOf(0).geo, new ShaderMaterial({
         uniforms: { ...this.u, uLight: rig.uLight }, side: DoubleSide,
         vertexShader: /* glsl */`
           uniform float uGap; uniform float uBurst; uniform vec3 uLight; varying vec3 vN; varying vec3 vP; varying vec3 vO; varying vec3 vNo; varying vec3 vD; varying vec3 vK; varying vec3 vB;
           void main(){
             vN = normalize(normalMatrix * normal); vO = position; vNo = normal; float k = length(modelViewMatrix[0].xyz); int c = gl_VertexID % 3; vB = vec3(equal(ivec3(c), ivec3(0, 1, 2)));
-            vec3 p = position * (1.0 - uGap * 0.35); p = mix(p, normal * 0.79, uBurst * uBurst) + normal * (uGap + 3.2 * (1.0 - (1.0 - uBurst) * (1.0 - uBurst)));
+            vec3 p = position * (1.0 - uGap * 0.35); p = mix(p, normal * dot(position, normal), uBurst * uBurst) + normal * (uGap + 3.2 * (1.0 - (1.0 - uBurst) * (1.0 - uBurst)));
             vec4 q = modelViewMatrix * vec4(p, 1.0); vP = q.xyz; mat3 R = transpose(mat3(modelViewMatrix)); vD = R * q.xyz / (k * k); vK = R * uLight / k; gl_Position = projectionMatrix * q;
           }`,
         fragmentShader: /* glsl */`
-          uniform vec3 uCol; uniform vec3 uHot; uniform float uFlash; uniform float uAwake; varying vec3 vN; varying vec3 vP; varying vec3 vO; varying vec3 vNo; varying vec3 vD; varying vec3 vK; varying vec3 vB;
+          uniform vec3 uCol; uniform vec3 uHot; uniform float uFlash; uniform float uAwake; uniform vec4 uN[12]; uniform int uC; varying vec3 vN; varying vec3 vP; varying vec3 vO; varying vec3 vNo; varying vec3 vD; varying vec3 vK; varying vec3 vB;
           void main(){
             if (!gl_FrontFacing) { gl_FragColor = vec4(mix(uCol, uHot, 0.75), 1.0);${COLOR_OUT} return; }
             vec3 L = normalize(vK), no = normalize(vNo); float nv = clamp(dot(normalize(vN), normalize(-vP)), 0.0, 1.0);
-            const float F = 0.57735, G = 0.35682, H = 0.93417; // 二十面體的十組平行面
-            vec3 N[10] = vec3[10](vec3(F, F, F), vec3(F, -F, F), vec3(F, F, -F), vec3(F, -F, -F), vec3(G, 0, H), vec3(G, 0, -H), vec3(H, G, 0), vec3(H, -G, 0), vec3(0, H, G), vec3(0, H, -G));
             vec3 ro = vO, rd = refract(normalize(vD), no, 0.62), ne = no; float glow = 0.0, spark = 0.0;
             for (int b = 0; b < 2; b++) {
-              float t = 9.0; for (int i = 0; i < 10; i++) { float a = dot(N[i], rd), s = a < 0.0 ? -1.0 : 1.0, u = (0.7947 - s * dot(N[i], ro)) / max(abs(a), 1e-4); if (u > 1e-3 && u < t) { t = u; ne = N[i] * s; } }
+              float t = 9.0; for (int i = 0; i < uC; i++) { vec3 n = uN[i].xyz; float a = dot(n, rd), s = a < 0.0 ? -1.0 : 1.0, u = (uN[i].w - s * dot(n, ro)) / max(abs(a), 1e-4); if (u > 1e-3 && u < t) { t = u; ne = n * s; } } if (t > 8.9) break;
               ro += rd * t; rd = reflect(rd, ne); float k = dot(rd, L); glow += smoothstep(-0.5, 0.9, k) * (b == 0 ? 0.55 : 0.35); spark += smoothstep(0.90, 0.97, k) * (b == 0 ? 0.55 : 0.30);
             }
             float key = smoothstep(-0.45, 0.95, dot(no, L)), e = min(vB.x, min(vB.y, vB.z)), w = fwidth(e);
@@ -340,24 +424,32 @@ class Core {
   }
   tint(col: Color, hot: Color) { this.u.uCol.value.copy(col); this.u.uHot.value.copy(hot).lerp(WHITE, 0.3); }
   /** 還在殼裡時縮著，隔著半透明的殼隱約看得到 */
-  reset(on: boolean) { this.burst = -1; this.u.uBurst.value = 0; this.group.children[1].scale.setScalar(1); this.group.visible = on; this.awake = false; this.t = this.gapT = this.sizeV = 0; this.size = 0.5; this.group.scale.setScalar(0.5); this.u.uGap.value = this.u.uFlash.value = this.u.uAwake.value = 0; }
+  reset(on: boolean, form = 0) { this.setForm(form); this.squeeze = 0; this.burst = -1; this.u.uBurst.value = 0; this.group.children[1].scale.setScalar(this.inner); this.group.visible = on; this.awake = false; this.t = this.gapT = this.sizeV = 0; this.size = 0.5; this.group.scale.setScalar(0.5); this.u.uGap.value = this.u.uFlash.value = this.u.uAwake.value = 0; }
+  /** 換一種形狀 */
+  setForm(form: number) { const f = formOf(form); (this.group.children[0] as Mesh).geometry = f.geo; this.u.uN.value = f.planes; this.u.uC.value = f.count; this.inner = Math.min(1, f.inner * 0.9 / 0.72); this.group.children[1].scale.setScalar(this.inner); }
+  /** 變形前縮緊多少 0..1，越緊轉越快 */
+  squeeze = 0;
+  burstOpen() { this.squeeze = 0; this.u.uFlash.value = 1; this.sizeV += 9; this.t = 0; }
   wake() { this.awake = true; this.t = 0; }
   crack(n: number) { this.gapT = n * 0.16; this.u.uFlash.value = 1; this.sizeV += 3.4; this.t = 0; }
+  hit(w: number) { this.u.uFlash.value = Math.max(this.u.uFlash.value, Math.min(1, 0.45 + 0.4 * w)); this.sizeV -= 1.7 * w; this.t = 0; }
+  beat(w: number) { this.sizeV += 0.75 * w; this.t = 0; }
   /** 最後一下：外殼的每一片往外滑開、縮到不見，裡面的光收掉 */
   blow() { this.awake = false; this.burst = 0; this.u.uFlash.value = 1; }
+  get bursting() { return this.burst >= 0; }
   /** 沒人碰就轉半分鐘後停下，不耗電 */
   get busy() { return this.group.visible && (this.burst >= 0 || (this.awake && this.t < 30)); }
   step(dt: number, calm: boolean) {
     this.t += dt; dt = Math.min(dt, 0.033);
     if (this.burst >= 0) {
       this.burst += dt / (calm ? 0.35 : 0.85); this.u.uBurst.value = Math.min(1, this.burst); this.u.uFlash.value *= Math.exp(-dt * 3);
-      this.group.children[1].scale.setScalar(Math.max(0.001, 1 + this.burst * 1.2 - (this.burst * 2.4) ** 2)); if (this.burst >= 1) this.group.visible = false;
+      this.group.children[1].scale.setScalar(this.inner * Math.max(0.001, 1 + this.burst * 1.2 - (this.burst * 2.4) ** 2)); if (this.burst >= 1) this.group.visible = false;
       return;
     }
-    const u = this.u, goal = 1.25;
+    const u = this.u, goal = 1.25 * (1 - 0.62 * this.squeeze); if (this.squeeze) this.t = 0;
     this.sizeV += ((goal - this.size) * 90 - this.sizeV * (calm ? 19 : 9)) * dt; this.size += this.sizeV * dt;
     this.group.scale.setScalar(this.size * (calm ? 1 : 1 + Math.sin(this.t * 3.2) * 0.025));
-    if (!calm) { this.group.rotation.y += dt * (0.7 + this.gapT * 3); this.group.rotation.x += dt * 0.35; }
+    if (!calm) { this.group.rotation.y += dt * (0.7 + this.gapT * 3 + this.squeeze * 16); this.group.rotation.x += dt * 0.35; }
     u.uGap.value += (this.gapT - u.uGap.value) * (1 - Math.exp(-dt * 12)); u.uFlash.value *= Math.exp(-dt * 5); u.uAwake.value += (1 - u.uAwake.value) * (1 - Math.exp(-dt * 4));
   }
 }
@@ -432,7 +524,7 @@ class Trails {
   }
 }
 
-export interface SceneEvents { onExit(i: number, at: V3): void; onHit(i: number, by: number): void; onIdle(): void }
+export interface SceneEvents { onExit(i: number, at: V3, heat: number): void; onHit(i: number, by: number): void; onIdle(): void }
 export interface LaunchOpts { back?: { dir: number; ray: number[] }; delay?: number; streak?: number }
 
 /** 還留在盤面上、可以點選的箭 */
@@ -461,12 +553,14 @@ export class Stage {
   // 視角
   zoom = 1; private zoomT = 1; panX = 0; panY = 0; private panTX = 0; private panTY = 0;
   // 只存水平角與俯仰角：拖曳繞一圈回到原點，方塊也回到原姿態，不會累積滾轉
-  private yaw = 0; private pitch = 0; private rot = new Quaternion(); private viewT: { yaw: number; pitch: number } | null = null;
+  private yaw = 0; private pitch = 0; private rot = new Quaternion(); private viewT: { yaw: number; pitch: number; soft?: boolean } | null = null;
   private velX = 0; private velY = 0; private tiltX = 0; private tiltY = 0; private tiltTX = 0; private tiltTY = 0;
+  /** 自動轉向目前的角速度；手拖過門檻時欠著還沒轉的位移；俯仰滑行的衰減率 */
+  private turnX = 0; private turnY = 0; private oweX = 0; private oweY = 0; private dampY = GLIDE;
   autoSpin = 0;
-  private insets = { top: 90, bottom: 110, left: 0, right: 0 }; private insT = { ...this.insets }; private insV = { top: 0, bottom: 0, left: 0, right: 0 };
+  private insets = { top: 90, bottom: 110, left: 0, right: 0 }; private insT = { ...this.insets }; private insV = { top: 0, bottom: 0, left: 0, right: 0 }; private insW = 14;
   /** 換關：大小從舊方塊接到新方塊、舊箭縮回去的進度（-1 為沒有）、格點與路標的大小、Boss 進場時抬起的高度 */
-  private morph = 1; private morphV = 0; private outT = -1; private outSec = 1; private pop = 1; private lift = 0; private pace = 1;
+  private swell = 1; private swellV = 0; private outT = -1; private outSec = 1; private pop = 1; private lift = 0; private pace = 1;
   private tween: Turn | null = null; private spinV = 0; private fade: { t: number; list: { d: Dye; a: Dye; b: Dye }[] } | null = null;
   /** Boss 落定的那一刻 */
   onLand = () => {};
@@ -475,7 +569,7 @@ export class Stage {
   /** 降解析度的試用期：剩幾幀、降之前與之後的平均幀時；沒有變快就還原，不再嘗試 */
   /** 掉格時先問問別人能不能讓，真的不行才降方塊的解析度 */
   relief = () => false;
-  private trial = 0; private dtAvg = 0.016; private dtWas = 0; private keepRes = false;
+  private trial = 0; private dtAvg = 0.016; private dtWas = 0;
   private hold: { i: number; blocked: number; k?: number; t: number } | null = null;
   private hint = -1;
   private dotOf = new Map<number, number>(); private show!: InstancedBufferAttribute;
@@ -490,12 +584,13 @@ export class Stage {
   /** 連擊的邊框光：目標、目前值 */
   /** 最後一層的裂痕：目標與目前值 */
   private crackT = 0; private crackV = 0;
-  /** 打擊感：定格剩幾秒、閃白、護盾目標與目前值 */
+  /** 打擊感：慢動作剩幾秒、震動的時鐘與方向、蓄力縮緊；定格剩幾秒、閃白、護盾目標與目前值 */
+  private slowT = 0; private quakeT = 0; private quakeDir = new Vector3(1, 0, 0); private braceT = 0; private braceV = 0;
   private stopT = 0; private hitV = 0; private guardT = 0; private guardV = 0;
   private edgeT = 0; private edge = 0; private edgeHold = 0;
   /** 只有 Boss 戰用得到，用到才建 */
-  private panels?: Panels; private gem?: Core;
-  private bossParts() { if (!this.gem) { this.gem = new Core(); this.panels = new Panels(); this.spin.add(this.gem.group, this.panels.mesh); if (this.theme) this.dress(); } }
+  private panels?: Panels; private gem?: Core; private orbs?: Orbs; /** 核心長哪個樣子：0 到 4，載入 Boss 盤面前設好 */ form = 0;
+  private bossParts() { if (!this.gem) { this.gem = new Core(); this.panels = new Panels(); this.orbs = new Orbs(); this.spin.add(this.gem.group, this.panels.mesh); this.root.add(this.orbs.mesh); if (this.theme) this.dress(); } }
   private plate = new Mesh(new PlaneGeometry(1, 1), plateMat()); private glass = 0.86;
   /** 平面與圖形模式：照有箭的格子切出底板 */
   private slab(topo: Topo) {
@@ -518,7 +613,7 @@ export class Stage {
     this.guide = new InstancedMesh(disc, dotMat(), 64);
     this.guide.count = 0; this.guide.visible = this.guide.frustumCulled = false; this.guide.renderOrder = 5;
     // 核心光：清得越多越亮，隔著外殼透出來
-    this.core = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
+    this.core = new Mesh(new CircleGeometry(1, 40), new ShaderMaterial({ // 圓片：方片的四個角全透明，白畫兩成
       transparent: true, depthWrite: false, depthTest: false, uniforms: { uCol: { value: new Color() }, uA: { value: 0 } },
       vertexShader: 'varying vec2 vU; void main(){ vU = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `uniform vec3 uCol; uniform float uA; varying vec2 vU; void main(){ float r = length(vU), g = pow(max(0.0, 1.0 - r), 2.2); gl_FragColor = vec4(uCol, g * uA);
@@ -553,12 +648,48 @@ export class Stage {
   /** 一格在螢幕上約幾 px */
   get cellPx() { return this.unit * this.zoom; }
 
-  /** 方塊滑到新的位置；還沒開場或安靜模式直接到位，視窗縮放由 resize 貼齊 */
-  setInsets(top: number, bottom: number, left = 0, right = 0) { this.insT = { top, bottom, left, right }; if (!this.level || this.calm) this.resize(); else this.poke(); }
-  private settle() { this.insets = { ...this.insT }; this.insV = { top: 0, bottom: 0, left: 0, right: 0 }; }
+  /** 方塊滑到新的位置；還沒開場或安靜模式直接到位，視窗縮放由 resize 貼齊。w 越小滑得越慢 */
+  setInsets(top: number, bottom: number, left = 0, right = 0, w = 14) { this.insT = { top, bottom, left, right }; this.insW = w; if (!this.level || this.calm) this.resize(); else this.poke(); }
+  private tuck() { this.insets = { ...this.insT }; this.insV = { top: 0, bottom: 0, left: 0, right: 0 }; }
+  /** 同上，核心戰進出時滑得慢一點 */
+  slideTo(top: number, bottom: number, left = 0, right = 0) { this.setInsets(top, bottom, left, right, 9); }
+  /** 核心戰：打回去的箭碰到核心，亮一下、縮一下、噴幾片碎光；w 為力道 */
+  struck(w: number) {
+    if (!this.gem?.awake) return; this.gem.hit(w); this.poke(0.5); if (this.calm) return;
+    this.punchV -= 1.5 * w; if (w > 1.1) { this.quakeDir.set(1, 0, 0); this.quake = Math.max(this.quake, 0.16 * w); }
+    const n = Math.round(4 + w * 5), c = new Color(this.theme.accent).lerp(WHITE, 0.35), q = this.spin.quaternion.clone().invert();
+    for (let k = 0; k < n; k++) { const a = Math.random() * 6.2832, d = new Vector3(Math.cos(a), Math.sin(a), 0.3).applyQuaternion(q); this.bits.add({ p: d.clone().multiplyScalar(1.2), v: d.multiplyScalar(5 + Math.random() * 5 * w), t: 0, c, max: 0.34 + Math.random() * 0.2, size: 0.1 + 0.05 * w, long: 2.2, a: 0.95, drag: 4 }); }
+  }
+  /** 過場：鏡頭推近、核心縮緊，wait 秒後炸開換成新的形狀 */
+  morph(form: number, wait: number) { this.cut = { t: 0, wait, form, done: false }; this.poke(wait * 2 + 1); }
+  get filming() { return !!this.cut; }
+  /** 過場結束或被跳過；還沒變形就直接變 */
+  morphEnd() { const c = this.cut; if (!c) return; if (!c.done) this.gem?.setForm(c.form); if (this.gem) this.gem.squeeze = 0; this.cut = null; this.poke(1); }
+  private cut: { t: number; wait: number; form: number; done: boolean } | null = null; private cine = 0;
+  private film(dt: number): boolean {
+    const c = this.cut, to = c && !this.calm ? 1 : 0; if (this.cine !== to) { this.cine += (to - this.cine) * (1 - Math.exp(-dt * (to ? 3.4 : 7))); if (Math.abs(this.cine - to) < 0.004) this.cine = to; } if (!c) return this.cine > 0;
+    c.t += dt; if (c.done || !this.gem) return true; this.gem.squeeze = Math.min(1, c.t / c.wait) ** 2; if (c.t < c.wait) return true;
+    c.done = true; this.gem.setForm(c.form); this.gem.burstOpen(); if (this.calm) return true; this.halo(5.5); this.slam(0.08, 0, 0.7, 9);
+    const col = new Color(this.theme.accent).lerp(WHITE, 0.35); for (let k = 0; k < 46; k++) { const v = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); this.bits.add({ p: v.clone().multiplyScalar(0.7), v: v.multiplyScalar(6 + Math.random() * 9), t: 0, c: col, max: 0.45 + Math.random() * 0.4, size: 0.12, long: 2.4, a: 0.95, drag: 3 }); }
+    return true;
+  }
+  /** 火球環繞 */
+  orbit(n: number, lap: number, secs: number) { this.orbs!.start(n, this.calm ? lap * 1.5 : lap, secs, this.spanT); this.poke(1); if (!this.calm) this.halo(this.spanT * 1.2, this.theme.bad); }
+  orbitEnd() { this.orbs?.end(); this.poke(1); }
+  get orbiting() { return !!this.orbs?.on; }
+  /** 每顆火球在畫面上的位置；front 是在方塊前面、碰得到 */
+  orbSpots() { this.sync(); const o = this.orbs, r = ORB * 0.78 * this.fit * this.H / this.worldH() * this.zoom; return Array.from({ length: o?.n ?? 0 }, (_, k) => { const p = o!.at(k), front = p.z > 0 && o!.live(k), v = p.applyMatrix4(this.root.matrixWorld).project(this.cam); return { x: (v.x + 1) / 2 * this.W, y: (1 - v.y) / 2 * this.H, r, front }; }); }
+  orbAt(x: number, y: number) { return this.orbs?.n ? this.orbSpots().findIndex(o => o.front && Math.hypot(x - o.x, y - o.y) < o.r) : -1; }
+  /** 碰到火球：炸開 */
+  burnOrb(k: number) {
+    const p = this.orbs!.at(k).applyQuaternion(this.spin.quaternion.clone().invert()), c = new Color(this.theme.bad).lerp(new Color('#ffd873'), 0.35); this.orbs!.drop(k); this.poke(1); if (this.calm) return;
+    for (let i = 0; i < 22; i++) { const v = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); this.bits.add({ p: p.clone(), v: v.multiplyScalar(4 + Math.random() * 7), t: 0, c, max: 0.35 + Math.random() * 0.25, size: 0.13, long: 2, a: 0.95, drag: 4 }); }
+  }
+  /** 核心跟著拍子縮放 */
+  thump(w = 1) { if (this.calm || !this.gem?.awake) return; this.gem.beat(w); this.poke(0.3); }
 
   resize() {
-    this.settle();
+    this.tuck();
     this.W = this.canvas.clientWidth || innerWidth; this.H = this.canvas.clientHeight || innerHeight;
     if (!this.dpr || this.fullDpr() !== this.lastFull) { this.dpr = this.lastFull = this.fullDpr(); this.trial = 0; this.slow = 0; }
     this.applySize();
@@ -578,11 +709,11 @@ export class Stage {
     const s = this.level?.topo.shape;
     if (!s) return;
     const px = this.worldH() / this.H;
-    const aw = Math.min(this.W - this.insets.left - this.insets.right, 760) - 28, ah = Math.max(120, this.H - this.insets.top - this.insets.bottom - 16);
+    const aw = Math.min(this.W - this.insets.left - this.insets.right, Math.max(760, this.H * 0.92)) - 28, ah = Math.max(120, this.H - this.insets.top - this.insets.bottom - 16);
     let w: number, h: number;
     if (s.kind === 'flat') { w = s.w + 0.3; h = s.h + 0.3; }
     else { const d = this.level!.topo.lay ? this.span * Math.sqrt(3) : Math.hypot(s.a, s.b, s.c); w = d * 0.94; h = d * 0.97; }
-    this.fit = Math.min((aw * px) / w, (ah * px) / h, 76 * px);
+    this.fit = Math.min((aw * px) / w, (ah * px) / h, Math.max(76, this.H * 0.096) * px); // 大螢幕上方塊跟著畫面高度長大
     this.unit = this.fit / px;
     this.poke();
   }
@@ -633,7 +764,7 @@ export class Stage {
   }
   /** 內層的外殼顏色跟外層拉開一點，越裡面越亮 */
   private dress() {
-    this.gem?.tint(new Color(this.theme.accent).lerp(new Color(this.theme.bad), 0.45), new Color(this.theme.accent));
+    this.orbs?.tint(new Color(this.theme.bad)); this.gem?.tint(new Color(this.theme.accent).lerp(new Color(this.theme.bad), 0.45), new Color(this.theme.accent));
     this.mats.forEach((m, l) => { if (!l) return; m.uniforms.uCol.value.copy(this.bMat.uniforms.uCol.value).lerp(new Color(this.theme.dot), (this.theme.dark ? 0.34 : 0.22) * l); m.uniforms.uHot.value.copy(this.bMat.uniforms.uHot.value); });
   }
   private tint() {
@@ -644,14 +775,14 @@ export class Stage {
     u.uInk.value.set(t.onAccent);
     u.uOn.value.set(t.accent);
   }
-  setSkin(id: string) { this.skin = SKINS.find(k => k.id === id) ?? SKINS[0]; this.arrows.setSkin(this.skin); if (this.theme) this.setTheme(this.theme); }
+  setSkin(id: string) { const k = SKINS.find(k => k.id === id) ?? SKINS[0]; if (k === this.skin && this.theme) return; this.skin = k; this.arrows.setSkin(this.skin); if (this.theme) this.setTheme(this.theme); }
   private paint(it: Item, i: number) { it.color.set(it.key === 3 ? GOLD : this.theme.arrows[this.level!.arrows[i].color]); }
 
   /** 可以翻過去換關：完整的一顆正方體。Boss 破過殼的不算 */
   get whole() { return this.isBox && !this.broken.size; }
   /** 換關前：箭縮回面裡、視角順到最近的等價姿態，sec 秒內停住，載入的卡頓就落在不動的那一刻 */
   leave(sec: number) {
-    const q = Math.PI / 2; this.home(); this.setHold(null); this.setPick(null); this.hint = -1; this.autoSpin = 0; this.edgeHold = 0;
+    const q = Math.PI / 2; this.home(); this.setHold(null); this.setPick(null); this.hint = -1; this.autoSpin = 0; this.edgeHold = 0; this.guard(false); this.brace(false); this.orbs?.end();
     const to = this.viewT = { yaw: this.viewT!.yaw + Math.round((this.yaw - this.viewT!.yaw) / q) * q, pitch: this.viewT!.pitch };
     this.tween = { to, yaw: this.yaw, pitch: this.pitch, t: 0, sec, still: true, lift: 0 };
     if (this.outT < 0) this.outT = 0; this.outSec = sec;
@@ -663,12 +794,12 @@ export class Stage {
   /** turn：換關時方塊翻的方向，1 往右、-1 往左；0 為開場，原地長出箭。pace：箭長出來的快慢 */
   load(level: Level, gone: Set<number>, intro = true, turn = 0, pace = 1) {
     // 正方體轉 90 度輪廓不變：記下舊方塊的大小與每面的透明度，新方塊從同樣的樣子接手
-    const old = turn && !this.calm && this.whole ? { size: this.fit * this.zoom * this.morph * this.dims()[0], open: [...this.bMat.uniforms.uOpen.value as number[]], yaw: this.yaw, glow: this.edge } : null;
+    const old = turn && !this.calm && this.whole ? { size: this.fit * this.zoom * this.swell * this.dims()[0], open: [...this.bMat.uniforms.uOpen.value as number[]], yaw: this.yaw, glow: this.edge } : null;
     const mid = this.fade && !this.calm ? { was: this.dyes(), t: this.fade.t } : null; if (this.fade) this.setTheme(this.theme, true);
     this.outT = -1; this.pop = turn && !this.calm ? 0 : 1; this.tween = null; this.lift = 0; this.pace = pace;
-    this.level = level;
+    this.level = level; this.settle = performance.now() + 3000; this.slow = 0; // 進場那三秒在準備盤面，掉幀不算
     for (const m of [...this.boxes, this.dots, this.tiles]) if (m) { this.spin.remove(m); if (!this.boxes.includes(m)) m.geometry.dispose(); if (m instanceof InstancedMesh) m.dispose(); }
-    this.boxes = []; this.mats.slice(1).forEach(m => m.dispose()); this.mats = [this.bMat]; this.broken.clear(); this.panels?.clear(); if (level.spec.nest) this.bossParts(); this.stopT = this.hitV = this.guardT = this.guardV = 0; this.gem?.reset(!!level.spec.nest); this.crackT = this.crackV = 0; this.bMat.uniforms.uCrack.value = 0; this.edge = this.edgeT = 0; this.tiles = undefined; this.guide.count = 0; this.guide.visible = false; this.hold = null; this.hint = -1; this.picking = false; this.heat = 0;
+    this.boxes = []; this.mats.slice(1).forEach(m => m.dispose()); this.mats = [this.bMat]; this.broken.clear(); this.panels?.clear(); if (level.spec.nest) this.bossParts(); this.stopT = this.guardT = 0; if (!old) this.hitV = this.guardV = this.bMat.uniforms.uHit.value = this.bMat.uniforms.uGuard.value = 0; this.gem?.reset(!!level.spec.nest, this.form); this.cut = null; this.cine = 0; this.orbs?.clear(); this.crackT = this.crackV = 0; this.bMat.uniforms.uCrack.value = 0; this.edge = this.edgeT = 0; this.tiles = undefined; this.guide.count = 0; this.guide.visible = false; this.hold = null; this.pair = []; this.hint = -1; this.picking = false; this.heat = 0;
     this.bits.clear(); this.rings.clear(); this.bMat.uniforms.uSweep.value.fill(0); this.bMat.uniforms.uGone.value.fill(0); this.bMat.uniforms.uEdge.value = 0;
     const { topo } = level;
 
@@ -701,8 +832,8 @@ export class Stage {
     this.slab(topo); this.arrows.half = sh.kind === 'box' && !topo.lay ? sh.a / 2 : 0;
     this.sweep = new Array(6 * Math.max(1, this.sizes.length)).fill(0); this.openT = [...this.sweep];
     this.core.visible = sh.kind === 'box'; this.core.scale.setScalar(sh.kind === 'box' ? sh.a * 0.62 : 1);
-    this.folds = [...foldsOf(level, gone).values()];
-    if (this.folds.length || topo.bend.some(b => b >= 0)) { this.tiles = tileMesh(topo, this.folds); if (this.theme) this.tint(); if (intro && !this.calm) (this.tiles.material as ShaderMaterial).uniforms.uBorn.value = this.clock; this.spin.add(this.tiles); }
+    this.folds = [...foldsOf(level, gone).values()]; this.bends = bendsOf(level, gone);
+    if (this.folds.length || topo.bend.some(b => b >= 0)) { this.tiles = tileMesh(topo, this.folds, this.bends, level.spec.nest); if (this.theme) this.tint(); if (intro && !this.calm) (this.tiles.material as ShaderMaterial).uniforms.uBorn.value = this.clock; this.spin.add(this.tiles); }
     const solid = [...topo.solid.keys()].filter(c => topo.solid[c]);
     this.dots = new InstancedMesh(new CircleGeometry(0.075, 18), this.dMat, solid.length);
     this.dots.frustumCulled = false;
@@ -729,7 +860,7 @@ export class Stage {
     this.zoom = this.zoomT = 1; this.panX = this.panY = this.panTX = this.panTY = 0;
     this.tiltX = this.tiltY = this.tiltTX = this.tiltTY = 0; this.velX = this.velY = 0; this.viewT = null;
     this.off.set(0, 0, 0); this.offV.set(0, 0, 0); this.punch = this.punchV = this.quake = 0;
-    this.home(false); this.morph = 1; this.morphV = 0; if (!old) this.settle(); this.refit();
+    this.side = this.isBox ? bestSide(level, gone) : 0; this.home(false); this.swell = 1; this.swellV = 0; if (!old && intro) this.tuck(); this.refit();
     if (intro && !this.calm) {
       const R = Math.max(...topo.pos.map(p => Math.hypot(...p)));
       this.items.forEach((it, i) => {
@@ -741,7 +872,7 @@ export class Stage {
         this.viewT = { yaw: this.yaw, pitch: this.pitch }; this.turn(-turn * Math.PI / 2, 0);
         this.tween = { to: this.viewT, yaw: this.yaw, pitch: this.pitch, t: 0, sec: (topo.lay ? 0.72 : 0.62) / pace, still: false, lift: topo.lay ? 0.13 : 0 };
         if (old) {
-          this.morph = old.size / (this.fit * this.dims()[0]); for (const m of this.mats) m.uniforms.uEdge.value = this.edge = old.glow;
+          this.swell = old.size / (this.fit * this.dims()[0]); for (const m of this.mats) m.uniforms.uEdge.value = this.edge = old.glow;
           const q = Math.round((old.yaw - this.yaw) / (Math.PI / 2)) & 3, o = this.bMat.uniforms.uOpen.value as number[];
           DIRS.forEach(([x, y, z], f) => { let a = x, c = z; for (let k = 0; k < (4 - q & 3); k++) [a, c] = [c, -a]; o[f] = old.open[DIRS.findIndex(d => d[0] === a && d[1] === y && d[2] === c)]; });
         }
@@ -752,6 +883,19 @@ export class Stage {
     this.poke(1.5);
     if (!this.warmed) void this.warm();
   }
+
+  /** 同一局裡換盤面（Boss 改路、補箭、長回外殼）：鏡頭留在原位，只有 grown 那幾支重新長出來 */
+  remake(level: Level, gone: Set<number>, grown: number[] = []) {
+    const { yaw, pitch, viewT, zoom, zoomT, panX, panY, panTX, panTY, span, side } = this, bad = this.items.map(it => it.failed), same = this.items.length === level.arrows.length;
+    this.load(level, gone, false);
+    Object.assign(this, { yaw, pitch, viewT, zoom, zoomT, panX, panY, panTX, panTY, span, side }); this.orient(); this.refit();
+    if (same) bad.forEach((b, i) => { this.items[i].failed = b; });
+    if (this.calm) return;
+    grown.forEach((i, k) => { const it = this.items[i]; it.mode = 'intro'; it.t = 0; it.delay = 0.05 + k * 0.045; });
+    this.hitV = 0.5; this.edge = 0.8; this.punchV += 2.4; this.poke(2);
+  }
+  /** 這幾支箭的路變了：抖一下、亮一下 */
+  stir(ids: number[]) { for (const i of ids) { this.items[i].shake = 1; this.items[i].flash = 1; this.items[i].dirty = true; } this.poke(1.2); }
 
   setLocked(i: number, on: boolean) {
     const it = this.items[i];
@@ -778,11 +922,13 @@ export class Stage {
     this.poke();
   }
 
+  /** 開場朝向是哪一個四分之一圈；「回正」也回到這裡 */
+  private side = 0;
   /** 回到預設視角；立方體為三面可見的等角姿態 */
   home(smooth = true) {
     this.zoomT = 1; this.panTX = this.panTY = 0;
-    const v = this.isBox ? { yaw: this.near(-0.68), pitch: 0.56 } : { yaw: 0, pitch: 0 };
-    if (smooth) this.viewT = v; else { this.yaw = v.yaw; this.pitch = v.pitch; this.orient(); this.viewT = null; }
+    const v = this.isBox ? { yaw: this.near(YAW + this.side * Math.PI / 2), pitch: 0.56 } : { yaw: 0, pitch: 0 };
+    if (smooth) this.viewT = { ...v, soft: true }; else { this.yaw = v.yaw; this.pitch = v.pitch; this.orient(); this.viewT = null; }
     this.velX = this.velY = 0;
     this.poke();
   }
@@ -792,13 +938,17 @@ export class Stage {
   sense = 1; glide = true;
   private quality: 'auto' | 'save' | 'max' = 'auto';
   setGlass(a: number) { this.glass = a; this.haze(); this.poke(); }
-  setQuality(q: 'auto' | 'save' | 'max') { if (q === this.quality) return; this.quality = q; this.keepRes = false; this.trial = 0; this.slow = 0; if (this.W) this.resize(); }
-  drag(dx: number, dy: number) {
-    this.viewT = null; this.autoSpin = 0;
+  setQuality(q: 'auto' | 'save' | 'max') { if (q === this.quality) return; this.quality = q; this.until = 0; this.need = 8; this.trial = 0; this.slow = this.good = 0; if (this.W) this.resize(); }
+  /** first：剛超過拖曳門檻的那一段，分幾格補上，才不會突然跳一下 */
+  drag(dx: number, dy: number, first = false) {
+    this.viewT = null; this.autoSpin = 0; this.velX = this.velY = 0;
+    if (first && !this.calm) { this.oweX += dx; this.oweY += dy; } else this.shift(dx, dy);
+    this.poke();
+  }
+  private shift(dx: number, dy: number) {
     if (this.isBox) {
       const k = this.sense * 2.6 / (this.unit * this.zoom * Math.hypot(...this.dims()) * 0.5);
       this.turn(dx * k, dy * k);
-      this.velX = 0; this.velY = 0;
     } else if (this.zoomT > 1.02) {
       const px = this.worldH() / this.H;
       this.panX = this.panTX += dx * px; this.panY = this.panTY -= dy * px; this.clampPan();
@@ -806,7 +956,6 @@ export class Stage {
       this.tiltTX = Math.max(-0.3, Math.min(0.3, this.tiltTX + dx * 0.0018));
       this.tiltTY = Math.max(-0.3, Math.min(0.3, this.tiltTY + dy * 0.0018));
     }
-    this.poke();
   }
   release(vx: number, vy: number) {
     this.tiltTX = this.tiltTY = 0;
@@ -814,6 +963,8 @@ export class Stage {
     if (this.isBox) {
       const k = this.sense * 2.6 / (this.unit * this.zoom * Math.hypot(...this.dims()) * 0.5), c = (v: number) => Math.max(-14, Math.min(14, v * k));
       this.velX = c(vx); this.velY = c(vy);
+      // 會甩過頭就煞得早一點，剛好滑到底，不會撞牆急停
+      const room = Math.max(0.001, MAXP - Math.sign(this.velY) * this.pitch); this.dampY = this.calm ? GLIDE : Math.max(GLIDE, Math.abs(this.velY) / room);
     }
     this.poke();
   }
@@ -829,20 +980,21 @@ export class Stage {
   get view() { return { yaw: this.yaw, pitch: this.pitch }; }
   /** 鍵盤轉動：以固定角度平滑轉過去；平面放大時改為平移 */
   nudge(x: number, y: number) {
-    if (this.isBox) { const v = this.viewT ?? this.view; this.viewT = { yaw: v.yaw + x * Math.PI / 8, pitch: Math.max(-MAXP, Math.min(MAXP, v.pitch + y * 0.3)) }; this.velX = this.velY = 0; }
+    if (this.isBox) { const v = this.viewT ?? this.view; this.viewT = { yaw: v.yaw + x * Math.PI / 8, pitch: Math.max(-MAXP, Math.min(MAXP, v.pitch + y * 0.3)), soft: true }; this.velX = this.velY = 0; }
     else if (this.zoomT > 1.02) this.drag(-x * 60, -y * 60);
     this.poke();
   }
-  pinch(f: number, cx: number, cy: number) {
+  /** snap：手指捏合要即時跟手；滾輪一格一格來，交給每格的緩動 */
+  pinch(f: number, cx: number, cy: number, snap = true) {
     const old = this.zoomT;
     this.zoomT = Math.max(0.75, Math.min(this.maxZoom(), this.zoomT * f));
     if (!this.isBox) {
       const px = this.worldH() / this.H, k = this.zoomT / old;
       const x = (cx - this.W / 2) * px - this.baseX(), y = (this.H / 2 - cy) * px - this.baseY();
       this.panTX = x - (x - this.panTX) * k; this.panTY = y - (y - this.panTY) * k;
-      this.clampPan(); this.panX = this.panTX; this.panY = this.panTY;
+      this.clampPan(); if (snap) { this.panX = this.panTX; this.panY = this.panTY; }
     }
-    this.zoom = this.zoomT;
+    if (snap) this.zoom = this.zoomT;
     this.poke();
   }
   endPinch() { if (this.zoomT < 1) { this.zoomT = 1; this.panTX = this.panTY = 0; } this.poke(); }
@@ -858,7 +1010,10 @@ export class Stage {
   }
 
   /** 螢幕座標 → 最近的箭。容許手指偏差約 26px，直接命中永遠優先。 */
-  pick(x: number, y: number): number {
+  /** 放手後還在快速滑行 */
+  get spinning() { return Math.hypot(this.velX, this.velY) > 1.5; }
+  /** strict：只認直接點在箭身上的 */
+  pick(x: number, y: number, strict = false): number {
     if (!this.level) return -1;
     this.sync();
     const rc = new Raycaster();
@@ -882,9 +1037,9 @@ export class Stage {
         if (tn > tf || this.broken.has(l * 6 + f0)) continue;
         hit = o.clone().addScaledVector(d, tn); face = f0; lay = l;
       }
-      if (!hit) return -1;
+      if (!hit) return strict ? -1 : this.nearest(x, y);
     }
-    const tol = Math.max(0.6, Math.min(1.25, 26 / this.cellPx));
+    const tol = strict ? 0.3 : Math.max(0.6, Math.min(1.25, 26 / this.cellPx));
     let best = -1, bd = tol;
     const fr: Frame = { p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] };
     const fn = DIRS[face];
@@ -897,6 +1052,20 @@ export class Stage {
         if (fr.n[0] * fn[0] + fr.n[1] * fn[1] + fr.n[2] * fn[2] < 0.6) continue;
         const q = Math.hypot(fr.p[0] - hit!.x, fr.p[1] - hit!.y, fr.p[2] - hit!.z) - (s > it.track.body - 0.15 ? 0.1 : 0);
         if (q < bd) { bd = q; best = i; }
+      }
+    });
+    return best >= 0 || strict ? best : this.nearest(x, y);
+  }
+  /** 手指落在方塊外或稜線另一側：改用螢幕上的距離，26 px 內最近的那支 */
+  private nearest(x: number, y: number): number {
+    if (!this.isBox) return -1;
+    const fr: Frame = { p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] }, v = new Vector3(), n = new Vector3(), eye = this.cam.position; let best = -1, bd = 26;
+    this.items.forEach((it, i) => {
+      if (!onBoard(it) || this.covered(i)) return;
+      for (let s = -0.1; s <= it.track.body + TIP; s += 0.12) {
+        it.track.at(s, fr); v.set(...fr.p).applyMatrix4(this.spin.matrixWorld);
+        if (n.set(...fr.n).transformDirection(this.spin.matrixWorld).dot(v.clone().sub(eye).normalize()) > -0.12) continue; // 背對鏡頭
+        v.project(this.cam); const q = Math.hypot((v.x + 1) / 2 * this.W - x, (1 - v.y) / 2 * this.H - y); if (q < bd) { bd = q; best = i; }
       }
     });
     return best;
@@ -914,18 +1083,24 @@ export class Stage {
     seq.forEach((c, k) => this.show.setX(this.dotOf.get(c)!, t0 + when(k + 0.4)));
     this.show.needsUpdate = true;
     it.back = o.back; it.streak = o.streak ?? 1; it.exited = false; it.dim = 0; it.t = 0; it.delay = wait; it.mode = 'wait'; it.dirty = true;
-    if (this.folds.length) {
-      // 沒有別的箭要從這裡翻過去了，路標就收掉
+    if (this.folds.length || this.bends.size) {
+      // 沒有別的箭要從這裡翻過去、轉過去了，路標就收掉
       const at = this.tiles!.geometry.getAttribute('aOut') as BufferAttribute, ids = this.tiles!.geometry.getAttribute('aId');
-      this.folds.forEach((f, k) => f.users.forEach((u, side) => { if (u.delete(i) && !u.size) for (let v = 0; v < ids.count; v++) if (ids.getX(v) === k) at.setComponent(v, side, t0 + 0.25); })); at.needsUpdate = true;
+      this.folds.forEach((f, k) => f.users.forEach((u, side) => { if (u.delete(i) && !u.size) for (let v = 0; v < ids.count; v++) if (ids.getX(v) === k) at.setComponent(v, side, t0 + 0.25); }));
+      this.bends.forEach((u, c) => { if (u.delete(i) && !u.size) for (let v = 0; v < ids.count; v++) if (ids.getX(v) === BEND - c) at.setXY(v, t0 + 0.25, t0 + 0.25); }); at.needsUpdate = true;
     }
     if (this.hint === i) this.hint = -1;
     this.setHold(null); this.poke();
   }
   private liftoff(i: number) {
-    this.items[i].mode = 'fly'; this.heat++;
-    // 後座力：方塊往反方向輕輕一頓；連發時收斂
-    if (!this.calm) { this.offV.addScaledVector(this.exitDir(i), -this.fit * 2.7 / (1 + this.heat * 0.4)); this.punchV += 1.1 / (1 + this.heat * 0.6); if (this.level?.topo.lay) this.hitV = Math.max(this.hitV, 0.16); }
+    this.items[i].mode = 'fly'; this.items[i].kicked = false; this.heat++;
+    if (!this.calm && this.level?.topo.lay) this.hitV = Math.max(this.hitV, 0.16);
+  }
+  /** 後座力：箭往後縮完、彈出去的那一刻，方塊往反方向一頓；箭越長越重，連發時收斂 */
+  private recoil(i: number) {
+    if (this.calm) return;
+    const w = Math.max(0.85, Math.min(1.35, Math.sqrt(this.items[i].track.body / 4))) / (1 + 0.4 * this.heat ** 2);
+    this.offV.addScaledVector(this.exitDir(i), -this.fit * 7.8 * w); this.punchV -= 2.3 * w;
   }
   private exitDir(i: number) { const f: Frame = { p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] }; this.items[i].track.at(this.items[i].track.exit + 1, f); return new Vector3(...f.t).applyQuaternion(this.spin.quaternion); }
   bump(i: number, k: number, by: number) {
@@ -948,10 +1123,12 @@ export class Stage {
     this.bits.add({ p: p.clone(), c: new Color(this.arrowColor(i)).lerp(WHITE, 0.75), max: 0.16, size: 0.24, grow: 0.6, a: 1 });
     if (this.calm) return;
     for (let k = 0; k < 8; k++) {
-      const a = (k / 7 - 0.5) * 2.6 + (Math.random() - 0.5) * 0.25, sp = 5.5 + Math.random() * 3;
-      this.bits.add({ p: p.clone(), v: side.clone().multiplyScalar(Math.sin(a) * sp).addScaledVector(t, -Math.cos(a) * sp * 0.7).addScaledVector(up, 1 + Math.random() * 1.5), c, max: 0.26 + Math.random() * 0.1, size: 0.06, long: 3.8, a: 1, drag: 9 });
+      const a = (k / 7 - 0.5) * 2.6 + (Math.random() - 0.5) * 0.25, sp = 9 + Math.random() * 5;
+      this.bits.add({ p: p.clone(), v: side.clone().multiplyScalar(Math.sin(a) * sp).addScaledVector(t, -Math.cos(a) * sp * 0.7).addScaledVector(up, 1 + Math.random() * 1.5), c, max: 0.34 + Math.random() * 0.1, size: 0.075, long: 3.8, a: 1, drag: 9 });
     }
-    this.offV.addScaledVector(t.applyQuaternion(this.spin.quaternion), this.fit * 2.2); this.stopT = 0.045; this.quake = Math.max(this.quake, 0.28);
+    // 整顆沿撞擊方向被頂開；正對鏡頭撞就左右震
+    t.applyQuaternion(this.spin.quaternion); this.offV.addScaledVector(t, this.fit * 6); this.stopT = 0.07; this.quake = Math.max(this.quake, 0.5);
+    this.quakeDir.set(t.x, t.y, 0); if (this.quakeDir.length() < 0.05) this.quakeDir.set(1, 0, 0); this.quakeDir.normalize();
   }
   /** 光尾與煙的顏色：深色主題上的亮箭往白提亮，深色的箭保持原色才看得見 */
   private airy(c: Color, k: number) { return c.clone().lerp(WHITE, this.theme.dark && c.g * 0.7 + c.r * 0.25 > 0.12 ? k : 0.05); }
@@ -993,7 +1170,7 @@ export class Stage {
   private aim() {
     const l = this.sizes.findIndex((_, k) => [0, 1, 2, 3, 4, 5].some(f => !this.broken.has(k * 6 + f)));
     // 外層剩的箭還要看得到，所以只有整層打完才靠近
-    this.spanT = this.sizes[l < 0 ? this.sizes.length - 1 : l] ?? 1;
+    this.spanT = this.gem?.awake ? 3 : this.sizes[l < 0 ? this.sizes.length - 1 : l] ?? 1;
     if (l > 0) this.spanT += 0.6;
   }
   /** Boss 戰：這一面的外殼由中央往外一格格揭開，邊框亮一下 */
@@ -1011,12 +1188,18 @@ export class Stage {
   crackShell(k: number) { this.crackT = k; this.poke(1); }
   /** 核心在畫面上的中心與半徑 */
   coreSpot() { const o = this.worldToScreen([0, 0, 0]); return { x: o.x, y: o.y, r: 1.25 * this.fit * this.H / this.worldH() * this.zoom }; }
+  /** Boss 快出手了：先縮緊蓄力 */
+  brace(on: boolean) { const k = on && !this.calm ? 1 : 0; if (k !== this.braceT) { this.braceT = k; this.poke(); } }
   /** Boss 反擊：整顆往前一頂 */
-  lash() { this.poke(1); if (this.calm) return; this.halo(5.5, this.theme.bad); this.slam(0.07, 0, 0.6, 6); }
+  lash() { this.poke(1); if (this.calm) return; this.halo(5.5, this.theme.bad); this.slam(0.07, 0, 0.8, 16); }
   /** 重擊：定格 stop 秒、閃白 hit、震動、往鏡頭一頂 */
-  private slam(stop: number, hit: number, quake: number, punch: number) { this.stopT = stop; this.hitV = Math.max(this.hitV, hit); this.quake = Math.max(this.quake, quake); this.punchV += punch; }
+  private slam(stop: number, hit: number, quake: number, punch: number) { this.stopT = stop; this.hitV = Math.max(this.hitV, hit); this.quakeDir.set(1, 0, 0); this.quake = Math.max(this.quake, quake); this.punchV += punch; }
   /** 反擊成功：Boss 整顆被打得一縮，盪開一圈光 */
   counter() { this.poke(1.2); if (this.calm) return; this.halo(this.spanT * 1.2); this.edge = 0.85; this.slam(0.11, 1, 0.4, -5); }
+  /** 只震動 */
+  quakeBy(w: number) { if (this.calm) return; this.quakeDir.set(1, 0, 0); this.quake = Math.max(this.quake, w); this.stopT = Math.max(this.stopT, 0.05 + w * 0.05); this.poke(1); }
+  /** 改路：整顆喀地一扭 */
+  counterless() { this.poke(1); if (this.calm) return; this.halo(this.spanT * 1.1); this.edge = 0.8; this.slam(0.06, 0.4, 0.25, 2.6); }
   /** Boss 張開護盾 */
   guard(on: boolean) { this.guardT = on ? 1 : 0; this.poke(1); if (on && !this.calm) this.punchV += 1.8; }
   /** 殼全破了，核心現身 */
@@ -1037,18 +1220,22 @@ export class Stage {
   crackCore(n: number, last: boolean) {
     this.gem!.crack(n); if (last) this.gem!.blow(); this.poke(1.5);
     if (this.calm) return;
-    this.halo(last ? 5.5 : 1.8 + n * 0.5);
+    this.halo(last ? 5.5 : 1.8 + n * 0.5); if (last) this.slowT = SLOW;
     this.slam(last ? 0.2 : 0.1, 0, last ? 0.6 : 0.36, last ? 6 : -4.5); if (!last) this.velX += 1.2;
   }
   /** 連擊：邊框隨連擊數一路變亮，每放一支再閃一下；sec 秒沒接上就暗掉；up 為剛升級，盪開一圈細光 */
   combo(glow: number, sec: number, up: boolean) {
-    this.edgeT = 0.75 * glow; this.edgeHold = sec; if (glow && !this.calm) this.edge = Math.max(this.edge, this.edgeT + 0.12); this.poke(sec);
+    this.edgeT = 0.75 * glow; this.edgeHold = sec; if (glow && !this.calm) this.edge = Math.max(this.edge, this.edgeT + 0.12); this.poke(); // 倒數在 springs() 裡走，時間到會自己醒來淡出
     if (!up || this.calm) return;
     this.halo(this.isBox ? this.spanT * 1.15 : Math.max(...this.dims()) * 0.62); this.punchV += 0.9;
   }
   wiggle(i: number) { this.items[i].shake = 1; this.poke(0.8); }
   setHint(i: number) { this.hint = i; this.poke(); }
   private selFold(k: number) { return k < 0 ? -9 : k; }
+  /** 連動的兩支一起亮；空的就是沒有 */
+  private pair: number[] = [];
+  private bends = new Map<number, Set<number>>();
+  setPair(ids: number[]) { if (ids.join() === this.pair.join()) return; for (const i of [...this.pair, ...ids]) if (this.items[i]) this.items[i].dirty = true; this.pair = ids; this.poke(0.3); }
   setHold(h: { i: number; blocked: number; k?: number } | null) {
     if (this.hold && this.hold.i !== h?.i) this.items[this.hold.i].dirty = true;
     this.hold = h ? { ...h, t: this.clock } : null;
@@ -1096,15 +1283,24 @@ export class Stage {
     const v = this.viewT ?? this.view, q = new Quaternion().setFromAxisAngle(X, v.pitch).multiply(new Quaternion().setFromAxisAngle(Y, v.yaw));
     return this.items.some((it, i) => onBoard(it) && !this.covered(i) && this.level!.arrows[i].cells.some(c => new Vector3(...DIRS[this.level!.topo.nor[c]]).applyQuaternion(q).z > 0.25));
   }
-  /** 把某支箭的箭頭轉到／移到畫面中央 */
-  focus(i: number) {
-    const t = this.level!.topo, a = this.level!.arrows[i], c = a.cells[a.cells.length - 1];
+  /** 正在自己轉到另一面 */
+  get turning() { return !!this.viewT; }
+  /** 這一格（轉完之後）會不會在正面 */
+  facing(cell: number): boolean {
+    if (!this.isBox) return true;
+    const v = this.viewT ?? this.view, q = new Quaternion().setFromAxisAngle(X, v.pitch).multiply(new Quaternion().setFromAxisAngle(Y, v.yaw));
+    return new Vector3(...DIRS[this.level!.topo.nor[cell]]).applyQuaternion(q).z > 0.25;
+  }
+  /** 把某支箭的箭頭轉到／移到畫面中央；給了格子就改看那一格 */
+  focus(i: number, at?: number) {
+    const t = this.level!.topo, a = this.level!.arrows[i], c = at ?? a.cells[a.cells.length - 1];
     if (this.isBox) {
       const n = new Vector3(...DIRS[t.nor[c]]).applyQuaternion(this.rot);
       if (n.z > 0.62) return;
       const l = DIRS[t.nor[c]];
-      if (l[1]) this.viewT = { yaw: this.yaw, pitch: l[1] * 1.0 };
-      else { const a = -Math.atan2(l[0], l[2]), p = this.near(a + 0.35), q = this.near(a - 0.35); this.viewT = { yaw: Math.abs(p - this.yaw) < Math.abs(q - this.yaw) ? p : q, pitch: 0.42 }; }
+      if (l[1]) this.viewT = { yaw: this.yaw, pitch: l[1] * 1.0, soft: true };
+      else { const a = -Math.atan2(l[0], l[2]), p = this.near(a + 0.35), q = this.near(a - 0.35); this.viewT = { yaw: Math.abs(p - this.yaw) < Math.abs(q - this.yaw) ? p : q, pitch: 0.42, soft: true }; }
+      if (at !== undefined && this.calm) { this.yaw = this.viewT!.yaw; this.pitch = this.viewT!.pitch; this.orient(); this.viewT = null; } // 減少動態：直接換到那一面
       this.velX = this.velY = 0;
     } else if (this.zoomT > 1.02) {
       const f = this.fit * this.zoomT;
@@ -1123,10 +1319,10 @@ export class Stage {
   }
 
   private sync() {
-    const f = this.fit * this.zoom * this.morph * (1 + this.lift);
+    const f = this.fit * this.zoom * this.swell * (1 + this.lift);
     this.root.position.set(this.panX + this.baseX(), this.panY + this.baseY(), 0).add(this.off);
-    if (this.quake > 0) this.root.position.x += Math.sin(this.clock * 95) * this.quake * this.fit * 0.16;
-    this.root.scale.setScalar(f * (1 + this.punch * 0.05));
+    if (this.quake > 0) this.root.position.addScaledVector(this.quakeDir, Math.sin(this.quakeT * 95) * this.quake * this.fit * 0.16);
+    this.root.scale.setScalar(f * (1 + this.punch * 0.05 - this.braceV * 0.05) * (1 + 0.85 * this.cine));
     if (this.isBox) this.spin.quaternion.copy(this.rot);
     else this.spin.rotation.set(this.tiltY, this.tiltX, 0);
     this.root.updateMatrixWorld(true);
@@ -1136,8 +1332,16 @@ export class Stage {
   /** 有實際畫出一幀才回傳 true；靜止時不耗電 */
   frame(dt: number): boolean {
     if (!this.level || !this.theme || this.cold) return false;
-    const real = dt; dt = Math.min(dt, 0.05);
-    if (this.stopT > 0) { this.stopT -= dt; dt *= 0.04; } // 定格：重擊的瞬間整個場景停一下
+    const wall = dt; dt = Math.min(dt, 0.05);
+    // 定格：重擊的瞬間方塊與箭停一下，火花、光環與被撞的箭照走（fdt），停住時才有東西可看
+    const stop = this.stopT > 0, raw = dt; this.quakeT += dt;
+    if (stop) { this.stopT -= dt; dt *= 0.04; }
+    else if (this.slowT > 0) {
+      // 核心爆開後放慢，再平滑回到正常速度；中途離開這一局就算了
+      this.slowT = this.gem?.bursting ? this.slowT - dt : 0;
+      dt *= 0.28 + 0.72 * (1 - Math.max(0, this.slowT) / SLOW) ** 2;
+    }
+    const fdt = stop ? raw : dt;
     this.clock += dt; this.wake -= dt;
 
     let busy = false;
@@ -1149,21 +1353,29 @@ export class Stage {
     if (this.tween && this.tween.to !== this.viewT) { this.tween = null; this.lift = 0; }
     if (this.tween) {
       // 歸位：快起慢停；翻面：從靜止起步，載入那一下的卡頓才不會看到跳格
-      const w = this.tween, u = Math.min(1, (w.t += w.still ? real : dt) / w.sec), e = 1 - (1 - u) ** 3 * (w.still ? 1 : 1 + 3 * u);
+      this.oweX = this.oweY = this.turnX = this.turnY = 0; const w = this.tween, u = Math.min(1, (w.t += w.still ? wall : dt) / w.sec), e = 1 - (1 - u) ** 3 * (w.still ? 1 : 1 + 3 * u);
       this.yaw = w.yaw + (w.to.yaw - w.yaw) * e; this.pitch = w.pitch + (w.to.pitch - w.pitch) * e; this.lift = w.lift * 4 * u * (1 - u); this.orient(); busy = true;
       if (u >= 1) { this.tween = this.viewT = null; if (w.lift) this.land(); }
     } else if (this.viewT) {
-      const e = 1 - Math.exp(-dt * 6), v = this.viewT;
-      this.yaw += (v.yaw - this.yaw) * e; this.pitch += (v.pitch - this.pitch) * e;
+      const v = this.viewT; this.oweX = this.oweY = 0;
+      if (v.soft && !this.calm) {
+        // 臨界阻尼：從零起步、不過頭
+        const w = 11, k = Math.exp(-w * dt), a = this.yaw - v.yaw, b = this.pitch - v.pitch, p = (this.turnX + w * a) * dt, q = (this.turnY + w * b) * dt;
+        this.yaw = v.yaw + (a + p) * k; this.pitch = v.pitch + (b + q) * k; this.turnX = (this.turnX - w * p) * k; this.turnY = (this.turnY - w * q) * k;
+      } else { const e = 1 - Math.exp(-dt * 6); this.yaw += (v.yaw - this.yaw) * e; this.pitch += (v.pitch - this.pitch) * e; }
       if (Math.abs(v.yaw - this.yaw) + Math.abs(v.pitch - this.pitch) < 0.002) { this.yaw = v.yaw; this.pitch = v.pitch; this.viewT = null; }
       this.orient(); busy = true;
+    } else this.turnX = this.turnY = 0;
+    if (this.oweX || this.oweY) {
+      const e = Math.abs(this.oweX) + Math.abs(this.oweY) < 0.05 ? 1 : 1 - Math.exp(-dt * 24), x = this.oweX * e, y = this.oweY * e;
+      this.oweX -= x; this.oweY -= y; this.shift(x, y); busy = true;
     }
-    busy = this.springs(dt) || busy;
-    if (Math.abs(this.velX) + Math.abs(this.velY) > 0.02) { this.turn(this.velX * dt, this.velY * dt); const k = Math.exp(-dt * 3.6); this.velX *= k; this.velY *= k; busy = true; }
+    busy = this.springs(dt) || busy; if (this.cut || this.cine) busy = this.film(dt) || busy;
+    if (Math.abs(this.velX) + Math.abs(this.velY) > 0.02) { const k = Math.exp(-dt * this.dampY); this.turn(this.velX * dt, this.velY * (1 - k) / this.dampY); this.velX *= Math.exp(-dt * GLIDE); this.velY *= k; busy = true; }
     if (this.autoSpin && this.isBox && !this.viewT) { this.spinV += (this.autoSpin - this.spinV) * (1 - Math.exp(-dt * 3)); this.turn(this.spinV * dt, 0); busy = true; } else this.spinV = 0;
     if (this.fade) { this.fade.t += dt; this.dye(); busy = true; }
     let shrink = 1;
-    if (this.outT >= 0) { this.outT += real; const u = Math.min(1, this.outT / this.outSec); shrink = (1 - u) ** 1.5; this.pop = shrink; busy = true; }
+    if (this.outT >= 0) { this.outT += wall; const u = Math.min(1, this.outT / this.outSec); shrink = (1 - u) ** 1.5; this.pop = shrink; busy = true; }
     else if (this.pop < 1) { this.pop = Math.min(1, this.pop + dt * 3 * this.pace); busy = true; }
     this.dMat.uniforms.uPop.value = this.pop; if (this.tiles) (this.tiles.material as ShaderMaterial).uniforms.uPop.value = this.pop;
 
@@ -1175,11 +1387,11 @@ export class Stage {
       if (it.mode === 'gone') { if (it.dirty) { this.arrows.hide(i); it.dirty = false; busy = true; } continue; }
       let shift = 0, scale = 1, side = 0;
       const beat = this.calm ? 0.5 : 0.5 + 0.5 * Math.sin(this.clock * 5);
-      const target = this.hold?.i === i ? 0.75 : this.hold?.blocked === i ? -0.75 : this.hint === i ? 0.3 + 0.6 * beat : this.picking && !it.dim ? 0.12 + 0.35 * beat : 0;
+      const target = this.hold?.i === i ? 0.75 : this.hold?.blocked === i ? -0.75 : this.hint === i ? 0.3 + 0.6 * beat : this.picking && !it.dim ? 0.12 + 0.35 * beat : this.pair.includes(i) ? 0.55 : 0;
       if (it.glow !== target) { it.glow += (target - it.glow) * Math.min(1, dt * 20); if (Math.abs(it.glow - target) < 0.01) it.glow = target; it.dirty = true; }
       if (this.hold?.i === i || this.hint === i || (this.picking && !it.dim)) busy = true;
       if (it.flash > 0) { it.flash = Math.max(0, it.flash - dt * 3.2); it.dirty = true; }
-      if (it.jolt > 0) { it.jolt = Math.max(0, it.jolt - dt / T_BLOCK); it.dirty = true; }
+      if (it.jolt > 0) { it.jolt = Math.max(0, it.jolt - fdt / T_BLOCK); it.dirty = true; }
       if (!it.locked && it.lock > 0) { it.lock = this.calm ? 0 : Math.max(0, it.lock - dt / T_LOCK); it.dirty = true; }
       if (it.shake > 0) { it.shake = Math.max(0, it.shake - dt * 2.6); side = Math.sin(it.shake * 26) * 0.09 * it.shake; it.dirty = true; }
       if (it.mode === 'intro') {
@@ -1201,8 +1413,9 @@ export class Stage {
       }
       if (it.mode === 'fly') {
         it.t += dt; it.dirty = true;
+        if (!it.kicked && it.t >= T_PULL) { it.kicked = true; this.recoil(i); }
         shift = travel(it.t);
-        if (!it.exited && it.track.body + shift > it.track.exit) { it.exited = true; it.track.at(it.track.exit, this.fr); const p: V3 = [...this.fr.p]; this.puff(p, [...this.fr.t], this.arrowColor(i)); this.ev.onExit(i, p); }
+        if (!it.exited && it.track.body + shift > it.track.exit) { it.exited = true; it.track.at(it.track.exit, this.fr); const p: V3 = [...this.fr.p]; this.puff(p, [...this.fr.t], this.arrowColor(i)); this.ev.onExit(i, p, this.heat); }
         if (shift > it.track.exit + 19) { it.mode = 'gone'; continue; }
         if (!this.calm) {
           const k = Math.min(1, (it.streak - 1) / 6), dim = 1 / (1 + this.heat * 0.12), c = this.airy(it.color, 0.22 + 0.2 * k);
@@ -1211,9 +1424,12 @@ export class Stage {
       } else if (it.mode === 'bump') {
         it.t += dt; it.dirty = true;
         const tin = when(it.hitAt);
-        if (it.t < tin) shift = travel(it.t);
-        else {
-          if (!it.hitDone) { it.hitDone = true; this.impact(i); this.ev.onHit(i, it.by); }
+        if (it.t < tin) {
+          shift = travel(it.t);
+          if (!this.calm && it.t > T_PULL) this.trails.add(it, this.airy(it.color, 0.22), this.skin.w * 1.05, this.skin.h * 0.5, 0.17, 0.55, eye, this.fr);
+        } else {
+          // 退回剛碰到的那一刻，箭尖貼著對方才定格
+          if (!it.hitDone) { it.hitDone = true; it.t = tin; this.impact(i); this.ev.onHit(i, it.by); }
           // 彈回原位，帶一點過衝
           const u = Math.min(1, (it.t - tin) / (0.3 + it.hitAt * 0.03));
           shift = it.hitAt * (1 - u) ** 2 * Math.cos(u * 4.2);
@@ -1228,34 +1444,36 @@ export class Stage {
 
     if (this.hold && this.clock - this.hold.t > 0.07) { this.drawGuide(); busy = true; }
     const hurry = this.outT >= 0 ? 5 : 1; // 換關時碎片與光圈快點散掉，不會被硬切
-    if (this.bits.busy) { this.bits.step(dt * hurry); busy = true; }
-    if (this.rings.busy) { this.rings.step(dt * hurry); busy = true; }
+    if (this.bits.busy) { this.bits.step(fdt * hurry); busy = true; }
+    if (this.rings.busy) { this.rings.step(fdt * hurry); busy = true; }
     if (this.gem?.busy) { this.gem.step(dt, this.calm); busy = true; }
     if (this.panels?.busy) { this.panels.step(dt); busy = true; }
+    if (this.orbs?.busy) { this.orbs.step(dt); busy = true; }
 
-    if (!busy && this.wake <= 0) return false;
+    if (!busy && this.wake <= 0) { this.slow = Math.max(0, this.slow - wall); return false; }
+    this.adapt(wall); // 要在畫之前：改尺寸會清空畫布，畫完才改那一格就是空的
     this.dMat.uniforms.uTime.value = this.clock; if (this.tiles) (this.tiles.material as ShaderMaterial).uniforms.uTime.value = this.clock;
     this.sync(); this.arrows.flush();
     this.renderer.render(this.scene, this.cam);
-    this.adapt(dt);
     return true;
   }
 
   /** Boss 落定：一沉、一震，盪開一圈細光 */
   private land() { this.punchV = -3.2; this.quake = Math.max(this.quake, 0.3); this.halo(this.spanT * 1.15); this.onLand(); }
   /** 臨界阻尼：靜止起步、約 0.4 秒到位、不過頭 */
-  private damp(x: number, v: number, to: number, dt: number): [number, number] { const w = 14, y = x - to, k = Math.exp(-w * dt), q = (v + w * y) * dt; return [to + (y + q) * k, (v - w * q) * k]; }
+  private damp(x: number, v: number, to: number, dt: number, w = 14): [number, number] { const y = x - to, k = Math.exp(-w * dt), q = (v + w * y) * dt; return [to + (y + q) * k, (v - w * q) * k]; }
 
   /** 後座力、縮放彈跳、震動、核心光、面光的衰減；全部靜止時回傳 false */
   private springs(dt: number): boolean {
     const st = 260, dp = 20;
     this.offV.addScaledVector(this.off, -st * dt).multiplyScalar(Math.exp(-dp * dt)); this.off.addScaledVector(this.offV, dt);
     this.punchV = (this.punchV - this.punch * 200 * dt) * Math.exp(-13 * dt); this.punch += this.punchV * dt * 4;
+    if (this.braceV !== this.braceT) { this.braceV += (this.braceT - this.braceV) * (1 - Math.exp(-dt * (this.braceT ? 30 : 26))); if (Math.abs(this.braceT - this.braceV) < 0.004) this.braceV = this.braceT; }
     this.quake = Math.max(0, this.quake - dt * 3.2); this.heat *= Math.exp(-dt * 2.5);
-    let on = this.quake > 0, slid = false;
-    for (const k of SIDES) if (this.insets[k] !== this.insT[k]) { [this.insets[k], this.insV[k]] = this.damp(this.insets[k], this.insV[k], this.insT[k], dt); if (Math.abs(this.insets[k] - this.insT[k]) < 0.25 && Math.abs(this.insV[k]) < 8) { this.insets[k] = this.insT[k]; this.insV[k] = 0; } slid = true; }
+    let on = this.quake > 0 || this.braceV !== this.braceT, slid = false;
+    for (const k of SIDES) if (this.insets[k] !== this.insT[k]) { [this.insets[k], this.insV[k]] = this.damp(this.insets[k], this.insV[k], this.insT[k], dt, this.insW); if (Math.abs(this.insets[k] - this.insT[k]) < 0.25 && Math.abs(this.insV[k]) < 8) { this.insets[k] = this.insT[k]; this.insV[k] = 0; } slid = true; }
     if (slid) { this.refit(); on = true; }
-    if (this.morph !== 1) { [this.morph, this.morphV] = this.damp(this.morph, this.morphV, 1, dt); if (Math.abs(this.morph - 1) < 0.001 && Math.abs(this.morphV) < 0.02) { this.morph = 1; this.morphV = 0; } on = true; }
+    if (this.swell !== 1) { [this.swell, this.swellV] = this.damp(this.swell, this.swellV, 1, dt); if (Math.abs(this.swell - 1) < 0.001 && Math.abs(this.swellV) < 0.02) { this.swell = 1; this.swellV = 0; } on = true; }
     if (this.off.length() + this.offV.length() * 0.02 > this.fit * 0.003) on = true; else { this.off.set(0, 0, 0); this.offV.set(0, 0, 0); }
     if (Math.abs(this.punch) + Math.abs(this.punchV) * 0.05 > 0.004) on = true; else this.punch = this.punchV = 0;
     if (Math.abs(this.coreT - this.coreLv) > 0.003) { this.coreLv += (this.coreT - this.coreLv) * Math.min(1, dt * 5); on = true; }
@@ -1273,25 +1491,31 @@ export class Stage {
       if (this.sweep[k]) { this.sweep[k] += dt * (this.outT >= 0 ? 6 : 1) * (this.sweep[k] < 0 ? 0.6 : 1.35); if (this.sweep[k] >= 1) this.sweep[k] = 0; sw[i] = Math.max(0, this.sweep[k]); on = true; }
       if (op[i] !== this.openT[k]) { op[i] += Math.sign(this.openT[k] - op[i]) * Math.min(Math.abs(this.openT[k] - op[i]), dt * 1.4); on = true; }
     }
-    (this.core.material as ShaderMaterial).uniforms.uA.value = (this.theme.dark ? 0.3 : 0.2) * this.coreLv;
+    (this.core.material as ShaderMaterial).uniforms.uA.value = (this.theme.dark ? 0.3 : 0.2) * this.coreLv; this.core.visible = this.isBox && this.coreLv > 0.003; // 透明度 0 就別畫，它是面積最大的一層
     return on;
   }
 
-  /** 連續掉幀就降解析度，不犧牲流暢度 */
-  private adapt(dt: number) {
-    if (this.quality !== 'auto' || ++this.frames < 40) return;
-    this.dtAvg += (dt - this.dtAvg) * 0.05;
+  private settle = 0; private until = 0; private good = 0; private need = 8;
+  /** 現在的解析度倍率，給 FPS 顯示用 */
+  get res() { return this.dpr; }
+  /** 底線是 60 fps。slow 累計比 57 fps 多花掉的時間：背景先讓，還不夠才分兩段降到七成；順了 need 秒升一段，撐不住就隔三倍久再試。wall 是真實經過的秒數 */
+  private adapt(wall: number) {
+    const now = performance.now(); if (this.quality !== 'auto' || wall > 0.25 || ++this.frames < 40 || now < this.settle) return;
+    this.dtAvg += (wall - this.dtAvg) * 0.05;
+    const full = this.fullDpr(), step = [full, full * 0.84, full * 0.7].map((v, i) => (i && v < 1.1 ? 1 : v)), at = step.findIndex(v => v <= this.dpr + 0.01), set = (i: number) => { this.dpr = step[i]; this.slow = this.good = 0; this.applySize(); };
+    const next = step.findIndex(v => v < this.dpr - 0.01);
     if (this.trial > 0) {
-      // 省電模式或 30 Hz 螢幕降了也不會變快，那就把畫質還回去
-      if (--this.trial === 0 && this.dtAvg > this.dtWas * 0.85) { this.keepRes = true; this.dpr = this.fullDpr(); this.applySize(); }
+      // 降一段沒變快可能只是還跨不過螢幕更新的門檻，再降一段看看；到底了還是沒用（省電模式、30 Hz），就把畫質還回去，一分鐘內不再試
+      if (--this.trial === 0 && this.dtAvg > this.dtWas * 0.93) { if (next > 0) { this.trial = 90; set(next); } else { this.until = now + 6e4; set(0); } }
       return;
     }
-    if (this.keepRes) return;
-    this.slow += dt > 0.0235 ? 1 : -0.6;
-    this.slow = Math.max(0, this.slow);
-    if (this.slow > 24 && this.relief()) this.slow = 0;
-    const low = Math.max(1, this.fullDpr() * 0.7);
-    if (this.slow > 60 && this.dpr > low) { this.dpr = low; this.slow = 0; this.dtWas = this.dtAvg; this.trial = 90; this.applySize(); }
+    const lost = Math.min(0.05, Math.max(0, wall - 1 / 57)); this.slow = Math.max(0, this.slow + lost - wall * 0.05);
+    this.good = lost > 0.004 ? Math.max(0, this.good - wall * 4) : this.good + wall;
+    if (at > 0 && this.good > this.need) { this.need = Math.min(120, this.need * 3); set(at - 1); return; }
+    if (at <= 0 && this.good > 60) this.need = 8;
+    if (now < this.until) { this.slow = 0; return; }
+    if (this.slow > 0.15 && this.relief()) this.slow = 0;
+    if (this.slow > 0.4 && next > 0) { this.dtWas = this.dtAvg; this.trial = 90; set(next); }
   }
   private drawGuide() {
     const h = this.hold!, it = this.items[h.i], tk = it.track;

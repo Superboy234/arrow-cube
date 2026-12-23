@@ -3,18 +3,18 @@
 // 每首歌各有自己的和聲、旋律、音色與鼓組，分層隨清盤進度疊加；另有一個 remix（代號加 _r）：原曲編曲照舊，再疊上新的聲部。
 // 每支箭飛出去的音高沿著當下的和弦音往上爬，所以連續解題時，玩家其實是在幫配樂彈主旋律。
 
+import type { Play, Tune } from './core/chart.ts';
 import { rng } from './core/rng.ts';
 
 /** 進輪播的歌，也是旅程換歌的順序 */
 export const SONG_IDS = ['noon', 'soda', 'prism', 'edge', 'pixel', 'plane', 'skyline', 'drive', 'rain', 'shore', 'bazaar', 'wheat', 'orbit'] as const;
 export type SongId = (typeof SONG_IDS)[number];
 /** 只在 Boss 戰播，不進輪播 */
-export const BOSS_IDS = ['boss', 'whitenight', 'overload'] as const;
+export const BOSS_IDS = ['boss', 'whitenight', 'overload', 'lantern', 'abyss', 'masquerade', 'stampede', 'circuit', 'comet'] as const;
 export type BossId = (typeof BOSS_IDS)[number];
-/** 還沒有 remix 的歌 */
-export const PLAIN_IDS = ['prism', 'skyline'] as const;
-export type RemixId = Exclude<SongId, (typeof PLAIN_IDS)[number]>;
-export type TrackId = SongId | `${RemixId}_r` | BossId; // remix 的代號是原曲加 _r
+/** Boss 戰的三個階段：外層、最後一層、核心 */
+export type Phase = 0 | 1 | 2;
+export type TrackId = SongId | BossId | `${SongId | BossId}_r`; // remix 的代號是原曲加 _r
 /** 每小節：和弦、低音、旋律 [十六分音符位置, MIDI 音高] */
 interface Bar { c: number[]; b: number; m: [number, number][]; /** 後半小節換的和弦與低音 */ half?: { c: number[]; b: number } }
 /** 旋律處理：0 原樣、1 加和聲、2 休息（分散和弦接手）、3 低八度 */
@@ -23,6 +23,8 @@ interface Song {
   bpm: number; steps: number; swing: number; seed: number;
   /** 各八小節的段落，以及演奏順序 [段落, 旋律處理, 升幾個半音] */
   parts: Bar[][]; form: [number, Mode, number?][];
+  /** Boss 曲：三個階段各自的演奏順序與音量，取代 form 與 vol */
+  phases?: [number, Mode, number?][][]; vols?: [number, number, number];
   /** 響度校正 [稀疏時, 全滿時]，由 tools/audio.cjs 量測後填入 */
   vol: [number, number];
   /** 旋律送進回音的量 */
@@ -337,6 +339,162 @@ const OVER_B = [
   G(oF, null, [0, 89], [6, 87], [8, 84], [12, 80]), G(oC7, null, [0, 88], [4, 84], [8, 82], [12, 79]),
 ];
 
+// Boss・鬼燈：D 音上的都節音階（D 降E G A 降B），短促的顫音是它的口頭禪
+const lD: Ch = [[50, 55, 57, 62], 38], lE: Ch = [[51, 55, 58, 62], 39], lG: Ch = [[50, 55, 58, 62], 43], lC: Ch = [[51, 55, 58, 60], 36];
+const LANTERN_A = [
+  G(lD, null, [0, 74], [3, 75], [4, 74], [6, 69], [8, 74], [12, 79]), G(lD, null, [0, 81], [3, 82], [4, 81], [6, 79], [8, 74], [12, 74], [14, 75]),
+  G(lE, null, [0, 79], [4, 75], [6, 74], [8, 70], [12, 74]), G(lD, null, [0, 69], [3, 70], [6, 74], [8, 69]),
+  G(lG, null, [0, 74], [3, 75], [4, 74], [6, 79], [8, 82], [12, 81]), G(lC, null, [0, 84], [3, 82], [6, 79], [8, 75], [12, 79]),
+  G(lE, null, [0, 82], [3, 81], [4, 79], [6, 75], [8, 74], [12, 70]), G(lD, null, [0, 74], [4, 69], [8, 74], [12, 81]),
+];
+const LANTERN_B = [
+  G(lG, null, [0, 86], [6, 82], [8, 79], [12, 82]), G(lE, null, [0, 87], [6, 86], [8, 82], [12, 79]),
+  G(lC, null, [0, 84], [3, 82], [6, 79], [8, 84], [12, 87]), G(lD, null, [0, 86], [6, 81], [8, 79], [12, 74]),
+  G(lG, null, [0, 86], [3, 87], [4, 86], [6, 82], [8, 79], [12, 86]), G(lE, null, [0, 91], [6, 87], [8, 86], [12, 82]),
+  G(lC, null, [0, 84], [4, 87], [8, 91], [12, 87]), G(lD, null, [0, 86], [3, 87], [4, 86], [6, 81], [8, 79], [12, 81]),
+];
+// Boss・深淵：E 小調帶弗里吉安的降二級，旋律稀疏，主角是會咆哮的低音
+const yE: Ch = [[52, 55, 59, 62], 40], yF: Ch = [[53, 57, 60, 64], 41], yA: Ch = [[55, 57, 60, 64], 45], yB: Ch = [[54, 57, 59, 63], 35], yC: Ch = [[52, 55, 59, 60], 36], yD: Ch = [[54, 57, 62, 66], 38];
+const ABYSS_A = [
+  G(yE, null, [0, 76], [10, 79], [12, 83]), G(yE, null, [0, 79], [6, 78], [8, 76]), G(yF, null, [0, 77], [10, 81], [12, 84]), G(yF, null, [0, 81], [6, 79], [8, 77]),
+  G(yE, null, [0, 76], [6, 83], [8, 88], [14, 86]), G(yC, null, [0, 84], [6, 83], [8, 79], [12, 76]), G(yA, null, [0, 81], [6, 79], [8, 76], [12, 72]), G(yB, null, [0, 75], [6, 78], [8, 81], [12, 83]),
+];
+const ABYSS_B = [
+  G(yC, null, [0, 88], [6, 86], [8, 84], [12, 83]), G(yD, null, [0, 86], [6, 84], [8, 81], [12, 78]), G(yE, null, [0, 83], [3, 86], [6, 88], [8, 91], [12, 88]), G(yE, null, [0, 86], [6, 83], [8, 79], [12, 83]),
+  G(yC, null, [0, 88], [4, 84], [8, 79], [12, 84]), G(yD, null, [0, 90], [6, 88], [8, 86], [12, 81]), G(yF, null, [0, 89], [6, 88], [8, 84], [12, 81]), G(yB, null, [0, 83], [4, 87], [8, 90], [12, 87]),
+];
+// Boss・假面舞會：A 和聲小調的快三拍，每小節十二格
+const qA: Ch = [[57, 60, 64, 69], 45], qE: Ch = [[56, 59, 62, 64], 40], qD: Ch = [[53, 57, 62, 69], 38], qF: Ch = [[53, 57, 60, 65], 41], qC: Ch = [[55, 60, 64, 67], 36], qG: Ch = [[56, 59, 62, 65], 44];
+const MASK_A = [
+  G(qA, null, [0, 81], [2, 80], [4, 81], [6, 84], [8, 88]), G(qA, null, [0, 88], [4, 84], [8, 81]), G(qE, null, [0, 80], [2, 81], [4, 83], [6, 86], [8, 83]), G(qA, null, [0, 84], [4, 81], [8, 76]),
+  G(qD, null, [0, 77], [2, 76], [4, 77], [6, 81], [8, 86]), G(qA, null, [0, 84], [4, 81], [8, 84]), G(qE, null, [0, 83], [2, 84], [4, 83], [6, 80], [8, 76]), G(qA, null, [0, 81], [8, 76]),
+];
+const MASK_B = [
+  G(qF, null, [0, 84], [4, 81], [8, 89]), G(qC, null, [0, 88], [4, 84], [8, 79]), G(qD, null, [0, 86], [4, 81], [8, 89]), G(qA, null, [0, 88], [4, 84], [8, 81]),
+  G(qF, null, [0, 81], [2, 84], [4, 89], [8, 88]), G(qG, null, [0, 86], [4, 83], [8, 80]), G(qA, null, [0, 81], [2, 83], [4, 84], [6, 86], [8, 88]), G(qE, null, [0, 88], [4, 83], [8, 80]),
+];
+
+// Boss・狂奔：B 小調的 hardstyle。附點連推的主題、十六分主歌、往上攀的加壓段、換氣、高音區的副歌、最後的狂奔
+const hBm: Ch = [[54, 59, 62, 66], 35], hG: Ch = [[55, 59, 62, 66], 43], hA: Ch = [[57, 61, 64, 69], 45], hFm: Ch = [[54, 57, 61, 66], 42], hEm: Ch = [[55, 59, 62, 64], 40], hD: Ch = [[57, 62, 66, 69], 38], hF7: Ch = [[54, 58, 61, 64], 42];
+const STAMPEDE = [
+  [
+    G(hBm, null, [0, 78], [3, 78], [6, 76], [9, 74], [12, 73], [14, 74]), G(hBm, null, [0, 71], [3, 71], [6, 74], [9, 78], [12, 76], [14, 74]),
+    G(hG, null, [0, 79], [3, 79], [6, 78], [9, 74], [12, 71], [14, 74]), G(hA, null, [0, 76], [3, 76], [6, 78], [9, 81], [12, 78], [14, 76]),
+    G(hBm, null, [0, 78], [3, 78], [6, 81], [9, 83], [12, 81], [14, 78]), G(hD, null, [0, 81], [3, 81], [6, 78], [9, 74], [12, 76], [14, 78]),
+    G(hEm, null, [0, 79], [3, 79], [6, 78], [8, 76], [10, 74], [12, 73], [14, 71]), G(hF7, null, [0, 73], [4, 78], [8, 82]),
+  ],
+  [
+    G(hBm, null, [0, 71], [2, 74], [3, 78], [6, 74], [8, 71], [10, 73], [11, 74], [14, 78]), G(hBm, null, [0, 71], [2, 74], [3, 78], [6, 81], [8, 78], [10, 76]),
+    G(hG, null, [0, 71], [2, 74], [3, 79], [6, 78], [8, 74], [10, 76], [11, 78], [14, 74]), G(hG, null, [0, 79], [2, 78], [6, 74], [8, 71], [12, 74]),
+    G(hA, null, [0, 73], [2, 76], [3, 81], [6, 76], [8, 73], [10, 74], [11, 76], [14, 81]), G(hA, null, [0, 73], [2, 76], [3, 81], [6, 83], [8, 81], [10, 78]),
+    G(hFm, null, [0, 78], [2, 81], [4, 85], [6, 81], [8, 78], [10, 76], [12, 73], [14, 76]), G(hF7, null, [0, 78], [3, 76], [4, 73], [8, 70]),
+  ],
+  [
+    G(hG, null, [0, 83], [6, 81], [8, 79], [11, 78], [14, 79]), G(hA, null, [0, 81], [6, 79], [8, 76], [11, 78], [14, 81]),
+    G(hBm, null, [0, 83], [6, 85], [8, 86], [11, 85], [14, 83]), G(hBm, null, [0, 78], [4, 81], [6, 83], [8, 78], [10, 74]),
+    G(hG, null, [0, 86], [6, 83], [8, 79], [11, 81], [14, 83]), G(hA, null, [0, 85], [6, 81], [8, 76], [11, 78], [14, 81]),
+    G(hD, null, [0, 81], [2, 83], [4, 85], [6, 86], [8, 81], [10, 78], [12, 74]), G(hF7, null, [0, 78], [2, 82], [3, 85], [4, 82], [8, 90]),
+  ],
+  [
+    G(hG, null, [0, 74], [6, 78], [8, 83], [12, 81]), G(hD, null, [0, 81], [6, 78], [8, 74], [12, 76]),
+    G(hEm, null, [0, 79], [6, 76], [8, 71], [12, 74]), G(hBm, null, [0, 78], [6, 74], [8, 71]),
+    G(hG, null, [0, 71], [4, 74], [8, 79], [12, 83]), G(hA, null, [0, 73], [4, 76], [8, 81], [12, 85]),
+    G(hBm, null, [0, 74], [2, 78], [4, 83], [6, 78], [8, 86], [10, 83], [12, 78], [14, 74]), G(hF7, null, [0, 73], [2, 78], [4, 82], [6, 78], [8, 85], [10, 82]),
+  ],
+  [
+    G(hBm, null, [0, 90], [3, 90], [6, 88], [9, 86], [12, 85], [14, 86]), G(hG, null, [0, 83], [3, 83], [6, 86], [9, 90], [12, 88], [14, 86]),
+    G(hD, null, [0, 86], [3, 86], [6, 85], [8, 81], [10, 78], [12, 81], [14, 86]), G(hA, null, [0, 88], [3, 88], [6, 85], [9, 81], [12, 83], [14, 85]),
+    G(hBm, null, [0, 90], [3, 90], [6, 88], [9, 86], [12, 88], [14, 90]), G(hG, null, [0, 91], [2, 90], [3, 86], [6, 83], [8, 86], [10, 88], [11, 90], [14, 86]),
+    G(hEm, null, [0, 88], [2, 86], [4, 83], [6, 79], [8, 83], [10, 86], [12, 88], [14, 91]), G(hF7, null, [0, 90], [3, 88], [4, 85], [6, 82], [8, 85], [11, 82]),
+  ],
+  [
+    G(hBm, null, [0, 83], [2, 86], [3, 90], [4, 86], [6, 83], [8, 86], [10, 88], [11, 90], [12, 88], [14, 86]), G(hG, null, [0, 83], [2, 86], [3, 91], [4, 86], [6, 83], [8, 86], [10, 88], [11, 91], [12, 90], [14, 86]),
+    G(hA, null, [0, 81], [2, 85], [3, 88], [4, 85], [6, 81], [8, 88], [10, 85], [11, 88], [12, 90], [14, 88]), G(hFm, null, [0, 78], [2, 81], [3, 85], [4, 90], [6, 88], [8, 85], [10, 81], [12, 78]),
+    G(hBm, null, [0, 90], [2, 86], [3, 83], [4, 86], [6, 90], [8, 86], [10, 83], [11, 86], [12, 88], [14, 90]), G(hG, null, [0, 91], [2, 86], [3, 83], [4, 86], [6, 91], [8, 86], [10, 83], [11, 86], [12, 90], [14, 91]),
+    G(hA, null, [0, 88], [3, 88], [6, 85], [9, 88], [12, 90], [14, 88]), G(hBm, null, [0, 90], [4, 86], [8, 83]),
+  ],
+];
+// Boss・迴路：C 小調的 drum & bass。一問一答的短句、滾動的撥奏、低音帶頭的切分、換氣、長線條副歌、十六分收尾
+const zCm: Ch = [[55, 58, 60, 63], 36], zFm: Ch = [[53, 56, 60, 63], 41], zAb: Ch = [[56, 60, 63, 67], 44], zG7: Ch = [[55, 59, 62, 65], 43], zEb: Ch = [[55, 58, 62, 63], 39], zBb: Ch = [[53, 56, 58, 62], 46];
+const CIRCUIT = [
+  [
+    G(zCm, null, [0, 79], [3, 75], [6, 72], [10, 70]), G(zCm, null, [0, 75], [2, 77], [3, 79], [6, 72]),
+    G(zAb, null, [0, 80], [3, 75], [6, 72], [10, 75]), G(zG7, null, [0, 79], [3, 77], [6, 74], [10, 71], [12, 74]),
+    G(zCm, null, [0, 79], [3, 75], [6, 72], [10, 84]), G(zFm, null, [0, 80], [2, 82], [3, 84], [6, 80], [10, 77], [12, 75]),
+    G(zEb, null, [0, 79], [3, 82], [6, 79], [10, 75], [12, 74], [14, 75]), G(zG7, null, [0, 77], [3, 74], [6, 71], [8, 67]),
+  ],
+  [
+    G(zCm, null, [0, 72], [2, 75], [4, 79], [5, 75], [6, 72], [8, 75], [10, 79], [12, 84], [13, 82], [14, 79]), G(zCm, null, [0, 82], [2, 79], [4, 75], [6, 72], [8, 79], [10, 75]),
+    G(zFm, null, [0, 72], [2, 77], [4, 80], [5, 77], [6, 72], [8, 77], [10, 80], [12, 84], [13, 82], [14, 80]), G(zFm, null, [0, 84], [2, 80], [4, 77], [6, 72], [8, 80], [10, 77]),
+    G(zAb, null, [0, 72], [2, 75], [4, 80], [5, 75], [6, 72], [8, 75], [10, 80], [12, 84], [13, 82], [14, 80]), G(zBb, null, [0, 74], [2, 77], [4, 82], [6, 86], [8, 82], [10, 77], [12, 74], [14, 77]),
+    G(zEb, null, [0, 75], [2, 79], [4, 82], [5, 79], [6, 75], [8, 79], [10, 82], [12, 86]), G(zG7, null, [0, 83], [3, 79], [4, 77], [8, 74]),
+  ],
+  [
+    G(zAb, null, [0, 84], [3, 84], [6, 82], [8, 80], [11, 79], [14, 80]), G(zBb, null, [0, 82], [3, 82], [6, 80], [8, 77], [11, 74], [14, 77]),
+    G(zCm, null, [0, 79], [3, 79], [6, 82], [8, 84], [11, 87], [14, 84]), G(zCm, null, [0, 82], [3, 79], [6, 75], [8, 72]),
+    G(zAb, null, [0, 87], [3, 87], [6, 84], [8, 80], [11, 84], [14, 87]), G(zBb, null, [0, 86], [3, 86], [6, 82], [8, 77], [11, 82], [14, 86]),
+    G(zCm, null, [0, 87], [2, 84], [3, 79], [6, 84], [8, 87], [10, 84], [11, 82], [14, 79]), G(zG7, null, [0, 83], [2, 86], [3, 89], [8, 83]),
+  ],
+  [
+    G(zFm, null, [0, 80], [6, 77], [8, 72], [12, 75]), G(zCm, null, [0, 79], [6, 75], [8, 72], [12, 70]),
+    G(zAb, null, [0, 75], [6, 80], [8, 84], [12, 82]), G(zEb, null, [0, 82], [6, 79], [8, 75]),
+    G(zFm, null, [0, 72], [4, 77], [8, 80], [12, 84]), G(zCm, null, [0, 75], [4, 79], [8, 84], [12, 87]),
+    G(zAb, null, [0, 80], [2, 84], [4, 87], [6, 84], [8, 80], [10, 84], [12, 87], [14, 84]), G(zG7, null, [0, 79], [2, 83], [4, 86], [6, 83], [8, 89], [10, 86]),
+  ],
+  [
+    G(zCm, null, [0, 87], [3, 86], [6, 84], [10, 79], [12, 82], [14, 84]), G(zAb, null, [0, 84], [3, 82], [6, 80], [10, 75], [12, 79], [14, 80]),
+    G(zEb, null, [0, 82], [3, 86], [6, 87], [10, 82], [12, 79], [14, 82]), G(zBb, null, [0, 86], [3, 84], [6, 82], [8, 77], [10, 80], [12, 82]),
+    G(zCm, null, [0, 91], [3, 89], [6, 87], [10, 84], [12, 86], [14, 87]), G(zAb, null, [0, 87], [3, 84], [6, 80], [10, 84], [12, 86], [14, 87]),
+    G(zFm, null, [0, 89], [2, 87], [3, 84], [6, 80], [8, 84], [10, 87], [11, 89], [14, 84]), G(zG7, null, [0, 91], [2, 89], [3, 86], [4, 83], [6, 86], [8, 91]),
+  ],
+  [
+    G(zCm, null, [0, 84], [2, 87], [3, 91], [5, 87], [6, 84], [8, 87], [10, 91], [11, 87], [13, 84], [14, 87]), G(zCm, null, [0, 82], [2, 84], [3, 87], [5, 84], [6, 82], [8, 84], [10, 87], [11, 91], [13, 89], [14, 87]),
+    G(zAb, null, [0, 80], [2, 84], [3, 87], [5, 84], [6, 80], [8, 84], [10, 87], [11, 91], [13, 89], [14, 87]), G(zBb, null, [0, 82], [2, 86], [3, 89], [5, 86], [6, 82], [8, 86], [10, 89], [12, 86]),
+    G(zFm, null, [0, 80], [2, 84], [3, 89], [5, 84], [6, 80], [8, 84], [10, 89], [11, 87], [13, 84], [14, 80]), G(zG7, null, [0, 79], [2, 83], [3, 86], [5, 83], [6, 79], [8, 83], [10, 86], [11, 89], [13, 86], [14, 83]),
+    G(zCm, null, [0, 84], [2, 87], [4, 91], [6, 87], [8, 84], [10, 82], [12, 79], [14, 82]), G(zCm, null, [0, 84], [4, 79], [6, 82], [8, 84]),
+  ],
+];
+// Boss・彗星：F 大調的 future core。蹦跳的主題、上下翻滾的琶音句、切片、換氣、亮晶晶的副歌、全速衝線
+const mBb: Ch = [[57, 58, 62, 65], 46], mC: Ch = [[55, 60, 64, 67], 36], mAm: Ch = [[55, 57, 60, 64], 45], mDm: Ch = [[53, 57, 60, 62], 38], mGm: Ch = [[53, 55, 58, 62], 43], mF: Ch = [[57, 60, 64, 65], 41], mC7: Ch = [[55, 58, 60, 64], 36], mA7: Ch = [[55, 57, 61, 64], 45];
+const COMET = [
+  [
+    G(mBb, null, [0, 74], [2, 77], [4, 81], [6, 82], [8, 81], [11, 77]), G(mC, null, [0, 79], [2, 76], [4, 72], [6, 76], [8, 79], [11, 84], [14, 79]),
+    G(mAm, null, [0, 76], [2, 79], [4, 84], [6, 81], [8, 76], [11, 72]), G(mDm, null, [0, 77], [2, 74], [4, 69], [8, 74]),
+    G(mBb, null, [0, 74], [2, 77], [4, 81], [6, 86], [8, 82], [11, 81], [14, 77]), G(mC, null, [0, 84], [2, 79], [4, 76], [6, 79], [8, 84], [11, 86], [14, 88]),
+    G(mF, null, [0, 89], [3, 88], [6, 84], [8, 81], [11, 79], [14, 77]), G(mC7, null, [0, 79], [4, 82], [6, 79], [8, 76]),
+  ],
+  [
+    G(mGm, null, [0, 70], [2, 74], [3, 79], [5, 77], [6, 74], [8, 77], [10, 79], [11, 82], [13, 81], [14, 79]), G(mC, null, [0, 72], [2, 76], [3, 79], [5, 76], [6, 72], [8, 79], [10, 84], [11, 79]),
+    G(mAm, null, [0, 69], [2, 72], [3, 76], [5, 79], [6, 76], [8, 72], [10, 76], [11, 81], [13, 79], [14, 76]), G(mDm, null, [0, 74], [2, 77], [3, 81], [5, 77], [6, 74], [8, 81], [10, 84], [11, 81]),
+    G(mGm, null, [0, 74], [2, 79], [3, 82], [5, 79], [6, 74], [8, 82], [10, 86], [11, 82], [13, 81], [14, 79]), G(mC, null, [0, 76], [2, 79], [3, 84], [5, 79], [6, 76], [8, 84], [10, 88], [11, 84]),
+    G(mF, null, [0, 77], [2, 81], [4, 84], [6, 88], [8, 89], [10, 84], [12, 81], [14, 77]), G(mC7, null, [0, 76], [2, 79], [3, 82], [4, 79], [8, 84]),
+  ],
+  [
+    G(mBb, null, [0, 86], [3, 86], [4, 84], [6, 82], [10, 81], [12, 82]), G(mC, null, [0, 84], [3, 84], [4, 82], [6, 79], [10, 76], [12, 79]),
+    G(mAm, null, [0, 84], [3, 84], [4, 81], [6, 79], [10, 76], [12, 79]), G(mDm, null, [0, 81], [3, 81], [4, 79], [6, 77], [8, 74]),
+    G(mBb, null, [0, 86], [3, 86], [4, 89], [6, 86], [10, 82], [12, 86]), G(mC, null, [0, 88], [3, 88], [4, 86], [6, 84], [10, 79], [12, 84]),
+    G(mA7, null, [0, 85], [2, 81], [3, 79], [4, 81], [6, 85], [8, 88], [10, 85], [12, 81]), G(mDm, null, [0, 86], [3, 84], [4, 81], [8, 77]),
+  ],
+  [
+    G(mBb, null, [0, 77], [6, 74], [8, 70], [12, 74]), G(mC, null, [0, 76], [6, 79], [8, 84], [12, 79]),
+    G(mAm, null, [0, 84], [6, 79], [8, 76], [12, 72]), G(mDm, null, [0, 81], [6, 77], [8, 74]),
+    G(mGm, null, [0, 74], [4, 77], [8, 82], [12, 86]), G(mA7, null, [0, 76], [4, 81], [8, 85], [12, 88]),
+    G(mBb, null, [0, 82], [2, 86], [4, 89], [6, 86], [8, 82], [10, 86], [12, 89], [14, 86]), G(mC7, null, [0, 84], [2, 88], [4, 82], [6, 84], [8, 88], [10, 91]),
+  ],
+  [
+    G(mBb, null, [0, 89], [2, 86], [4, 82], [6, 86], [8, 89], [11, 91], [14, 89]), G(mC, null, [0, 88], [2, 84], [4, 79], [6, 84], [8, 88], [11, 89], [14, 88]),
+    G(mAm, null, [0, 88], [2, 84], [4, 81], [6, 84], [8, 88], [11, 84], [14, 81]), G(mDm, null, [0, 86], [2, 84], [4, 81], [8, 77], [10, 81], [12, 84]),
+    G(mBb, null, [0, 89], [2, 86], [4, 82], [6, 89], [8, 86], [11, 89], [14, 91]), G(mC, null, [0, 91], [2, 88], [4, 84], [6, 88], [8, 91], [11, 88], [14, 84]),
+    G(mF, null, [0, 89], [2, 88], [3, 84], [4, 81], [6, 84], [8, 89], [10, 88], [14, 84]), G(mC7, null, [0, 84], [2, 88], [3, 91], [4, 88], [8, 82]),
+  ],
+  [
+    G(mBb, null, [0, 82], [2, 86], [3, 89], [4, 86], [6, 82], [8, 86], [10, 89], [11, 91], [12, 89], [14, 86]), G(mC, null, [0, 84], [2, 88], [3, 91], [4, 88], [6, 84], [8, 88], [10, 91], [11, 88], [12, 84], [14, 88]),
+    G(mA7, null, [0, 81], [2, 85], [3, 88], [4, 85], [6, 81], [8, 85], [10, 88], [11, 91], [12, 88], [14, 85]), G(mDm, null, [0, 81], [2, 86], [3, 89], [4, 86], [6, 81], [8, 86], [10, 89], [11, 86], [12, 81], [14, 86]),
+    G(mGm, null, [0, 82], [2, 86], [3, 91], [4, 86], [6, 82], [8, 86], [10, 91], [11, 89], [12, 86], [14, 82]), G(mC7, null, [0, 84], [2, 88], [3, 91], [4, 88], [6, 82], [8, 88], [10, 91], [12, 88], [14, 84]),
+    G(mF, null, [0, 89], [2, 84], [4, 81], [6, 84], [8, 89], [10, 91], [12, 89], [14, 88]), G(mF, null, [0, 89], [4, 84], [8, 77]),
+  ],
+];
+
 export const SONGS: Record<TrackId | 'home', Song> = {
   home: { bpm: 74, steps: 16, swing: 0.2, seed: 5, parts: [NOON_A, NOON_B], form: [[0, 0], [1, 0], [0, 3], [1, 0]], vol: [1.69, 1.69], echo: 0.45 },
   noon: { bpm: 86, steps: 16, swing: 0.2, seed: 47, parts: [NOON_A, NOON_B], form: [[0, 0], [0, 1], [1, 0], [0, 3], [1, 1], [0, 2]], vol: [1.48, 1.91], echo: 0.45 },
@@ -367,9 +525,29 @@ export const SONGS: Record<TrackId | 'home', Song> = {
   plane_r: { bpm: 134, steps: 16, swing: 0, seed: 1303, parts: [PLANE_A, PLANE_B], form: [[0, 1], [1, 1], [0, 2], [0, 1], [1, 1, 2], [1, 1, 2]], vol: [1.27, 1.61], echo: 0.2 },
   wheat_r: { bpm: 100, steps: 12, swing: 0, seed: 1307, parts: [WHEAT_A, WHEAT_B], form: [[0, 1], [1, 1], [0, 1], [0, 2], [1, 1, 2], [1, 1, 2]], vol: [2.04, 1.93], echo: 0.12 },
   shore_r: { bpm: 122, steps: 16, swing: 0.08, seed: 1311, parts: [SHORE_A, SHORE_B], form: [[0, 1], [1, 1], [0, 2], [0, 1], [1, 1, 2], [0, 1, 2]], vol: [1.12, 1.52], echo: 0.75 },
-  boss: { bpm: 174, steps: 16, swing: 0, seed: 211, parts: [BOSS_A, BOSS_B], form: [[0, 0], [1, 0], [0, 2], [1, 1], [0, 1, 2], [1, 1, 2]], vol: [2.06, 1.49], echo: 0.25 },
-  whitenight: { bpm: 184, steps: 16, swing: 0, seed: 223, parts: [NIGHT_A, NIGHT_B], form: [[0, 0], [1, 0], [0, 2], [1, 1], [0, 1, 1], [1, 1, 1]], vol: [1.44, 1.81], echo: 0.3 },
-  overload: { bpm: 200, steps: 16, swing: 0, seed: 227, parts: [OVER_A, OVER_B], form: [[0, 0], [0, 1], [1, 0], [0, 2], [1, 1], [0, 1, 2], [1, 1, 2]], vol: [1.44, 2.09], echo: 0.25 },
+  prism_r: { bpm: 150, steps: 16, swing: 0, seed: 1313, parts: [PRISM_A, PRISM_B], form: [[0, 1], [1, 1], [0, 1], [0, 2], [1, 1, 2], [1, 1, 2]], vol: [0.87, 1.09], echo: 0.4 },
+  skyline_r: { bpm: 128, steps: 16, swing: 0, seed: 1317, parts: [SKY_A, SKY_B], form: [[0, 1], [1, 1], [0, 1], [0, 2], [1, 1, 2], [1, 1, 2]], vol: [1.19, 1.45], echo: 0.35 },
+
+  // Boss 曲：每首有原版與 remix，各三個階段；BPM 不變，換段落在小節線上
+  boss: { bpm: 174, steps: 16, swing: 0, seed: 211, parts: [BOSS_A, BOSS_B], form: [[0, 0]], phases: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 1], [1, 1], [0, 2], [1, 1]], [[1, 1, 2], [0, 1, 2], [1, 1, 2]]], vol: [1, 1], vols: [2.58, 1.72, 1.81], echo: 0.25 },
+  boss_r: { bpm: 174, steps: 16, swing: 0, seed: 1211, parts: [BOSS_A, BOSS_B], form: [[0, 0]], phases: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 1], [1, 1], [0, 2], [1, 1]], [[1, 1, 2], [0, 1, 2], [1, 1, 2]]], vol: [1, 1], vols: [2.20, 1.66, 1.78], echo: 0.25 },
+  whitenight: { bpm: 184, steps: 16, swing: 0, seed: 223, parts: [NIGHT_A, NIGHT_B], form: [[0, 0]], phases: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 1], [1, 1], [0, 2], [1, 1]], [[1, 1, 1], [0, 1, 1], [1, 1, 1]]], vol: [1, 1], vols: [2.11, 1.86, 2.11], echo: 0.3 },
+  whitenight_r: { bpm: 184, steps: 16, swing: 0, seed: 1223, parts: [NIGHT_A, NIGHT_B], form: [[0, 0]], phases: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 1], [1, 1], [0, 2], [1, 1]], [[1, 1, 1], [0, 1, 1], [1, 1, 1]]], vol: [1, 1], vols: [2.09, 1.82, 2.00], echo: 0.3 },
+  overload: { bpm: 200, steps: 16, swing: 0, seed: 227, parts: [OVER_A, OVER_B], form: [[0, 0]], phases: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 1], [1, 1], [0, 2], [1, 1]], [[1, 1, 2], [0, 1, 2], [1, 1, 2]]], vol: [1, 1], vols: [2.16, 2.03, 2.11], echo: 0.25 },
+  overload_r: { bpm: 200, steps: 16, swing: 0, seed: 1227, parts: [OVER_A, OVER_B], form: [[0, 0]], phases: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 1], [1, 1], [0, 2], [1, 1]], [[1, 1, 2], [0, 1, 2], [1, 1, 2]]], vol: [1, 1], vols: [1.99, 1.91, 2.09], echo: 0.25 },
+  lantern: { bpm: 176, steps: 16, swing: 0, seed: 229, parts: [LANTERN_A, LANTERN_B], form: [[0, 0]], phases: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 1], [1, 1], [0, 2], [1, 1]], [[1, 1, 2], [0, 1, 2], [1, 1, 2]]], vol: [1, 1], vols: [1.82, 1.82, 2.11], echo: 0.35 },
+  lantern_r: { bpm: 176, steps: 16, swing: 0, seed: 1229, parts: [LANTERN_A, LANTERN_B], form: [[0, 0]], phases: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 1], [1, 1], [0, 2], [1, 1]], [[1, 1, 2], [0, 1, 2], [1, 1, 2]]], vol: [1, 1], vols: [1.74, 1.80, 2.04], echo: 0.35 },
+  abyss: { bpm: 172, steps: 16, swing: 0, seed: 233, parts: [ABYSS_A, ABYSS_B], form: [[0, 0]], phases: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 1], [1, 1], [0, 2], [1, 1]], [[1, 1, 1], [0, 1, 1], [1, 1, 1]]], vol: [1, 1], vols: [2.08, 1.97, 2.04], echo: 0.45 },
+  abyss_r: { bpm: 172, steps: 16, swing: 0, seed: 1233, parts: [ABYSS_A, ABYSS_B], form: [[0, 0]], phases: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 1], [1, 1], [0, 2], [1, 1]], [[1, 1, 1], [0, 1, 1], [1, 1, 1]]], vol: [1, 1], vols: [1.83, 1.90, 1.99], echo: 0.45 },
+  masquerade: { bpm: 196, steps: 12, swing: 0, seed: 239, parts: [MASK_A, MASK_B], form: [[0, 0]], phases: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 1], [1, 1], [0, 2], [1, 1]], [[1, 1, 1], [0, 1, 1], [1, 1, 1]]], vol: [1, 1], vols: [2.66, 3.02, 2.19], echo: 0.2 },
+  masquerade_r: { bpm: 196, steps: 12, swing: 0, seed: 1239, parts: [MASK_A, MASK_B], form: [[0, 0]], phases: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 1], [1, 1], [0, 2], [1, 1]], [[1, 1, 1], [0, 1, 1], [1, 1, 1]]], vol: [1, 1], vols: [2.54, 2.83, 1.95], echo: 0.2 },
+  // 六段旋律都不一樣的電音 Boss 曲
+  stampede: { bpm: 162, steps: 16, swing: 0, seed: 241, parts: STAMPEDE, form: [[0, 0]], phases: [[[0, 0], [1, 0], [3, 2], [2, 0]], [[0, 1], [1, 1], [2, 1], [3, 2]], [[4, 1], [5, 1]]], vol: [1, 1], vols: [2.04, 1.66, 1.74], echo: 0.22 },
+  stampede_r: { bpm: 162, steps: 16, swing: 0, seed: 1241, parts: STAMPEDE, form: [[0, 0]], phases: [[[0, 0], [1, 0], [3, 2], [2, 0]], [[0, 1], [1, 1], [2, 1], [3, 2]], [[4, 1], [5, 1]]], vol: [1, 1], vols: [2.02, 1.64, 1.70], echo: 0.22 },
+  circuit: { bpm: 174, steps: 16, swing: 0, seed: 251, parts: CIRCUIT, form: [[0, 0]], phases: [[[0, 0], [1, 0], [3, 2], [2, 0]], [[0, 1], [1, 1], [2, 1], [3, 2]], [[4, 1], [5, 1]]], vol: [1, 1], vols: [1.62, 1.61, 2.11], echo: 0.3 },
+  circuit_r: { bpm: 174, steps: 16, swing: 0, seed: 1251, parts: CIRCUIT, form: [[0, 0]], phases: [[[0, 0], [1, 0], [3, 2], [2, 0]], [[0, 1], [1, 1], [2, 1], [3, 2]], [[4, 1], [5, 1]]], vol: [1, 1], vols: [1.59, 1.58, 2.07], echo: 0.3 },
+  comet: { bpm: 190, steps: 16, swing: 0, seed: 257, parts: COMET, form: [[0, 0]], phases: [[[0, 0], [1, 0], [3, 2], [2, 0]], [[0, 1], [1, 1], [2, 1], [3, 2]], [[4, 1], [5, 1]]], vol: [1, 1], vols: [1.61, 1.50, 2.02], echo: 0.3 },
+  comet_r: { bpm: 190, steps: 16, swing: 0, seed: 1257, parts: COMET, form: [[0, 0]], phases: [[[0, 0], [1, 0], [3, 2], [2, 0]], [[0, 1], [1, 1], [2, 1], [3, 2]], [[4, 1], [5, 1]]], vol: [1, 1], vols: [1.52, 1.47, 2.00], echo: 0.3 },
 };
 /** 取樣庫：每個檔把音符依序放在等長的格子裡 */
 interface Bank { url: string; len: number; notes: number[]; gain: number }
@@ -392,20 +570,30 @@ const under = (m: number, c: number[]) => { let n = m - 3; while (!c.some(x => (
 
 /** 一首歌一組匯流排；換歌時整組淡出後拆掉，殘音不會跟新歌打架 */
 interface Deck { out: GainNode; rev: GainNode; dry: GainNode; wet: GainNode; lead: GainNode; pad: BiquadFilterNode; duck: GainNode; echo: DelayNode; bed: AudioBufferSourceNode | null; bedGain: GainNode | null; end: number; /** 破音音箱：[節奏吉他, 主奏] */ amp?: [GainNode, GainNode] }
+/** 殘響與雜訊的內容只跟取樣率有關：開場後趁空檔一小塊一小塊算好，第一次點擊不必等 */
+interface Room { ir: Float32Array<ArrayBuffer>[]; noise: Float32Array<ArrayBuffer> }
+function* brew(sr: number): Generator<void, Room> {
+  const full = Math.floor(sr * 2.6), len = Math.floor(sr * 1.8), end = sr * 0.05, r = rng(9), ir = [new Float32Array(len), new Float32Array(len)], noise = new Float32Array(sr * 2.3);
+  for (const d of ir) { let lp = 0; for (let i = 0; i < len; i++) { if (!(i & 4095)) yield; const u = i / full; lp += (r() * 2 - 1 - lp) * (0.55 - u * 0.45); d[i] = lp * (1 - u) ** 3.2 * Math.min(1, (len - i) / end); } }
+  for (let i = 0; i < noise.length; i++) { if (!(i & 4095)) yield; noise[i] = r() * 2 - 1; }
+  return { ir, noise };
+}
 /** 排程當下的一格 */
-interface Q { s: number; k: number; bar: number; t: number; six: number; x: number; b: Bar; c: number[]; r: () => number; part: number; mode: Mode; note: number; dur: number }
+interface Q { s: number; k: number; bar: number; t: number; six: number; x: number; b: Bar; c: number[]; r: () => number; part: number; mode: Mode; note: number; dur: number; /** Boss 曲的階段與是不是 remix */ ph: Phase; rx: boolean }
 
 export class Sound {
   ctx: BaseAudioContext | null = null;
   private master!: GainNode; private music!: GainNode; private musicRev!: GainNode; private sfx!: GainNode; private sfxWet!: GainNode; private sfxDelay!: DelayNode;
-  private duck!: GainNode; private rev!: GainNode; private noise!: AudioBuffer;
-  private pulse!: PeriodicWave; private square!: PeriodicWave; private felt!: PeriodicWave;
+  private duck!: GainNode; private sfxRev!: GainNode; private rev!: GainNode; private noise!: AudioBuffer;
+  private pulse!: PeriodicWave; private square!: PeriodicWave; private felt!: PeriodicWave; private pipe!: PeriodicWave;
   private samples = new Map<Voice, AudioBuffer[]>(); private waitUntil = 0;
   /** 取樣載入完成（個別檔案失敗就用後備音色）；離線算圖要先等它 */
   ready: Promise<void> = Promise.resolve();
   private deck!: Deck; private dying: Deck[] = [];
   private id: TrackId | 'home' = 'home'; private song: Song = SONGS.home;
   private step = 0; private next = 0;
+  /** Boss 曲：目前的階段、要換去的階段、這個階段從第幾格開始 */
+  private phase: Phase = 0; private want: Phase = 0; private base = 0;
   private intensity = 0; private level = 0;
   /** 已排程的和弦時間軸，音效據此查「現在正在響」的和弦 */
   private chords: { t: number; c: number[] }[] = [];
@@ -438,17 +626,25 @@ export class Sound {
 
   /** 必須在使用者手勢內呼叫 */
   unlock() {
-    if (!this.ctx) {
-      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AC) return;
-      try { this.attach(new AC({ latencyHint: 'interactive' })); } catch { return; }
-      window.setInterval(() => this.pump(), 60);
-    }
+    if (!this.ctx) { try { this.open(this.early ??= this.make()); } catch { return; } } // 還沒準備好就點了，照舊當場建
+    this.opened = true;
     const c = this.ctx as AudioContext;
     if (c.state !== 'running') void c.resume().catch(() => {});
   }
+  private early?: AudioContext; private opened = false; private room?: Room; private brewing?: Generator<void, Room>;
+  private make() { const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext; return new AC({ latencyHint: 'interactive' }); }
+  private open(c: AudioContext) { if (this.ctx) return; this.attach(c); window.setInterval(() => this.pump(), 60); }
+  /** 開場後趁空檔把音訊引擎建好，停在暫停狀態；手勢裡只剩 resume */
+  prepare() {
+    if (this.ctx || this.early) return;
+    let c: AudioContext; try { c = this.early = this.make(); } catch { return; }
+    void c.suspend().catch(() => {}); // 有的瀏覽器會放行自動播放，沒點之前一樣不出聲
+    const it = this.brewing = brew(c.sampleRate);
+    const go = () => { if (this.ctx) return; const t = performance.now(); while (!this.room && performance.now() - t < 3) { const x = it.next(); if (x.done) this.room = x.value; } setTimeout(this.room ? () => this.open(c) : go, 12); };
+    go();
+  }
   suspend() { const c = this.ctx as AudioContext | null; if (c?.state === 'running') void c.suspend(); }
-  resume() { const c = this.ctx as AudioContext | null; if (c && c.state !== 'running') void c.resume().catch(() => {}); }
+  resume() { const c = this.ctx as AudioContext | null; if (c && this.opened && c.state !== 'running') void c.resume().catch(() => {}); }
 
   private gain(v: number, ...to: AudioNode[]) { const n = this.ctx!.createGain(); n.gain.value = v; for (const x of to) n.connect(x); return n; }
   private echo(beat: number, ...to: AudioNode[]) {
@@ -468,24 +664,30 @@ export class Sound {
     clip.curve = cv; lim.connect(clip); clip.connect(ctx.destination);
     this.master = this.gain(0.9, lim);
     this.duck = this.gain(1, this.master);
-    this.music = this.gain(this.musicVol * 0.62, this.duck);
+    // 平常走 air 直通；沒心時換成 sea 低通那一路，聲音像沉到水裡
+    const bath = (to: AudioNode) => { const out = this.gain(1, to), lp = ctx.createBiquadFilter(), air = this.gain(1, out), sea = this.gain(0, out); lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = 0.5; lp.connect(sea); this.baths.push([air, sea]); return { out, air, lp }; };
+    const dry = bath(this.duck); this.music = this.gain(this.musicVol * 0.62, dry.air, dry.lp);
     this.sfx = this.gain(this.sfxVol, this.master);
-    this.scope = ctx.createAnalyser(); this.scope.fftSize = 2048; this.scope.smoothingTimeConstant = 0.72; this.music.connect(this.scope);
+    this.scope = ctx.createAnalyser(); this.scope.fftSize = 2048; this.scope.smoothingTimeConstant = 0.52; /* 一秒取樣三十次，餘韻長度跟原本六十次 0.72 一樣 */ dry.out.connect(this.scope);
 
-    const len = Math.floor(ctx.sampleRate * 2.6), ir = ctx.createBuffer(2, len, ctx.sampleRate), r = rng(9);
-    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { const u = i / len; lp += (r() * 2 - 1 - lp) * (0.55 - u * 0.45); d[i] = lp * (1 - u) ** 3.2; } }
+    const len = Math.floor(ctx.sampleRate * 1.8), ir = ctx.createBuffer(2, len, ctx.sampleRate), it = this.brewing ?? brew(ctx.sampleRate);
+    while (!this.room) { const x = it.next(); if (x.done) this.room = x.value; }
+    const room = this.room; this.room = this.brewing = undefined;
+    room.ir.forEach((d, c) => ir.copyToChannel(d, c));
     const conv = ctx.createConvolver(); conv.buffer = ir; conv.connect(this.master);
-    this.rev = this.gain(0.42, conv);
-    this.musicRev = this.gain(this.musicVol * 0.62, this.rev);
-    this.sfxDelay = this.echo(0.5, this.sfx, this.gain(0.4, this.rev));
-    this.sfxWet = this.gain(1, this.sfx, this.gain(0.35, this.rev), this.gain(0.13, this.sfxDelay));
+    this.rev = this.gain(0.42 * Math.sqrt(2.6 / 1.8), conv);
+    const wet = bath(this.rev); this.musicRev = this.gain(this.musicVol * 0.62, wet.air, wet.lp);
+    this.sfxRev = this.gain(this.sfxVol * 1.25, this.rev);
+    this.sfxDelay = this.echo(0.5, this.sfx, this.gain(0.4, this.sfxRev));
+    this.sfxWet = this.gain(1, this.sfx, this.gain(0.35, this.sfxRev), this.gain(0.13, this.sfxDelay));
 
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2.3, ctx.sampleRate);
-    const nd = this.noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = r() * 2 - 1;
+    this.noise.copyToChannel(room.noise, 0);
     // 自訂波形：高次諧波先削掉，一顆振盪器就有個性又不刺耳
     const wave = (n: number, f: (i: number) => number) => { const im = new Float32Array(n + 1); for (let i = 1; i <= n; i++) im[i] = f(i); return ctx.createPeriodicWave(new Float32Array(n + 1), im); };
     this.pulse = wave(12, i => Math.sin(i * Math.PI * 0.25) / i * (1 - i / 15));
     this.square = wave(9, i => i % 2 ? (1 - i / 12) / i : 0);
+    this.pipe = wave(8, i => [1, 0.62, 0.3, 0.42, 0.06, 0.2, 0.03, 0.2][i - 1]);
     this.felt = wave(6, i => [1, 0.42, 0.2, 0.09, 0.05, 0.02][i - 1]);
     this.waitUntil = ctx.currentTime + 4; this.ready = this.load(ctx);
     this.start(ctx.currentTime + 0.12);
@@ -509,30 +711,67 @@ export class Sound {
     this.musicVol = music; this.sfxVol = sfx;
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.music.gain.setTargetAtTime(music * 0.62, t, 0.08); this.musicRev.gain.setTargetAtTime(music * 0.62, t, 0.08);
-    this.sfx.gain.setTargetAtTime(sfx, t, 0.03); this.sfxWet.gain.setTargetAtTime(sfx > 0.001 ? 1 : 0, t, 0.03);
+    for (const n of [this.music, this.musicRev]) { n.gain.cancelScheduledValues(t); n.gain.setTargetAtTime(music * 0.62, t, 0.08); }
+    this.sfx.gain.setTargetAtTime(sfx, t, 0.03); this.sfxWet.gain.setTargetAtTime(sfx > 0.001 ? 1 : 0, t, 0.03); this.sfxRev.gain.setTargetAtTime(sfx * 1.25, t, 0.03);
   }
   /** 換歌並交叉淡化；soft 為 true 時淡得更慢，且新歌接續目前的層次而不從頭堆疊 */
   play(id: TrackId | 'home', soft = false) {
-    if (id === this.id) return;
-    this.id = id; this.song = SONGS[id]; if (!soft) this.intensity = 0;
+    this.want = 0; if (id === this.id) return;
+    this.phase = 0; this.id = id; this.song = SONGS[id]; if (!soft) this.intensity = 0;
     if (!this.ctx) return;
     const t = this.ctx.currentTime, d = this.deck, fade = soft ? 1.4 : 0.6;
     for (const g of [d.out.gain, d.rev.gain]) { g.cancelScheduledValues(t); g.setTargetAtTime(0, t, fade / 6); }
     d.end = t + fade + 0.1; d.bed?.stop(d.end); this.dying.push(d);
-    this.start(t + 0.1);
+    this.start(t + 0.1); this.pump();
   }
   setIntensity(v: number) { this.level = v; }
+  /** Boss 曲換階段：等到下一小節線才換，拍子不斷。非 Boss 曲沒有作用 */
+  setPhase(n: Phase) { if (!this.song.phases) return; this.want = n; if (!this.step) this.phase = n; }
+  /** Boss 曲目前要進的階段 */
+  get stage() { return this.want; }
+  // ── 核心戰：照譜面給的小節表播，不走 form ──
+  private script: { lead: Play[]; body: Play[]; from: number; at: number; /** 沒有聲音可對時，自己數 */ own: number } | null = null;
+  /** 從下一個小節線起重複播 lead；go 之後才進 body。body 播完又回到 lead */
+  duel(lead: Play[], body: Play[]) {
+    const S = this.song.steps, live = !!this.ctx && this.opened && (this.ctx as AudioContext).state === 'running';
+    this.script = { lead, body, from: live ? Math.ceil(this.step / S) * S : 0, at: Infinity, own: live ? 0 : performance.now() }; this.leadTo(1);
+  }
+  /** 預備拍放完這一輪就開打，至少留 min 小節 */
+  go(min = 1) { const q = this.script; if (!q) return; const L = q.lead.length * this.song.steps, now = q.own ? this.place().lead : this.step - q.from; q.at = q.from + Math.max(1, Math.ceil((now + min * this.song.steps) / L)) * L; }
+  endDuel() { if (this.script) { this.script = null; this.leadTo(1); } }
+  /** 現在聽到第幾格：lead 從預備拍開頭算，body 從譜面開頭算（還沒 go 是負無限大） */
+  place() {
+    const q = this.script; if (!q) return { lead: 0, body: -Infinity };
+    const s = q.own ? (performance.now() - q.own) / 15000 * this.song.bpm : this.beats() * 4; return { lead: s - q.from, body: s - q.at };
+  }
+  /** 旋律是玩家打出來的：打中開到滿，漏掉就悶下去，直到下一次打中 */
+  leadTo(v: number) { if (!this.ctx) return; const g = this.deck.lead.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(v, t, 0.012); }
+  get tune(): Tune { return this.song; }
+  private baths: [GainNode, GainNode][] = [];
+  /** 沉到水裡、浮上來：愛心用完時配樂變悶，續玩時一下子變亮 */
+  sink(on: boolean) {
+    if (!this.ctx) return; const t = this.now;
+    for (const [air, sea] of this.baths) for (const [n, v] of [[air, on ? 0 : 1], [sea, on ? 1.35 : 0]] as const) { n.gain.cancelScheduledValues(t); n.gain.setTargetAtTime(v, t, on ? 0.16 : 0.07); }
+  }
+  /** 打爆核心的瞬間配樂全靜，過關旋律在安靜裡響完才從最輕的層次回來。放在總音量上，拍子照走 */
+  hush() {
+    if (!this.ctx) return; const t = this.now; this.level = this.intensity = 0;
+    for (const n of [this.music, this.musicRev]) { n.gain.cancelScheduledValues(t); n.gain.setTargetAtTime(0, t, 0.015); n.gain.setTargetAtTime(this.musicVol * 0.62, t + 1.9, 0.5); }
+  }
+  /** 換關或回首頁：解除上面兩種狀態 */
+  clear() { this.sink(false); this.volumes(this.musicVol, this.sfxVol); }
+  /** 離「至少 min 毫秒後的下一拍」還有幾毫秒，再提早 lead；沒有聲音時回傳 null */
+  toBeat(min: number, lead = 0) {
+    if (!this.ctx || this.musicVol <= 0.001 || (this.ctx as AudioContext).state !== 'running') return null;
+    const T = 60000 / this.song.bpm; let ms = (1 - this.beat()) * T - lead; while (ms < min) ms += T; return ms;
+  }
   /** 正在播的曲子 */
   get track() { return this.id; }
   get bpm() { return this.song.bpm; }
-  /** 目前拍子內的相位 0..1，已扣掉輸出延遲，給畫面跟拍 */
-  beat() {
-    if (!this.ctx) return 0;
-    const now = this.ctx.currentTime - ((this.ctx as AudioContext).outputLatency || 0);
-    const p = this.step / 4 + (now - this.next) / (60 / this.song.bpm);
-    return p - Math.floor(p);
-  }
+  /** 這首歌開頭到現在的拍數（含小數），已扣掉輸出延遲；掉格也不會走鐘 */
+  beats() { if (!this.ctx) return 0; const now = this.ctx.currentTime - ((this.ctx as AudioContext).outputLatency || 0); return this.step / 4 + (now - this.next) / (60 / this.song.bpm); }
+  /** 目前拍子內的相位 0..1，給畫面跟拍 */
+  beat() { const p = this.beats(); return p - Math.floor(p); }
 
   /** 建立新歌的匯流排，從 t 開始排程 */
   private start(t: number) {
@@ -547,12 +786,12 @@ export class Sound {
       s.buffer = this.noise; s.loop = true; s.playbackRate.value = 0.8; hp.type = 'highpass'; hp.frequency.value = 900; lp.type = 'lowpass'; lp.frequency.value = 4200;
       s.connect(hp); hp.connect(lp); lp.connect(deck.bedGain = this.gain(0.014, out)); s.start(t); deck.bed = s;
     }
-    if (this.id === 'boss') {
+    if (this.id === 'boss' || this.id === 'boss_r') {
       const cv = new Float32Array(1025); for (let i = 0; i < 1025; i++) cv[i] = Math.tanh((i / 512 - 1) * 3.2) * 0.5;
       const amp = (gain: number, cut: number, ...to: AudioNode[]) => { const ws = c.createWaveShaper(), hp = c.createBiquadFilter(), box = c.createBiquadFilter(); ws.curve = cv; ws.oversample = '2x'; hp.type = 'highpass'; hp.frequency.value = 90; box.type = 'lowpass'; box.frequency.value = cut; box.Q.value = 0.8; ws.connect(hp); hp.connect(box); for (const n of to) box.connect(n); return this.gain(gain, ws); };
       deck.amp = [amp(3, 2300, this.gain(0.2, deck.dry)), amp(4, 3200, this.gain(0.3, deck.lead))];
     }
-    this.deck = deck; this.step = 0; this.next = t;
+    this.deck = deck; this.step = this.base = 0; this.next = t; this.script = null;
     this.sfxDelay.delayTime.setTargetAtTime(Math.min(1.4, beat * 0.75), t, 0.05);
     // 舊歌還沒響的和弦作廢
     this.chords = this.chords.filter(x => x.t < t); this.chords.push({ t: this.chords.length ? t : 0, c: this.song.parts[this.song.form[0][0]][0].c });
@@ -569,11 +808,11 @@ export class Sound {
   pump(until?: number) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    if (until === undefined) { if ((this.ctx as AudioContext).state !== 'running') return; if (this.next < now - 0.3) this.next = now + 0.05; }
+    if (until === undefined) { if (!this.opened || (this.ctx as AudioContext).state !== 'running') return; if (this.next < now - 0.3) this.next = now + 0.05; }
     if (now < this.waitUntil) { this.next = Math.max(this.next, now + 0.08); return; }
     this.dying = this.dying.filter(d => { if (d.end > now) return true; d.out.disconnect(); d.rev.disconnect(); d.echo.disconnect(); return false; });
     while (this.chords.length > 1 && this.chords[1].t <= now) this.chords.shift();
-    const end = until ?? now + 0.22, six = 60 / this.song.bpm / 4;
+    const end = until ?? now + 0.6, six = 60 / this.song.bpm / 4;
     while (this.next < end) {
       this.intensity += (this.level - this.intensity) * 0.06;
       this.tick(this.step, this.next + (this.step % 2 ? six * this.song.swing : 0), six);
@@ -582,25 +821,33 @@ export class Sound {
   }
 
   private tick(s: number, t: number, six: number) {
-    const { steps, parts, form, seed, vol } = this.song, k = s % steps, bars = Math.floor(s / steps), bar = bars % 8;
-    const [part, mode, up = 0] = form[Math.floor(bars / 8) % form.length], d = this.deck; let b = parts[part][bar];
+    const { steps, parts, phases, vols, seed, vol } = this.song, k = s % steps, q0 = this.script, plan = q0 && s >= q0.from ? (s >= q0.at ? q0.body[(s - q0.at) / steps | 0] : undefined) ?? q0.lead[((s - q0.from) / steps | 0) % q0.lead.length] : null;
+    if (plan) { this.phase = this.want = plan.ph; this.base = s - k; } // 核心戰：階段由小節表決定
+    const up2 = this.want > this.phase, fresh = !k && this.want !== this.phase; if (fresh) { this.phase = this.want; this.base = s; }
+    const ph = this.phase, form = phases?.[ph] ?? this.song.form, bars = Math.floor((s - this.base) / steps);
+    const [part, mode, up = 0] = plan ? [plan.part, plan.mode, plan.up] : form[Math.floor(bars / 8) % form.length], bar = plan ? plan.bar : bars % 8, d = this.deck; let b = parts[part][bar];
     if (up) { const h = (c: number[]) => c.map(n => n + up); b = { c: h(b.c), b: b.b + up, m: b.m.map(([p, n]) => [p, n + up]), ...(b.half && { half: { c: h(b.half.c), b: b.half.b + up } }) }; }
     // 樂段起伏：旋律休息或降八度時，整個編曲跟著退一步；每八小節內也有呼吸
-    const x = (this.id.endsWith('_r') ? 0.3 + this.intensity * 0.7 : this.intensity) * [1, 1, 0.55, 0.7][mode] * (bar < 2 ? 0.88 : 1), arc = [0.86, 0.92, 0.98, 1.02, 0.96, 1.04, 1.06, 0.84][bar];
+    const x = phases ? [0.3 + this.intensity * 0.2, 0.55 + this.intensity * 0.2, 0.85 + this.intensity * 0.15][ph] * (mode === 2 ? 0.6 : 1) : (this.id.endsWith('_r') ? 0.3 + this.intensity * 0.7 : this.intensity) * [1, 1, 0.55, 0.7][mode] * (bar < 2 ? 0.88 : 1), arc = [0.86, 0.92, 0.98, 1.02, 0.96, 1.04, 1.06, 0.84][bar];
     if (k === 0) {
       if (s) this.chords.push({ t, c: b.c });
       if (b.half) this.chords.push({ t: t + six * steps / 2, c: b.half.c });
-      const v = vol[0] + (vol[1] - vol[0]) * x;
-      for (const g of [d.out.gain, d.rev.gain]) g.setTargetAtTime(v * arc, t, s ? 0.7 : 0.12);
+      const v = vols ? vols[ph] * (0.9 + this.intensity * 0.1) : vol[0] + (vol[1] - vol[0]) * x;
+      for (const g of [d.out.gain, d.rev.gain]) g.setTargetAtTime(v * arc, t, s && !fresh ? 0.7 : 0.08);
     }
     if (this.musicVol <= 0.001) return;
     const now = b.half && k >= steps / 2 ? { ...b, ...b.half } : b;
-    const i = b.m.findIndex(m => m[0] === k), hit = i >= 0 && mode !== 2;
+    const i = b.m.findIndex(m => m[0] === k), hit = i >= 0 && (mode !== 2 || !!plan); // 核心戰的休息段照樣有旋律可以打
     const q: Q = {
       s, k, bar, t, six, x, b: now, c: now.c, r: rng(seed * 977 + s * 13), part, mode,
-      note: hit ? b.m[i][1] - (mode === 3 ? 12 : 0) : 0, dur: hit ? ((b.m[i + 1]?.[0] ?? steps) - k) * six : 0,
+      note: hit ? b.m[i][1] - (mode === 3 ? 12 : 0) : 0, dur: hit ? ((b.m[i + 1]?.[0] ?? steps) - k) * six : 0, ph, rx: this.id.endsWith('_r'),
     };
-    if (this.id === 'home') this.noon(q, true); else this[this.id](q);
+    if (phases) {
+      if (up2 && !fresh && !plan && k >= steps - 4) { this.bridge(q); return; }
+      if (fresh && ph) this.land(q);
+      this[this.id.replace('_r', '') as BossId](q); return;
+    }
+    if (this.id === 'home') this.noon(q, true); else this[this.id as SongId | `${SongId}_r`](q);
   }
 
   // ── 編曲：每首歌一個函式，x 越高層次越多 ──
@@ -1095,12 +1342,60 @@ export class Sound {
     if (s && bar === 0 && k === 0) this.crash(t, part ? 0.06 : 0.028);
   }
 
-  // ── Boss ──
+  /** 重擊：drop 第一拍底下的一記往下墜的低音 */
+  private impact({ k, bar, t, s, part }: Q, v: number) {
+    if (!part || k || bar % 8 || !s) return;
+    this.osc('sine', 110, t, t + 1.1, this.env(v, t, 0.004, 1, this.deck.dry)).frequency.exponentialRampToValueAtTime(34, t + 0.7);
+  }
+
+  /** 稜鏡：主奏多一層高八度的切片，和弦底下墊粗低音，句尾用三連切片甩出去 */
+  private prism_r(q: Q) {
+    this.prism(q); const { k, bar, t, six, x, b, c, mode, note, dur, part } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b;
+    if (half) { if (bar < 7 && k % 2) this.chop(c[[1, 3, 2, 3, 0, 2, 3, 1][k >> 1]] + 12, t, six * 0.8, 0.035 + bar * 0.007, k % 4 === 1 ? 0.55 : -0.55); if (bar < 7 && k === 0) this.line(q, 0.09); return; }
+    this.impact(q, 0.3);
+    if (note) { if (note < 87) this.chop(note, t + six * 0.04, Math.min(dur * 0.6, six * 2.2), 0.05 + x * 0.02, 0.45); if (!part) this.chop(note - 12, t + six * 3, Math.min(dur * 0.5, six * 1.6), 0.045, -0.6); }
+    // 粗低音跟著和弦一起切
+    if (part && (k === 0 || k === 6 || k === 11)) this.reese(low < 36 ? low + 12 : low, t, six * 3, 0.05 + x * 0.03, 500 + x * 700);
+    else if (!part && k === 0) this.line(q, 0.07 + x * 0.04);
+    if (!part && k % 2 === 0) this.stab(c[[0, 2, 3, 1, 2, 3, 1, 2][k >> 1]] + 12, t, six * 1.2, 0.036 + x * 0.014, 1500 + x * 1500, k % 4 ? 0.5 : -0.5);
+    if (bar % 4 === 3 && k >= 12) for (const e of [0, 0.5]) this.chop(c[(k - 12 + (e ? 1 : 0)) % 4] + 12, t + e * six, six * 0.36, 0.075, (k - 13.5) * 0.35);
+    if (k === 8) { this.nz(t, 0.16, 0.06, 'highpass', 2600, 0.5, d.wet); }
+    if (k === 14 || (part && k === 3)) this.kick(t, 0.17, 135, 48, 0.14);
+    if (k % 4 === 2) this.openHat(t, 0.02 + x * 0.01);
+    this.turn(q, 0.04);
+  }
+
+  /** 天際線：主歌換上大鋼琴和弦，drop 的低音加密、主奏疊八度，後面有人在對唱 */
+  private skyline_r(q: Q) {
+    this.skyline(q); const { k, bar, t, six, x, b, c, mode, note, part } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b;
+    if (half) { if (bar < 7 && k % 2) this.stab(c[(k >> 1) % 4] + 24, t, six * 0.6, 0.03 + bar * 0.008, 1800 + bar * 400, k % 4 === 1 ? 0.6 : -0.6); if (bar < 7 && k === 0) this.line(q, 0.1); return; }
+    this.impact(q, 0.3);
+    if (!part && [0, 3, 6, 10].includes(k)) for (const n of k % 4 ? [c[3]] : [c[1], c[3]]) this.piano(n + (n < 59 ? 12 : 0), t, (k ? 0.11 : 0.14) + x * 0.02, 0.12, -0.2);
+    if (!part && k === 0 && bar < 7) this.line(q, 0.08 + x * 0.04);
+    if (part && note) { if (note < 86) this.stab(note + 12, t, six * 1.6, 0.045 + x * 0.015, 4200, 0.35); if (k % 8 === 0) this.stab(under(note, c), t, six * 2.4, 0.06, 3400, -0.3); }
+    // 主奏空著的格子，遠處接一句
+    if (part && !note && bar % 2 && [5, 7, 10, 13].includes(k)) this.chip(this.square, c[k % 4] + 12, t, six * 0.8, 0.05, -0.5, d.lead);
+    if (part && k % 4 === 1) this.osc('sawtooth', hz(low + 12), t, t + six * 0.8, this.env(0.05, t, 0.004, six * 0.7, this.low(700 + x * 900, 1, d.dry)));
+    if (k === 4 || k === 12) this.nz(t, 0.08, 0.06, 'highpass', 2400, 0.5, d.wet);
+    if (part && k % 4 === 0) this.nz(t, 0.14, 0.028, 'bandpass', 6600, 0.9, d.dry, 0.002);
+    if (bar === 3 && k >= 12) this.tom(t, 230 - (k - 12) * 32, 0.16, 0.16);
+    if (bar === 7 && k >= 12) this.nz(t, 0.04, 0.05 + (k - 12) * 0.015, 'bandpass', 1500, 0.7, d.dry);
+    this.turn(q, 0.04);
+  }
+
+  // ── Boss ──（ph 是階段：0 外層、1 最後一層、2 核心；rx 是 remix 版。同一個函式管兩個版本，動機才不會走樣）
+  /** 換階段前的過門：整團收掉，只剩越敲越密的鼓和一道往上衝的風 */
+  private bridge({ k, t, six }: Q) {
+    const i = k - this.song.steps + 4; if (i === 0) this.nz(t, six * 3.6, 0.08, 'bandpass', 900, 0.6, this.deck.wet, six * 3.4).frequency.exponentialRampToValueAtTime(6500, t + six * 3.6);
+    this.snare(t, 0.09 + i * 0.03); this.snare(t + six / 2, 0.07 + i * 0.03); this.tom(t, 250 - i * 45, 0.16, 0.14);
+  }
+  /** 新階段落地的一擊 */
+  private land({ t }: Q) { this.crash(t, 0.06); this.osc('sine', 105, t, t + 0.95, this.env(0.28, t, 0.004, 0.85, this.deck.dry)).frequency.exponentialRampToValueAtTime(36, t + 0.6); }
   /** 抽空：休息段最後一拍全停，只留一把往上衝的音，下一段才整個炸開。回傳 true 表示這一格不要再彈別的 */
-  private drop({ k, bar, t, six, c, mode }: Q, hit: (n: number, t: number, v: number) => void) {
-    if (mode !== 2 || bar !== 7 || k < 12) return false;
-    if (k === 12) this.nz(t, six * 3.6, 0.07, 'highpass', 1500, 0.5, this.deck.wet, six * 3.4);
-    hit(c[(k - 12) % 4] + 24, t, 0.6 + (k - 12) * 0.13); return true;
+  private drop({ k, bar, t, six, c, mode }: Q, hit: (n: number, t: number, v: number) => void, steps = 16) {
+    const i = k - steps + 4; if (mode !== 2 || bar !== 7 || i < 0) return false;
+    if (!i) this.nz(t, six * 3.6, 0.07, 'highpass', 1500, 0.5, this.deck.wet, six * 3.4);
+    hit(c[i % 4] + 24, t, 0.6 + i * 0.13); return true;
   }
   /** 疊三顆的鋸齒波主奏，左右展開 */
   private supersaw(m: number, t: number, d: number, v: number, to: AudioNode) {
@@ -1109,94 +1404,340 @@ export class Sound {
   }
   /** 硬派大鼓：開頭短促，尾巴帶一點破音 */
   private hard(t: number, v: number) { this.kick(t, v, 190, 47, 0.16); this.osc(this.square, 58, t + 0.012, t + 0.13, this.env(v * 0.22, t + 0.012, 0.004, 0.11, this.deck.dry)); }
+  /** 重拍小鼓：鼓皮加一層高頻 */
+  private crack(t: number, v: number) { this.snare(t, v); this.nz(t, 0.09, v * 0.36, 'highpass', 2700, 0.5, this.deck.dry); }
   /** 碎拍鼓組：每兩小節換一種切法 */
   private breaks({ k, bar, t, x, r }: Q, v: number) {
-    const d = this.deck, A = bar % 2;
+    const A = bar % 2;
     if ((A ? [0, 6, 10, 11] : [0, 2, 10]).includes(k)) this.kick(t, 0.3 * v, 145, 50, 0.13);
-    if (k === 4 || k === 12 || (A && k === 15 && x > 0.6)) { this.snare(t, 0.17 * v); this.nz(t, 0.09, 0.055 * v, 'highpass', 2800, 0.5, d.dry); }
+    if (k === 4 || k === 12 || (A && k === 15 && x > 0.6)) this.crack(t, 0.16 * v);
     if ([7, 9, 14].includes(k) && r() > 0.3) this.snare(t, 0.035 * v);
     if (k % 2 === 0 || x > 0.7) this.hat(t, (k % 4 === 2 ? 0.036 : 0.017) * v);
   }
+  /** 會咆哮的低音：失諧鋸齒波，濾波器一張一合 */
+  private growl(m: number, t: number, d: number, v: number, cut: number, rate: number) {
+    const lp = this.low(cut, 3, this.deck.duck), g = this.hold(v, t, 0.008, d, 0.05, lp), a = this.ctx!.createGain(); a.gain.value = cut * 0.7; a.connect(lp.frequency); this.osc('sine', rate, t, t + d + 0.06, a);
+    for (const e of [-16, 16]) this.osc('sawtooth', hz(m + 12), t, t + d + 0.06, g).detune.value = e;
+    this.osc('sine', hz(m), t, t + d + 0.06, this.hold(v * 1.2, t, 0.008, d, 0.05, this.deck.dry));
+  }
+  /** 管風琴：一顆波形裡就有好幾排音管 */
+  private pipes(m: number, t: number, d: number, v: number, pan: number, to: AudioNode) { this.osc(this.pipe, hz(m), t, t + d + 0.1, this.hold(v, t, 0.02, d, 0.09, this.panned(pan, to))); }
 
-  /** 破殼：弦樂頑固音型、定音鼓與破音吉他，一路往前撞 */
+  /** 破殼：弦樂頑固音型與定音鼓。外層只有弦樂在逼近，內層鼓組與破音吉他進場，核心變成快一倍的重擊 */
   private boss(q: Q) {
-    const { k, bar, t, six, x, b, c, r, mode, note, dur } = q, d = this.deck, [rhy, solo] = d.amp!, root = b.b > 42 ? b.b - 12 : b.b, loud = x > 0.5, half = mode === 2;
+    const { k, bar, t, six, x, b, c, r, mode, note, dur, ph, rx } = q, d = this.deck, [rhy, solo] = d.amp!, root = b.b > 42 ? b.b - 12 : b.b, half = mode === 2;
     if (this.drop(q, (n, u, v) => this.voice('strings', n - 12, u, v * 0.3, 0, d.lead, six * 0.8, 0, 0.01))) return;
     // 短促的弦樂頑固音型：3+3+2 的重音
     const acc = k % 8 === 0 || k % 8 === 3 || k % 8 === 6;
-    if (k % 2 === 0 || acc || x > 0.8) this.voice('strings', c[acc ? 0 : 1 + ((k >> 1) % 3)] + (acc ? 0 : 12), t, acc ? 0.17 : 0.085, k % 4 ? 0.35 : -0.35, d.dry, six * 0.8, acc ? 2600 : 2200, 0.012);
-    if (k % 2 === 0) this.bass(root < 33 ? root + 12 : root, t, six * 1.6, k % 8 ? 0.15 : 0.2);
-    if (k === 0) { d.pad.frequency.setTargetAtTime(600 + x * 900, t, 1); this.reese(root < 33 ? root + 12 : root, t, six * 14, 0.03 + x * 0.025, 260 + x * 300); }
+    if (k % 2 === 0 || acc) this.voice('strings', c[acc ? 0 : 1 + ((k >> 1) % 3)] + (acc ? 0 : 12), t, acc ? 0.17 : 0.085, k % 4 ? 0.35 : -0.35, d.dry, six * 0.7, acc ? 2600 : 2200, 0.012);
+    if (rx && k % 2) this.chip(this.pulse, c[[1, 2, 3, 2, 1, 3, 2, 3][k >> 1]] + 12, t, six * 0.6, 0.022 + ph * 0.007, k % 4 === 1 ? 0.6 : -0.6, d.wet);
+    if (ph ? k % 2 === 0 : acc) this.bass(root < 33 ? root + 12 : root, t, six * 1.4, k % 8 ? 0.15 : 0.2);
+    if (k === 0 && ph) { d.pad.frequency.setTargetAtTime(600 + x * 900, t, 1); this.reese(root < 33 ? root + 12 : root, t, six * 13, 0.03 + x * 0.025, 260 + x * 300); }
     if (note) {
-      this.voice('strings', note, t, 0.17, -0.12, d.lead, Math.max(0.2, dur), 0, 0.02);
-      this.voice('strings', note - 12, t, 0.13, 0.15, d.lead, Math.max(0.2, dur), 0, 0.02);
-      if (loud) this.voice('guitar', note, t, 0.2, 0, solo, Math.max(0.12, dur * 0.95), 0);
-      if (mode === 1 && loud) this.voice('guitar', under(note, c), t, 0.13, 0.4, d.lead, dur, 3600);
+      this.voice('strings', note - (ph ? 0 : 12), t, 0.17, -0.12, d.lead, Math.max(0.2, dur), 0, 0.02);
+      if (ph) this.voice('guitar', note, t, 0.2, 0, solo, Math.max(0.12, dur * 0.95), 0);
+      if (rx) ph ? this.supersaw(note - (ph === 2 ? 0 : 12), t, dur * 0.8, 0.024 + ph * 0.006, d.lead) : this.piano(note, t, 0.13, Math.max(0.3, dur * 0.8), 0.25, d.lead);
+      else if (ph !== 1) this.voice('strings', note - (ph ? 12 : 0), t, ph ? 0.13 : 0.09, 0.15, d.lead, Math.max(0.2, dur), 0, 0.02);
+      if (ph === 2 && mode === 1) this.voice('guitar', under(note, c), t, 0.13, 0.4, d.lead, dur, 3600);
     }
-    if (loud && (acc || x > 0.75) && !half) for (const n of acc ? [0, 7] : [0]) this.voice('guitar', root + 12 + n, t + r() * 0.004, acc ? 0.17 : 0.11, 0, rhy, acc ? six * 1.6 : 0.05, acc ? 0 : 1000);
-    // 最高潮：鋼琴十六分跑句穿過去
-    if (x > 0.72 && !half) this.piano(c[[0, 1, 2, 3, 2, 3, 1, 2][k % 8]] + (k > 7 ? 24 : 12), t, 0.055, 0.16, k % 2 ? 0.5 : -0.5);
-    if (k === 0 || k === 3 || (k === 6 && bar % 2) || (bar % 4 === 3 && k >= 10)) this.tom(t, k ? 72 : 60, k ? 0.17 : 0.3, 0.4);
-    if (x > 0.3 && !half) {
-      if (x > 0.72) { if (k % 4 === 0 || (k === 14 && bar % 2)) this.hard(t, 0.3); } else if (k === 0 || k === 8 || k === 10) this.kick(t, 0.3, 140, 48, 0.15);
-      if (k === 4 || k === 12) { this.snare(t, 0.14 + x * 0.05); this.nz(t, 0.1, 0.045, 'highpass', 2600, 0.5, d.wet); }
+    if (ph && !half && (acc || (ph === 2 && k % 2 === 0))) for (const n of acc ? [0, 7] : [0]) this.voice('guitar', root + 12 + n, t + r() * 0.004, acc ? 0.17 : 0.11, 0, rhy, acc ? six * 1.3 : 0.05, acc ? 0 : 1000);
+    // 核心：鋼琴十六分跑句穿過去
+    if (ph === 2 && !half && !(rx && k % 2)) this.piano(c[[0, 1, 2, 3, 2, 3, 1, 2][k % 8]] + (k > 7 ? 24 : 12), t, 0.055, 0.1, k % 2 ? 0.5 : -0.5);
+    if (ph === 0 || half) {
+      if (k === 0 || k === 3 || (k === 6 && bar % 2) || (bar % 4 === 3 && k >= 10)) this.tom(t, k ? 72 : 60, k ? 0.13 : 0.22, 0.35);
+      if (rx && k % 2 === 0) this.tom(t, k % 8 === 4 ? 130 : 105, k % 8 === 4 ? 0.13 : 0.05, 0.1);
+      if (k % 4 === 2) this.hat(t, 0.02);
+    } else if (ph === 1) {
+      // 奔馳的馬蹄節奏
+      if ([0, 3, 6, 8, 11, 14].includes(k) && (rx || k % 8 !== 3)) this.kick(t, k % 8 ? 0.22 : 0.3, 140, 48, 0.13);
+      if (k === 4 || k === 12) this.crack(t, 0.17); if (rx && k === 15 && bar % 2) this.snare(t, 0.09);
       if (k % 2 === 0) this.hat(t, k % 4 ? 0.034 : 0.016);
-    } else if (k % 4 === 2) this.hat(t, 0.02);
-    if (bar === 7 && k >= 8) this.snare(t, 0.05 + (k - 8) * 0.014);
-    if (k === 0 && bar % 4 === 0 && x > 0.3) this.crash(t, bar ? 0.03 : 0.055);
+    } else {
+      if (k % 4 === 0 || (rx && bar % 2 && k > 8)) this.hard(t, k % 4 ? 0.2 : 0.3); if (k % 4 === 2) this.crack(t, 0.14);
+      if (rx && k % 4 === 0) this.ride2(t); else this.hat(t, k % 2 ? 0.014 : 0.03);
+    }
+    if (bar === 7 && k >= 8) this.snare(t, 0.04 + ph * 0.015 + (k - 8) * 0.012);
+    if (k === 0 && bar % 4 === 0 && ph) this.crash(t, bar ? 0.03 : 0.05);
   }
+  private ride2(t: number) { this.nz(t, 0.16, 0.034, 'bandpass', 6500, 0.9, this.deck.dry, 0.002); }
 
-  /** 白夜：鋼琴十六分跑句、弦樂長旋律與碎拍 */
+  /** 白夜：鋼琴十六分跑句。外層只有鋼琴和一把琴，內層碎拍切進來，核心換成鋸齒波主奏與四拍大鼓 */
   private whitenight(q: Q) {
-    const { k, bar, t, six, x, b, c, mode, note, dur } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b, peak = x > 0.7;
+    const { k, bar, t, six, x, b, c, mode, note, dur, ph, rx } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b;
     if (this.drop(q, (n, u, v) => { this.piano(n, u, v * 0.24, 0.5, 0, d.lead); this.piano(n - 12, u, v * 0.18, 0.5, 0, d.lead); })) return;
     // 右手跑句：先往上捲兩圈，再從高處灑下來；句尾換成三度交錯
     const s = [...c].sort((a, z) => a - z), run = bar % 4 === 3 ? [0, 2, 1, 3, 2, 4, 3, 5, 4, 6, 5, 7, 6, 5, 3, 1] : bar % 2 ? [7, 6, 5, 4, 6, 5, 4, 3, 5, 4, 3, 2, 4, 3, 2, 1] : [0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6];
     const at = (i: number) => s[i % 4] + 12 * (i >> 2);
-    if (!half || k % 2 === 0) this.piano(at(run[k]) + 12, t, (k % 4 ? 0.075 : 0.12) * (half ? 1.2 : 0.85 + x * 0.35), half ? 0.5 : 0.2, 0.3 - run[k] * 0.08);
-    if (k % 8 === 0) this.piano(low, t, 0.17, six * 7, -0.2);
+    if (!half || k % 2 === 0) this.piano(at(run[k]) + 12, t, (k % 4 ? 0.075 : 0.12) * (half ? 1.2 : ph ? 1.1 : 0.95), half ? 0.4 : ph ? 0.14 : 0.3, 0.3 - run[k] * 0.08);
+    if (rx && ph && k % 4 === 2) this.glass(at(run[k]) + 24, t, 0.045, 0.3, 0.5, d.lead);
+    if (k % 8 === 0) this.piano(low, t, 0.17, six * 6, -0.2);
     if (note) {
-      this.voice('strings', note - 12, t, 0.19, -0.2, d.lead, dur, 0, 0.03); this.voice('strings', note, t, 0.13, 0.25, d.lead, dur, 0, 0.03);
-      if (peak) this.supersaw(note, t, dur * 0.9, 0.03, d.lead); else this.glass(note, t, 0.06, Math.max(0.4, dur), 0, d.lead);
-      if (mode === 1 && peak && k % 8 === 0) this.glass(under(note, c), t, 0.06, 0.6, -0.4, d.lead);
+      this.voice('strings', note - 12, t, ph ? 0.18 : 0.15, -0.2, d.lead, dur, 0, 0.03);
+      if (ph === 1) this.voice('strings', note, t, 0.13, 0.25, d.lead, dur, 0, 0.03);
+      if (ph === 2) this.supersaw(note, t, dur * 0.88, 0.036, d.lead); else this.glass(note, t, 0.06, Math.min(0.8, Math.max(0.3, dur)), 0, d.lead);
+      if (rx) ph ? this.saw(under(note, c), t, dur * 0.8, 0.022 + ph * 0.004, d.lead) : this.glass(note, t + six * 3, 0.04, 0.6, 0.6, d.lead);
     }
-    if (k === 0) { d.pad.frequency.setTargetAtTime(700 + x * 1500, t, 0.8); for (const n of [c[1], c[3]]) this.pad(n, t, six * 15, 0.05); }
+    if (k === 0) { d.pad.frequency.setTargetAtTime(700 + x * 1500, t, 0.8); for (const n of [c[1], c[3]]) this.pad(n, t, six * 14, 0.05); }
     if (half) { if (k % 8 === 0) this.tom(t, 62, 0.2, 0.4); if (bar > 3 && (bar > 5 || k % 2 === 0)) this.snare(t, 0.02 + (bar - 4) * 0.016 + k * 0.001); return; }
-    if (k === 0 || k === 10) this.reese(low < 33 ? low + 12 : low, t, six * (k ? 4.5 : 8), 0.045 + x * 0.025, 320 + x * 420);
-    this.breaks(q, 0.72 + x * 0.35);
-    if (peak && k % 4 === 0) this.pump4(t, 0.25, 0.05);
-    if (bar === 7 && k >= 8) { this.snare(t, 0.06 + (k - 8) * 0.015); if (k % 2 === 0) this.tom(t, 240 - (k - 8) * 16, 0.17, 0.16); }
-    if (k === 0 && bar % 4 === 0) this.crash(t, bar ? 0.028 : 0.055);
+    if (ph === 0) {
+      if (k === 0 || (k === 10 && bar % 2)) this.tom(t, 60, k ? 0.13 : 0.22, 0.35); if (k === 8) this.rim(t, 0.07); if (k % 4 === 2) this.hat(t, 0.018);
+      // remix：遠處的行進小鼓
+      if (rx && [2, 3, 6, 8, 10, 11, 12, 14].includes(k)) this.snare(t, k % 4 ? 0.02 : 0.045);
+    } else {
+      if (k === 0 || k === 10) this.reese(low < 33 ? low + 12 : low, t, six * (k ? 4 : 7), 0.045 + x * 0.025, 320 + x * 420);
+      if (ph === 1 || rx) this.breaks(q, ph === 1 ? 1 : 0.8);
+      if (ph === 2) { if (k % 4 === 0) { this.hard(t, 0.26); this.pump4(t, 0.3, 0.05); } if (!rx) { if (k % 8 === 4) this.crack(t, 0.17); this.hat(t, k % 4 === 2 ? 0.038 : 0.015); } }
+      if (rx && ph === 1 && [0, 3, 6, 11].includes(k)) for (const n of [c[1], c[3]]) this.stab(n + 12, t, six * 1.4, 0.03, 2000, n % 2 ? 0.5 : -0.5);
+    }
+    if (bar === 7 && k >= 8 && ph) { this.snare(t, 0.06 + (k - 8) * 0.015); if (k % 2 === 0) this.tom(t, 240 - (k - 8) * 16, 0.17, 0.14); }
+    if (k === 0 && bar % 4 === 0 && ph) this.crash(t, bar ? 0.028 : 0.05);
   }
 
-  /** 過載：四拍硬鼓、電子短句切成碎片，副歌換成一整面鋸齒波 */
+  /** 過載：電子短句。外層是半速、斷斷續續的訊號，內層四拍硬鼓全開，核心整面鋸齒波 */
   private overload(q: Q) {
-    const { k, bar, t, six, x, b, c, mode, note, dur, part } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b, peak = x > 0.7;
+    const { k, bar, t, six, x, b, c, mode, note, dur, part, ph, rx } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b;
     if (this.drop(q, (n, u, v) => { this.chip(this.square, n, u, six * 0.5, v * 0.09, 0, d.lead); this.chip(this.square, n - 12, u + six / 2, six * 0.4, v * 0.07, 0, d.lead); })) return;
     // 停頓：第四小節第三拍整團閉嘴，只剩一聲木頭
-    if (!half && !part && bar === 3 && k >= 12) { if (k === 12 || k === 14) this.rim(t, 0.13); return; }
-    // 三連高速琶音，每半小節掉頭
+    if (!half && !part && bar === 3 && k >= 12) { if (k === 12 || k === 14) this.rim(t, 0.13); if (rx && k > 12) this.chop(c[k - 12] + 12, t, six * 0.6, 0.12, 0); return; }
+    // 高速琶音，每半小節掉頭；外層只露出一半
     const a = c[k < 8 ? k % 4 : 3 - (k % 4)] + 12 * (1 + (k % 8 > 3 ? 1 : 0));
-    this.chip(this.square, a, t, six * 0.55, 0.026 + x * 0.012, k % 2 ? 0.6 : -0.6, d.wet);
-    if (peak && bar % 2 && k >= 12) this.chip(this.square, a + 12, t + six / 2, six * 0.35, 0.022, 0.2, d.wet);
+    if (ph || half || k % 8 < 5) this.chip(this.square, a, t, six * 0.55, 0.026 + ph * 0.006, k % 2 ? 0.6 : -0.6, d.wet);
+    if (ph === 2 && bar % 2 && k >= 12) this.chip(this.square, a + 12, t + six / 2, six * 0.35, 0.022, 0.2, d.wet);
     if (note) {
-      if (part) { this.supersaw(note, t, dur * 0.92, 0.055 + x * 0.015, d.lead); if (mode === 1) this.supersaw(under(note, c), t, dur * 0.88, 0.028, d.lead); }
-      else { this.chip(this.pulse, note, t, Math.min(dur * 0.7, six * 2.4), 0.085, 0, d.lead); this.supersaw(note - 12, t, Math.min(dur * 0.7, six * 2.4), 0.03, d.lead); }
-      this.glass(note, t, 0.05, 0.5, 0.3, d.lead);
+      if (ph === 2) { this.supersaw(note, t, dur * 0.9, 0.065, d.lead); if (mode === 1) rx ? this.supersaw(under(note, c), t, dur * 0.85, 0.034, d.lead) : this.saw(note - 12, t, dur * 0.85, 0.03, d.lead); }
+      else { this.chip(this.pulse, note - (ph ? 0 : 12), t, Math.min(dur * 0.7, six * 2.4), 0.085, 0, d.lead); if (ph) this.supersaw(note - 12, t, Math.min(dur * 0.7, six * 2.4), 0.035, d.lead); }
+      this.glass(note, t, 0.05, 0.4, 0.3, d.lead);
+      if (rx && ph < 2) this.chop(note, t + six * (ph ? 0 : 3), Math.min(dur * 0.5, six * 1.8), 0.06 + ph * 0.02, ph ? -0.35 : 0.6);
     }
     if (half) {
-      if (k === 0) { d.pad.frequency.setTargetAtTime(500 + bar * 260, t, 0.5); c.forEach(n => this.pad(n, t, six * 16, 0.05, true)); this.sub(low, t, six * 14, 0.11); }
+      if (k === 0) { d.pad.frequency.setTargetAtTime(500 + bar * 260, t, 0.5); c.forEach(n => this.pad(n, t, six * 14, 0.05, true)); this.sub(low, t, six * 14, 0.11); }
       if (k % 8 === 0) this.kick(t, 0.24); if (bar > 3 && (bar > 5 || k % 2 === 0)) this.snare(t, 0.025 + (bar - 4) * 0.018 + k * 0.0012);
       return;
     }
-    if (k % 4 === 0) { this.hard(t, 0.27 + x * 0.06); this.pump4(t, 0.45, 0.045); } else if (peak && bar % 4 === 3 && k > 8) this.hard(t, 0.2);
-    // 反拍低音，跟大鼓一人一下
-    if (k % 4) this.oldSynthBass(low + (k % 4 === 3 ? 12 : 0), t, six * 0.8, k % 4 === 2 ? 0.14 : 0.085, 420 + x * 700);
-    if (part && [0, 3, 6, 10, 12].includes(k)) c.slice(1).forEach((n, i) => this.stab(n + 12, t, six * 1.7, 0.02 + x * 0.008, 2200, (i - 1) * 0.6));
-    if (k === 4 || k === 12) { this.clap(t, 0.09); this.snare(t, 0.09); }
-    if (k % 4 === 2) this.openHat(t, 0.04); else if (x > 0.55) this.hat(t, 0.015);
+    if (ph === 0) {
+      if (k === 0) this.sub(low, t, six * 9, 0.13); if (rx && (k === 6 || k === 11)) this.growl(low, t, six * 1.8, 0.05, 700, 1 / (six * 2));
+      if (k === 0 || k === 10) this.hard(t, 0.26); if (k === 8) { this.clap(t, 0.08); this.snare(t, 0.08); } if (k % 4 === 2) this.hat(t, 0.028);
+    } else {
+      if (k % 4 === 0) { this.hard(t, 0.3); this.pump4(t, 0.45, 0.045); } else if (bar % 4 === 3 && k > 8 && (ph === 2 || rx)) this.hard(t, 0.2);
+      // 反拍低音，跟大鼓一人一下
+      if (k % 4) this.oldSynthBass(low + (k % 4 === 3 ? 12 : 0), t, six * 0.8, k % 4 === 2 ? 0.14 : 0.085, 420 + x * 700);
+      if (ph === 2 && [0, 3, 6, 10, 12].includes(k)) (rx ? c.slice(1) : [c[1], c[3]]).forEach((n, i) => this.stab(n + 12, t, six * 1.5, 0.028, 2400, (i - 1) * 0.6));
+      if (k === 4 || k === 12) { this.clap(t, 0.09); this.snare(t, 0.09); }
+      if (k % 4 === 2) this.openHat(t, 0.04); else if (ph === 2 || rx) this.hat(t, 0.015);
+    }
     if (bar === 7 && k >= 8) this.snare(t, 0.06 + (k - 8) * 0.014);
-    if (k === 0 && bar % 4 === 0) this.crash(t, bar ? 0.028 : 0.055);
+    if (k === 0 && bar % 4 === 0 && ph) this.crash(t, bar ? 0.028 : 0.05);
+  }
+
+  /** 鬼燈：箏與太鼓。外層是祭典前的鼓聲，內層四拍電子鼓接手，核心箏與鋸齒波一起狂奔 */
+  private lantern(q: Q) {
+    const { k, bar, t, six, x, b, c, r, mode, note, dur, ph, rx } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b;
+    const koto = (n: number, u: number, v: number, pan: number, len = six * 2.5) => this.voice('guitar', n, u, v, pan, d.lead, len, 4600);
+    if (this.drop(q, (n, u, v) => koto(n - 12, u, v * 0.4, 0, six))) return;
+    if (note) {
+      // 每個長音前面先撥一下上面的鄰音
+      if (dur >= six * 3) koto(note + 1, t - six * 0.32, 0.12, 0.1, 0.03);
+      koto(note, t, 0.27, 0.1, Math.max(0.25, dur * 0.9)); if (ph ? ph === 1 || !rx : rx) koto(note - 12, t, 0.15, -0.2, Math.max(0.2, dur * 0.7));
+      if (ph) this.supersaw(note - (ph === 2 ? 0 : 12), t, dur * 0.85, 0.022 + ph * 0.012, d.lead);
+      if (rx && ph === 0) this.glass(note, t + six * 2, 0.05, 0.5, 0.5, d.lead);
+      // 核心：長音改成輪指
+      if (ph === 2 && dur >= six * 4) for (let i = 1; i < 6; i++) koto(note, t + i * six * 0.66, 0.1, i % 2 ? 0.4 : -0.3, 0.03);
+    }
+    if (!half && (ph === 2 || (ph === 1 && k % 2 === 0) || k % 8 === 5)) this.voice('guitar', c[[0, 1, 2, 3, 2, 1, 3, 2][k % 8]] + 12, t, ph ? 0.075 : 0.1, k % 2 ? 0.55 : -0.55, d.wet, 0.06, 4000);
+    if (k === 0) { d.pad.frequency.setTargetAtTime(500 + x * 1100, t, 1); for (const n of [c[0], c[2]]) this.pad(n, t, six * 14, 0.045); }
+    if (ph === 0 || half) {
+      const hit = (bar % 2 ? [0, 3, 6, 8, 10, 12, 14] : [0, 6, 8, 14]).includes(k); if (hit) this.tom(t, k % 8 ? 92 : 64, k % 8 ? 0.17 : 0.32, k % 8 ? 0.18 : 0.38);
+      if (k === 4 || k === 12) this.wood(t, 1150, 0.09); if (k === 0) this.sub(low, t, six * 12, 0.09);
+      if (rx && k % 4 === 2) this.rim(t, 0.05); if (half && bar > 3) this.tom(t, 150 + bar * 8, 0.03 + (bar - 4) * 0.025 + k * 0.002, 0.08);
+    } else {
+      if (k % 4 === 0) { this.hard(t, 0.29); this.pump4(t, 0.35, 0.05); }
+      if (ph === 1 ? k === 4 || k === 12 : k % 4 === 2) { this.crack(t, 0.14); if (k % 8 === 4) this.clap(t, 0.06); }
+      if ([3, 6, 11, 14].includes(k)) this.tom(t, k > 8 ? 120 : 96, 0.13, 0.13);
+      if (k % 4 && (ph === 1 || k % 4 !== 1)) this.oldSynthBass(low, t, six * 0.8, k % 4 === 2 ? 0.13 : 0.08, 420 + x * 600);
+      if (rx && [0, 3, 6, 11].includes(k)) for (const n of [c[1], c[3]]) this.stab(n + 12, t, six * 1.1, 0.036, 2300, n % 2 ? 0.55 : -0.55);
+      if (rx && ph === 2) { this.chip(this.square, c[3 - (k % 4)] + 24, t, six * 0.5, 0.03, k % 2 ? -0.6 : 0.6, d.wet); if ([7, 9, 15].includes(k)) this.snare(t, 0.07); if (bar % 2 && k > 12) this.hard(t, 0.18); }
+      this.hat(t, k % 4 === 2 ? 0.034 : 0.012);
+    }
+    // 句尾的吆喝：一把往下滑的聲音
+    if (bar % 4 === 3 && k === 14 && !half) { this.osc(this.felt, 620, t, t + 0.2, this.env(0.09, t, 0.01, 0.17, d.wet)).frequency.exponentialRampToValueAtTime(330, t + 0.17); if (r() > 0.5) this.wood(t, 900, 0.08); }
+    if (k === 0 && bar % 4 === 0 && ph) this.crash(t, 0.035);
+  }
+
+  /** 深淵：低音當主角。外層幾乎只有心跳與水滴，內層半速重拍配咆哮低音，核心碎拍全開 */
+  private abyss(q: Q) {
+    const { k, bar, t, six, x, b, c, r, mode, note, dur, ph, rx } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b, root = low < 34 ? low + 12 : low;
+    if (this.drop(q, (n, u, v) => this.stab(n - 24, u, six * 0.8, v * 0.13, 3000, 0))) return;
+    if (note) {
+      this.glass(note, t, ph ? 0.08 : 0.14, Math.min(1.2, Math.max(0.4, dur)), 0.15, d.lead);
+      if (ph) this.saw(note - 12, t, dur * 0.85, ph === 1 ? 0.045 : 0.03, d.lead);
+      if (ph === 2) this.supersaw(note, t, dur * 0.88, 0.045, d.lead);
+      if (rx) ph ? this.chop(note, t + six * 0.05, Math.min(dur * 0.6, six * 3), 0.06, -0.3) : this.piano(note - 12, t, 0.15, 0.9, -0.2, d.lead);
+    }
+    if (k === 0) { d.pad.frequency.setTargetAtTime(380 + x * 900, t, 1.2); for (const n of [c[1], c[3]]) this.pad(n, t, six * 14, ph ? 0.045 : 0.065, true); }
+    if (ph === 0 || half) {
+      if (k === 0) this.sub(root - 12 < 28 ? root : root - 12, t, six * 13, 0.12);
+      if (k === 0 || k === 3) this.kick(t, k ? 0.15 : 0.26, 85, 42, 0.24); // 心跳
+      if ([2, 5, 7, 10, 13, 15].includes(k) && r() > 0.25) this.hat(t, 0.012 + r() * 0.016);
+      if (k === 12 && bar % 2) this.chip(this.felt, c[3] + 24, t, six * 0.8, 0.05, r() - 0.5, d.lead); // 水滴
+      if (rx) { if (k % 2 === 0) this.chip(this.square, c[(k >> 1) % 4] + 12, t, six * 0.7, 0.026, k % 4 ? 0.6 : -0.6, d.lead); if (k === 8) this.rim(t, 0.08); }
+      if (half && bar > 3 && (bar > 5 || k % 2 === 0)) this.snare(t, 0.03 + (bar - 4) * 0.02);
+      return;
+    }
+    // 低音自己問、自己答：前半句長，後半句切碎
+    const say = (bar % 2 ? { 0: 2.6, 3: 2.6, 6: 1.6, 8: 1.4, 10: 1.4, 12: 1.4, 14: 1.6 } : { 0: 5.4, 6: 1.6, 10: 2.6, 13: 2.4 } as Record<number, number>)[k as 0];
+    if (say) this.growl(root + (k === 13 || k === 14 ? 12 : k === 10 ? 7 : 0), t, six * say * 0.9, 0.085 + x * 0.02, 520 + x * 700, 1 / (six * (say > 3 ? 2 : 1.34)));
+    if (ph === 1 && !rx) {
+      if (k === 0 || k === 6 || (k === 10 && bar % 2)) this.hard(t, k ? 0.22 : 0.33); if (k === 8) { this.crack(t, 0.2); this.clap(t, 0.09); }
+      if (k % 2 === 0) this.hat(t, k % 4 ? 0.03 : 0.016); if (bar % 2 && k > 12) this.hat(t + six / 2, 0.02);
+    } else { this.breaks(q, ph === 2 ? 1.1 : 0.95); if (ph === 2 && k % 8 === 0) this.hard(t, 0.26); if (ph === 2 && rx && k % 4 === 0) this.ride2(t); }
+    if (rx && k % 8 === 3) for (const n of [c[1], c[3]]) this.stab(n + 12, t, six * 2, 0.032, 1900, n % 2 ? 0.5 : -0.5);
+    if (bar === 7 && k >= 8) this.snare(t, 0.05 + (k - 8) * 0.016);
+    if (k === 0 && bar % 4 === 0) this.crash(t, bar ? 0.03 : 0.05);
+  }
+
+  /** 假面舞會：快三拍。外層是音樂盒與撥弦在轉圈，內層管風琴推門進來，核心變成停不下來的狂舞 */
+  private masquerade(q: Q) {
+    const { k, bar, t, six, b, c, mode, note, dur, ph, rx } = q, d = this.deck, half = mode === 2, low = b.b > 45 ? b.b - 12 : b.b;
+    // 大鍵琴：吉他的頭加上方波的亮
+    const harp = (n: number, u: number, v: number, pan: number, len: number) => { this.voice('guitar', n, u, v, pan, d.lead, len, 5200); this.chip(this.pulse, n, u, Math.min(len, 0.12), v * 0.16, pan, d.lead); };
+    if (this.drop(q, (n, u, v) => harp(n - 12, u, v * 0.36, 0, six), 12)) return;
+    if (note) {
+      harp(note, t, ph ? 0.2 : 0.24, 0.12, Math.max(0.12, dur * 0.8));
+      if (ph) this.pipes(note, t, dur * 0.9, 0.05 + ph * 0.008, -0.15, d.lead);
+      if (ph === 2) this.voice('strings', note - 12, t, 0.16, 0.25, d.lead, dur, 0, 0.02);
+      if (rx) ph ? this.supersaw(note - (ph === 1 ? 12 : 0), t, dur * 0.8, 0.02 + ph * 0.007, d.lead) : this.glass(note, t, 0.07, 0.5, -0.3, d.lead);
+    } else if (half && k % 2 === 0) this.glass(c[[0, 2, 1, 3, 2, 1][k >> 1]] + 12, t, 0.09, 0.5, 0.2, d.lead);
+    // 蹦、恰、恰
+    if (k === 0) this.bass(low < 33 ? low + 12 : low, t, six * 3, 0.21); else if (k % 4 === 0) for (const n of [c[1], c[3]]) this.voice('guitar', n, t, 0.1, -0.35, d.wet, 0.08, 3000);
+    if (k === 0 && ph && !half) c.slice(1).forEach((n, i) => this.pipes(n - (n > 62 ? 12 : 0), t, six * 11, 0.022 + ph * 0.006, (i - 1) * 0.5, d.duck));
+    // 核心：十六分音階在兩手之間轉
+    if (ph === 2 && !half) { const s = [...c].sort((a, z) => a - z), i = bar % 2 ? 11 - k : k; this.chip(this.square, s[i % 4] + 12 * (1 + (i >> 2 ? 1 : 0)), t, six * 0.6, 0.03, k % 2 ? 0.6 : -0.6, d.wet); }
+    if (rx && ph < 2 && k % 2 === 0 && !half) this.wood(t, k % 4 ? 1500 : 1900, 0.035); // 走動的時鐘
+    if (ph === 0 || half) {
+      if (k === 0) this.tom(t, bar % 2 ? 74 : 62, 0.2, 0.3); if (k === 8 && bar % 2) this.rim(t, 0.05);
+      if (half && bar > 3) this.snare(t, 0.02 + (bar - 4) * 0.018 + k * 0.001);
+    } else if (ph === 1) {
+      if (k === 0 || (rx && k === 6)) this.kick(t, k ? 0.2 : 0.32, 140, 48, 0.15); if (k === 4 || k === 8) this.crack(t, 0.11); if (k % 2 === 0) this.hat(t, k % 4 ? 0.03 : 0.015);
+    } else {
+      if (k % 4 === 0) { this.hard(t, 0.29); this.pump4(t, 0.3, 0.05); } if (k % 4 === 2) this.crack(t, 0.14); this.hat(t, k % 2 ? 0.014 : 0.026);
+      if (rx && k % 4 === 3) this.oldSynthBass(low < 33 ? low + 12 : low, t, six * 0.8, 0.1, 900);
+      if (k % 4 === 2) this.oldSynthBass(low < 33 ? low + 12 : low, t, six * 1.2, 0.12, 800);
+    }
+    if (bar === 7 && k >= 4) { this.snare(t, 0.03 + ph * 0.02 + (k - 4) * 0.01); if (k % 2 === 0) this.tom(t, 250 - k * 14, 0.13, 0.13); }
+    if (k === 0 && bar % 4 === 0 && ph) this.crash(t, 0.035);
+  }
+
+  /** 狂奔：hardstyle。帶音高的硬鼓、反拍低音、刮人的鋸齒主奏；每一段換一種踩法 */
+  private stampede(q: Q) {
+    const { k, bar, t, six, x, b, c, r, mode, note, dur, part, ph, rx } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b, root = low < 36 ? low + 12 : low;
+    if (this.drop(q, (n, u, v) => { this.chip(this.pulse, n - 12, u, six * 0.7, v * 0.16, 0, d.lead); this.stab(n - 12, u, six * 0.8, v * 0.12, 3600, 0); })) return;
+    if (note) {
+      const L = Math.max(six * 0.8, dur * 0.86);
+      if (half) { this.piano(note, t, 0.2, Math.max(0.4, dur), 0.1, d.lead); this.voice('strings', note - 12, t, 0.13, -0.2, d.lead, dur, 0, 0.05); }
+      else if (!ph) { this.chip(this.pulse, note, t, Math.min(L, six * 2.2), 0.085, 0, d.lead); this.glass(note, t, 0.05, 0.35, 0.3, d.lead); }
+      else if (part === 1) { this.chip(this.pulse, note, t, six * 1.1, 0.1, 0.1, d.lead); this.supersaw(note - 12, t, six * 1.1, 0.04, d.lead); }
+      else { this.supersaw(note, t, L, part > 3 ? 0.075 : 0.06, d.lead); if (part === 4) this.saw(note - 12, t, L, 0.034, d.lead); }
+      if (rx && ph && !half) part === 1 || part === 5 ? this.glass(note, t, 0.06, 0.25, -0.35, d.lead) : this.saw(under(note, c), t, L, 0.03, d.lead);
+    }
+    if (half) {
+      if (k === 0) { d.pad.frequency.setTargetAtTime(700 + bar * 260, t, 0.5); c.forEach(n => this.pad(n, t, six * 14, 0.05, true)); this.sub(root, t, six * 14, 0.1); }
+      if (!note && k % 2 === 0) this.kalimba(c[(k >> 1) % 4] + 12, t, 0.08, k % 4 ? 0.4 : -0.4, d.lead, 0.2);
+      this.build(q); return;
+    }
+    const trip = [0, 3, 6, 9, 12, 14].includes(k);
+    // 和弦：主題跟著附點切，加壓與副歌鋪滿，主歌讓開
+    if (part === 0 && trip && ph) for (const n of [c[1], c[3]]) this.stab(n, t, six * 1.6, 0.045, 1700 + x * 1200, n % 2 ? 0.55 : -0.55);
+    if ((part === 2 || part === 4) && k % 8 === 0) this.wall(part === 4 ? c.slice(1) : [c[1], c[3]], t, six * 6.6, 0.055, 900 + x * 2600);
+    if (!ph) {
+      if (k === 0 || (k === 10 && bar % 2)) this.kick(t, 0.26, 130, 46, 0.2); if (k === 8) this.clap(t, 0.06);
+      if (k % 4 === 2) { this.oldSynthBass(root, t, six * 1.5, 0.11, 420); this.openHat(t, 0.02); } if (rx && k % 2) this.chip(this.square, c[k % 4] + 12, t, six * 0.5, 0.03, k % 4 === 1 ? 0.6 : -0.6, d.wet);
+      return;
+    }
+    // 大鼓：平常四拍，句尾改成附點連踩；最後一段十六分補滿
+    const roll = bar % 4 === 3 && k >= 8, on = part === 4 && bar % 4 === 1 ? trip : roll && part !== 2 ? k % 2 === 0 || (part === 5 && k > 11) : k % 4 === 0;
+    if (on) { this.hard(t, k % 4 ? 0.22 : 0.31); this.oldSynthBass(root, t + 0.035, six * (k % 4 ? 0.8 : 1.5), 0.1, 1100); if (k % 4 === 0) this.pump4(t, 0.4, 0.05); }
+    // 反拍低音
+    if (!roll && (part === 1 ? k % 4 !== 0 : k % 4 === 2)) this.oldSynthBass(root + (part === 1 && k % 4 === 3 ? 12 : 0), t, six * (part === 1 ? 0.85 : 1.7), part === 1 ? 0.1 : 0.15, 600 + x * 700);
+    if (k === 4 || k === 12) { this.clap(t, 0.09); if (part > 3) this.crack(t, 0.09); } if (k % 4 === 2) this.openHat(t, 0.036); if ((part === 1 || part === 5) && k % 2) this.hat(t, 0.016);
+    if (rx && part !== 1 && k % 2 === 0) this.chip(this.square, c[[0, 2, 3, 1, 2, 3, 1, 2][k >> 1]] + 24, t, six * 0.6, 0.024, k % 4 ? 0.6 : -0.6, d.wet);
+    if (part === 2 && bar > 5) this.snare(t, 0.04 + (bar - 6) * 0.04 + k * 0.002); else if (bar === 7 && k >= 12) this.crack(t, 0.08 + (k - 12) * 0.02);
+    if (k === 0 && (bar === 0 || bar === 4)) this.crash(t, bar ? 0.03 : 0.055); if (bar % 4 === 2 && k === 14 && r() > 0.4) this.tom(t, 180, 0.13, 0.14);
+  }
+
+  /** 迴路：drum & bass。兩步鼓、碎拍、半速、碎拍全開輪著來，低音也跟著換句子 */
+  private circuit(q: Q) {
+    const { k, bar, t, six, x, b, c, r, mode, note, dur, part, ph, rx } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b, root = low < 34 ? low + 12 : low;
+    if (this.drop(q, (n, u, v) => { this.chip(this.square, n - 12, u, six * 0.6, v * 0.15, 0, d.lead); this.crack(u, v * 0.12); })) return;
+    if (note) {
+      const L = Math.max(six * 0.8, dur * 0.85);
+      if (half) { this.keys(note, t, 0.16, Math.max(0.4, dur), 0.1, d.lead); this.glass(note, t, 0.06, 0.7, -0.3, d.lead); }
+      else if (part === 1) { this.kalimba(note, t, 0.2, 0.1, d.lead, 0.3); this.chip(this.square, note, t, six * 0.9, 0.05, -0.2, d.lead); }
+      else if (part === 2) { this.chop(note, t, Math.min(L, six * 2.6), 0.13, 0); if (ph) this.supersaw(note - 12, t, Math.min(L, six * 2.6), 0.035, d.lead); }
+      else if (part > 3) { this.supersaw(note, t, L, 0.06, d.lead); if (part === 5) this.kalimba(note, t, 0.12, 0.3, d.lead, 0.2); }
+      else { this.chip(this.square, note, t, Math.min(L, six * 2.4), 0.085, 0, d.lead); this.glass(note, t, 0.06, 0.4, 0.3, d.lead); }
+      if (rx && !half) part % 2 ? this.glass(note, t + six * 2, 0.04, 0.25, 0.6, d.lead) : this.saw(under(note, c), t, L, 0.03, d.lead);
+    }
+    if (half) {
+      if (k === 0) { d.pad.frequency.setTargetAtTime(600 + bar * 220, t, 0.5); for (const n of [c[1], c[3]]) this.pad(n, t, six * 14, 0.06, true); this.sub(root, t, six * 13, 0.1); }
+      if (k % 4 === 2) c.slice(1).forEach(n => this.keys(n, t, 0.05, 0.12, -0.3)); if (bar > 3 && (bar > 5 || k % 2 === 0)) this.snare(t, 0.03 + (bar - 4) * 0.022 + k * 0.001); if (k % 2 === 0 && bar > 1) this.hat(t, 0.02);
+      return;
+    }
+    // 電鋼琴切反拍：這首的招牌
+    if ((bar % 2 ? [3, 6, 11] : [2, 7, 10, 14]).includes(k) && part !== 4) c.slice(1).forEach((n, i) => this.keys(n, t, 0.05 + ph * 0.008, 0.1, (i - 1) * 0.5));
+    if (part === 4 && k === 0) this.wall([c[1], c[3]], t, six * 14, 0.05, 900 + x * 2200);
+    if (!ph) {
+      if (k === 0 || k === 10) this.kick(t, 0.26, 140, 48, 0.14); if (k === 4 || k === 12) this.rim(t, 0.09); if (k % 2 === 0) this.hat(t, k % 4 ? 0.026 : 0.013);
+      if (k === 0) this.sub(root, t, six * 7, 0.12); if (k === 10) this.sub(root + 7, t, six * 4, 0.09); if (rx && [3, 7, 9, 15].includes(k)) this.snare(t, 0.035);
+      return;
+    }
+    // 低音四種說法：長音擺動、八分滾動、咆哮、十六分
+    if (part === 0 || part === 4) { if (k === 0) this.reese(root, t, six * 8.6, 0.06 + x * 0.02, 340 + x * 420); if (k === 10) this.reese(root + (bar % 2 ? 7 : 0), t, six * 4.8, 0.06 + x * 0.02, 420 + x * 420); }
+    else if (part === 1) { if ([0, 3, 6, 8, 11, 14].includes(k)) { this.oldSynthBass(root + (k === 6 || k === 14 ? 12 : 0), t, six * 1.6, 0.14, 420 + x * 500); this.sub(root, t, six * 1.4, 0.06); } }
+    else if (part === 2) { const say = ({ 0: 2.6, 3: 2.6, 6: 1.6, 8: 2.6, 11: 2.4, 14: 1.6 } as Record<number, number>)[k]; if (say) this.growl(root + (k === 11 ? 7 : k === 14 ? 12 : 0), t, six * say * 0.88, 0.095, 620 + x * 600, 1 / (six * (bar % 2 ? 1 : 1.34))); }
+    else if (k % 2 === 0 || k % 8 === 3) this.oldSynthBass(root + (k % 8 === 6 ? 12 : k % 8 === 3 ? 7 : 0), t, six * 0.95, 0.14, 700 + x * 700);
+    // 鼓
+    if (part === 0 || part === 4) { if (k === 0 || k === 10 || (bar % 4 === 3 && k === 7)) this.kick(t, 0.32, 145, 50, 0.14); if (k === 4 || k === 12) this.crack(t, 0.17); if (bar % 2 && (k === 9 || k === 15)) this.snare(t, 0.05); if (part === 4 && k % 4 === 0) this.ride2(t); else if (k % 2 === 0) this.hat(t, k % 4 ? 0.036 : 0.017); }
+    else if (part === 2) { if (k === 0 || k === 6 || (bar % 2 && k === 11)) this.hard(t, 0.28); if (k === 8) { this.crack(t, 0.19); this.clap(t, 0.08); } this.hat(t, k % 4 === 2 ? 0.032 : 0.012); if (bar % 4 === 3 && k > 11) this.crack(t, 0.07 + (k - 12) * 0.025); }
+    else { this.breaks(q, part === 5 ? 1.12 : 1); if (part === 5 && k % 8 === 0) this.hard(t, 0.24); }
+    if (rx && k % 4 === 3) this.shaker(t, 0.03); if (rx && part > 3 && k % 2) this.chip(this.square, c[(k >> 1) % 4] + 24, t, six * 0.5, 0.026, r() - 0.5, d.wet);
+    if (bar === 7 && k >= 12 && part !== 2) this.tom(t, 260 - (k - 12) * 40, 0.17, 0.13); if (k === 0 && (bar === 0 || bar === 4)) this.crash(t, bar ? 0.028 : 0.055);
+  }
+
+  /** 彗星：future core。大調、亮晶晶的琶音與切片人聲，鼓從四拍換半速再換成全速碎拍 */
+  private comet(q: Q) {
+    const { k, bar, t, six, x, b, c, mode, note, dur, part, ph, rx } = q, d = this.deck, half = mode === 2, low = b.b > 43 ? b.b - 12 : b.b, root = low < 34 ? low + 12 : low, cut = 1100 + x * 2800;
+    if (this.drop(q, (n, u, v) => { this.chop(n - 12, u, six * 0.7, v * 0.22, 0); this.glass(n, u, v * 0.09, 0.3, 0.3, d.lead); })) return;
+    if (note) {
+      const L = Math.max(six * 0.8, dur * 0.85);
+      if (half) { this.piano(note, t, 0.18, Math.max(0.35, dur), 0.1, d.lead); this.chop(note - 12, t, L * 0.8, 0.05, -0.3); }
+      else if (part === 1) { this.chip(this.pulse, note, t, six * 1.2, 0.09, 0.1, d.lead); this.kalimba(note, t, 0.13, -0.2, d.lead, 0.25); }
+      else if (part > 3) { this.supersaw(note, t, L, 0.062, d.lead); this.glass(note, t, 0.07, 0.3, 0.3, d.lead); }
+      else { this.chop(note, t, Math.min(L, six * 2.6), 0.14, 0); this.glass(note, t, 0.08, 0.4, 0.3, d.lead); if (ph) this.chip(this.pulse, note, t, Math.min(L, six * 1.6), 0.03, -0.3, d.lead); }
+      if (rx && !half) part > 3 ? this.saw(under(note, c), t, L, 0.03, d.lead) : this.piano(note - 12, t, 0.12, Math.min(0.3, L), -0.2, d.lead);
+    }
+    // 琶音：每一段的走法都不一樣
+    const path = [[0, 1, 2, 3], [3, 1, 2, 0], [0, 2, 1, 3], [0, 1, 3, 2], [3, 2, 1, 0], [0, 3, 1, 2]][part];
+    if (part !== 1 && (ph || k % 2 === 0) && (part !== 5 || k % 2)) this.chip(this.square, c[path[k % 4]] + (k % 8 > 3 ? 24 : 12), t, six * 0.55, 0.022 + ph * 0.004, k % 2 ? 0.65 : -0.65, d.wet);
+    if (half) {
+      if (k === 0) { d.pad.frequency.setTargetAtTime(800 + bar * 300, t, 0.5); for (const n of [c[1], c[3]]) this.pad(n, t, six * 14, 0.06, true); this.sub(root, t, six * 13, 0.09); }
+      if (k % 8 === 0) this.kick(t, 0.22, 130, 48, 0.15); this.build(q); return;
+    }
+    if (!ph) {
+      if (k === 0 || k === 6) this.kick(t, k ? 0.17 : 0.26, 130, 48, 0.16); if (k === 8) this.clap(t, 0.07); if (k % 4 === 2) this.openHat(t, 0.02);
+      if (k === 0 || k === 6 || k === 10) this.sub(root, t, six * 3, 0.1); if (rx && k % 4 === 0) for (const n of [c[1], c[3]]) this.keys(n, t, 0.05, 0.15, n % 2 ? 0.4 : -0.4);
+      return;
+    }
+    const hits = part === 2 ? [0, 3, 4, 6, 10, 12] : [0, 3, 6, 8, 11, 14], i = hits.indexOf(k);
+    if ((part === 0 || part === 4) && i >= 0) this.wall([c[1], c[2], c[3]].slice(rx ? 1 : 0), t, ((hits[i + 1] ?? 16) - k) * six * 0.7, 0.06, cut);
+    else if (part === 2 && k % 8 === 0) this.wall([c[1], c[3]], t, six * 7, 0.07, cut, 1 / (six * (bar % 2 ? 1.34 : 2)));
+    else if (part === 1 && k % 4 === 2) for (const n of [c[1], c[3]]) this.stab(n + 12, t, six * 1.3, 0.04, cut, n % 2 ? 0.5 : -0.5);
+    if (part === 5 ? k % 4 !== 0 : i >= 0) this.oldSynthBass(root + (part === 5 && k % 4 === 3 ? 12 : 0), t, six * (part === 5 ? 0.8 : 1.6), 0.12, 500 + x * 600);
+    if (part === 2) { if (k === 0 || k === 6 || (bar % 2 && k === 10)) { this.hard(t, 0.28); this.pump4(t, 0.4, 0.07); } if (k === 8) { this.crack(t, 0.18); this.clap(t, 0.09); } this.hat(t, k % 2 ? 0.012 : 0.028); if (bar % 2 && k > 12) this.hat(t + six / 2, 0.02); }
+    else if (part === 5) { this.breaks(q, 1.05); if (k % 8 === 0) this.hard(t, 0.26); }
+    else { if (k % 4 === 0 || (bar % 4 === 3 && k === 14)) { this.hard(t, k % 4 ? 0.2 : 0.29); this.pump4(t, 0.4, 0.045); } if (k === 4 || k === 12) { this.clap(t, 0.09); if (part === 4) this.crack(t, 0.09); } if (k % 4 === 2) this.openHat(t, 0.036); else if (part === 1) this.hat(t, 0.015); }
+    if (rx && k % 8 === 7) this.rim(t, 0.09);
+    if (bar === 7 && k >= 8 && k % 2 === 0) this.crack(t, 0.07 + (k - 8) * 0.014); if (bar === 3 && k >= 13) this.tom(t, 250 - (k - 13) * 50, 0.16, 0.12);
+    if (k === 0 && (bar === 0 || bar === 4)) this.crash(t, bar ? 0.028 : 0.055);
   }
 
   // ── 音色 ──
@@ -1326,47 +1867,158 @@ export class Sound {
   private hat(t: number, v: number) { this.nz(t, 0.06, v * 1.4, 'bandpass', 6200, 0.6, this.deck.dry, 0.006); }
 
   // ── 音效 ──（音高一律取自正在響的和弦）
-  private get ok() { return !!this.ctx && this.sfxVol > 0.001; }
+  private get ok() { return !!this.ctx && this.opened && this.sfxVol > 0.001; }
   private get now() { return this.ctx!.currentTime + 0.001; }
   /** 依序敲和弦音 [第幾個音, 延遲秒數] */
   private run(t: number, v: number, notes: [number, number][], spread = 0) { const n = notes.length; notes.forEach(([i, d], j) => this.kalimba(this.tone(i, t), t + d, v * 0.55, n > 1 ? (j / (n - 1) - 0.5) * spread : 0, this.sfxWet, 0.45)); }
   /** 玩家出手時配樂旋律退後，換玩家當主旋律 */
   private yield(t: number, hold = 0.7) { const g = this.deck.lead.gain; g.cancelScheduledValues(t); g.setTargetAtTime(0.62, t, 0.04); g.setTargetAtTime(1, t + hold * 0.6, 0.4); }
-  private whoosh(t: number, long: number, pan: number, v = 0.13) { const d = 0.14 + Math.min(long, 12) * 0.012; this.nz(t, d, v * 0.45, 'bandpass', 600, 0.8, this.panned(pan, this.sfx), 0.05).frequency.exponentialRampToValueAtTime(2800, t + d); }
+  private whoosh(t: number, out: number, pan: number, v = 0.075) { this.nz(t, 0.09, v, 'bandpass', 500, 0.8, this.panned(pan, this.sfx), out).frequency.exponentialRampToValueAtTime(3600, t + out); }
   private climb(combo: number) { return Math.min(Math.max(combo, 1) - 1, 6) + (combo > 7 ? [1, 2, 1, 0][(combo - 8) % 4] : 0); }
-  press() { if (this.ok) this.nz(this.now, 0.018, 0.12, 'bandpass', 3200, 1.4, this.sfx); }
-  ui() { if (this.ok) this.run(this.now, 0.12, [[3, 0]]); }
-  fly(combo: number, long: number, pan = 0, t = this.ok ? this.now : 0) {
+  /** 每次都差一點點，連著聽才不像同一個檔案重播 */
+  private get vary() { return 0.97 + Math.random() * 0.06; }
+  /** 卡榫：短到幾乎沒有音高的一聲「嗒」，所有會動的東西都用它起頭 */
+  private latch(t: number, v: number, f: number, to: AudioNode) {
+    this.osc('triangle', f * this.vary, t, t + 0.05, this.env(v, t, 0.001, 0.028, to)).frequency.exponentialRampToValueAtTime(f * 0.36, t + 0.022);
+    this.nz(t, 0.012, v * 0.9, 'bandpass', f * 3.4, 1.1, to);
+  }
+  press() { if (this.ok) this.latch(this.now, 0.13, 1150, this.sfx); }
+  /** 按鈕：按下「嗒」、放開一個和弦音；關閉往下、開關往上或往下 */
+  ui(kind: 'tap' | 'close' | 'on' | 'off' = 'tap') {
+    if (!this.ok) return; const t = this.now; this.latch(t, 0.11, kind === 'close' ? 760 : 1050, this.sfx);
+    const seq: [number, number][] = kind === 'tap' ? [[3, 0.012]] : kind === 'close' ? [[2, 0.01]] : kind === 'on' ? [[2, 0.005], [4, 0.065]] : [[4, 0.005], [2, 0.065]];
+    this.run(t, kind === 'close' ? 0.08 : 0.12, seq);
+  }
+  private lastFly = -1;
+  /** 放箭：卡榫彈開、箭身「咚」一下、帶風飛走，再加上跟著連放往上爬的那個音。hot 是連擊層級 0..4，越高越亮、越厚 */
+  fly(combo: number, long: number, pan = 0, t = this.ok ? this.now : 0, hot = 0) {
     if (!this.ok) return;
-    const up = this.climb(combo);
+    const up = this.climb(combo), out = this.panned(pan * 0.5, this.sfx), size = Math.min(1, long / 16), near = t - this.lastFly < 0.045; this.lastFly = t;
+    if (!near) { // 齊發時同時好幾支，只讓第一支出打擊聲
+      this.latch(t, 0.17, 1500 - size * 500, out);
+      this.osc('sine', (330 - size * 130) * this.vary, t, t + 0.13, this.env(0.2 + size * 0.06, t, 0.001, 0.085 + size * 0.03, out)).frequency.exponentialRampToValueAtTime(92, t + 0.06);
+      if (hot >= 2) this.glass(this.tone(up + 2, t) + 12, t + 0.03, 0.03 + hot * 0.008, 0.35, -pan * 0.5, this.sfxWet);
+      if (hot >= 3) this.osc('sine', 120, t, t + 0.2, this.env(0.16, t, 0.002, 0.15, this.sfx)).frequency.exponentialRampToValueAtTime(46, t + 0.1);
+      if (hot >= 4) for (const [n, p] of [[up + 1, 0.6], [up + 4, -0.6]] as const) this.kalimba(this.tone(n, t), t + 0.02, 0.04, p, this.sfxWet, 0.3);
+    }
     this.kalimba(this.tone(up, t), t, 0.13, pan * 0.5, this.sfxWet, 0.28);
     if (combo >= 4) this.kalimba(this.tone(up - 2, t), t + 0.012, 0.05, -pan * 0.5, this.sfxWet, 0.22);
-    this.yield(t); this.whoosh(t, long, pan);
+    if (up < 3) this.kalimba(this.tone(up, t) + 12, t, 0.05, pan * 0.5, this.sfxWet, 0.2);
+    this.yield(t); this.whoosh(t, 0.14 + Math.sqrt(Math.min(long, 16)) * 0.075, pan);
   }
   /** 連動箭一起離場：左右各一個音，合成雙音 */
   pair(combo: number) {
     if (!this.ok) return; const t = this.now, up = this.climb(combo);
+    [0, 0.034].forEach((d, i) => { this.latch(t + d, 0.15, 1350 - i * 230, this.sfx); this.osc('sine', 300 - i * 50, t + d, t + d + 0.13, this.env(0.17, t + d, 0.001, 0.09, this.sfx)).frequency.exponentialRampToValueAtTime(90, t + d + 0.06); });
     this.kalimba(this.tone(up, t), t, 0.11, -0.45, this.sfxWet, 0.3); this.kalimba(this.tone(up + 2, t), t + 0.018, 0.1, 0.45, this.sfxWet, 0.3);
-    this.yield(t); this.whoosh(t, 8, 0);
+    this.yield(t); this.whoosh(t, 0.36, 0);
+  }
+  /** 箭離開盤面：極輕的一聲「嗒」，接著起飛那個音往上；短時間內放越多支越小聲 */
+  exit(combo: number, heat: number, pan: number) {
+    if (!this.ok) return; const t = this.now, v = 0.07 / (1 + Math.max(0, heat - 0.5) * 0.7); if (v < 0.012) return;
+    this.osc('sine', hz(this.tone(this.climb(combo) + 2, t) + 12), t, t + 0.06, this.env(v, t, 0.002, 0.035, this.panned(pan * 0.5, this.sfx)));
   }
   hit() {
-    if (!this.ok) return; const t = this.now;
-    const o = this.osc('sine', 190, t, t + 0.3, this.env(0.3, t, 0.004, 0.2, this.sfx)); o.frequency.exponentialRampToValueAtTime(58, t + 0.14);
+    if (!this.ok) return; const t = this.now, k = 0.95 + Math.random() * 0.1;
+    // 被擋的那支也會響，然後兩支互相彈一下
+    for (const [q, v, d] of [[1, 0.075, 0.16], [1.52, 0.045, 0.1]]) this.osc('triangle', 840 * k * q, t + 0.002, t + d + 0.04, this.env(v, t + 0.002, 0.001, d, this.sfxWet));
+    this.latch(t + 0.062, 0.14, 820 * k, this.sfx); this.latch(t + 0.108, 0.06, 980 * k, this.sfx);
+    const o = this.osc('sine', 190 * k, t, t + 0.3, this.env(0.3, t, 0.004, 0.2, this.sfx)); o.frequency.exponentialRampToValueAtTime(58, t + 0.14);
     this.nz(t, 0.06, 0.18, 'lowpass', 900, 0.8, this.sfx);
     this.osc('triangle', 98, t, t + 0.16, this.env(0.08, t, 0.002, 0.14, this.sfx));
-    this.duck.gain.cancelScheduledValues(t); this.duck.gain.setTargetAtTime(0.35, t, 0.02); this.duck.gain.setTargetAtTime(1, t + 0.18, 0.35);
+    this.knock(t, 0.38, 620 * k, 0.12); this.dip(t, 0.35, 0.18);
+  }
+  /** 連擊升一級：和弦往上疊，層級越高疊越多，底下墊一記 */
+  rank(k: number) {
+    if (!this.ok) return; const t = this.now, n = 1 + Math.min(4, k);
+    for (let i = 0; i < n; i++) this.kalimba(this.tone(2 + i + k, t), t + i * 0.055, 0.15, (i / n - 0.4) * 0.8, this.sfxWet, 0.4);
+    const e = t + (n - 1) * 0.055; this.glass(this.tone(3 + n, t) + 12, e, 0.05 + k * 0.02, 0.8, 0, this.sfxWet); if (k >= 2) this.nz(t, 0.3, 0.02 + k * 0.012, 'highpass', 6000, 0.4, this.sfxWet, e - t + 0.02);
+    if (k >= 3) this.osc('sine', 130, e, e + 0.32, this.env(0.26, e, 0.002, 0.25, this.sfx)).frequency.exponentialRampToValueAtTime(42, e + 0.13);
+  }
+  /** 高連擊斷掉：一串亮音往下掉；n 是斷掉時的連擊數 */
+  snap(n: number) {
+    if (!this.ok || n < 10) return; const t = this.now + 0.04, m = n >= 35 ? 6 : n >= 20 ? 5 : 3;
+    for (let i = 0; i < m; i++) this.glass(this.tone(m + 1 - i, t), t + i * 0.052, 0.085 * (1 - i / m * 0.5), 0.3, (i % 2 - 0.5) * 0.7, this.sfxWet);
+  }
+  /** 配樂讓開一下：剩 to 倍，hold 秒後慢慢回來 */
+  private dip(t: number, to: number, hold: number, back = 0.35) { const g = this.duck.gain; g.cancelScheduledValues(t); g.setTargetAtTime(to, t, 0.015); g.setTargetAtTime(1, t + hold, back); }
+  /** 重擊的中頻「叩」：手機喇叭放不出 200 Hz 以下，少了這層就只剩悶聲 */
+  private knock(t: number, v: number, f: number, d: number) {
+    this.osc('triangle', f, t, t + d + 0.03, this.env(v, t, 0.001, d, this.sfx)).frequency.exponentialRampToValueAtTime(f * 0.42, t + d * 0.7);
+    this.nz(t, 0.045, v * 1.1, 'bandpass', f * 3, 0.9, this.sfx);
   }
   /** 低頻重擊：打破外殼、反擊、打核心；w 為力道 0..1 */
   thud(w = 1) {
     if (!this.ok) return; const t = this.now;
     this.osc('sine', 150, t, t + 0.42, this.env(0.42 * w, t, 0.002, 0.3, this.sfx)).frequency.exponentialRampToValueAtTime(38, t + 0.16);
     this.nz(t, 0.05, 0.26 * w, 'lowpass', 1800, 0.7, this.sfx); if (w > 0.6) this.nz(t + 0.01, 0.16, 0.07 * w, 'bandpass', 2600, 0.8, this.sfxWet);
+    this.knock(t, 0.4 * w, 520 * (0.95 + Math.random() * 0.1), 0.17); if (w > 0.5) this.dip(t, 0.45, 0.13, 0.22);
+  }
+  /**
+   * 核心戰打中的那一下：短、準、有音高，跟著曲子正在唱的那個音。
+   * 點是木琴敲擊、滑是刀出鞘、按住是撥弦、雙押多一記低頻；完美再疊一層亮光
+   */
+  strike(kind: 'tap' | 'swipe' | 'hold' | 'bend' | 'twin', perfect: boolean, pitch: number, pan = 0) {
+    if (!this.ok) return; const t = this.now, n = pitch > 30 ? pitch + (pitch < 66 ? 12 : 0) : this.tone(3, t), f = hz(n), v = perfect ? 1 : 0.62, out = this.panned(pan * 0.5, this.sfx);
+    if (kind !== 'bend') { // 共同的起音：手機喇叭聽得到的中頻「嗒」
+      this.osc('triangle', 900, t, t + 0.05, this.env(0.24 * v, t, 0.001, 0.032, out)).frequency.exponentialRampToValueAtTime(300, t + 0.03);
+      this.nz(t, 0.02, 0.2 * v, 'bandpass', 3400, 0.9, out);
+    }
+    if (kind === 'tap') { this.osc('triangle', f, t, t + 0.2, this.env(0.17 * v, t, 0.001, 0.15, this.sfxWet)); this.osc('sine', f * 3.93, t, t + 0.07, this.env(0.06 * v, t, 0.001, 0.045, out)); }
+    else if (kind === 'swipe') {
+      const b = this.nz(t, 0.05, 0.3 * v, 'bandpass', 1500, 1.6, this.sfxWet, 0.12); b.frequency.exponentialRampToValueAtTime(7800, t + 0.09);
+      for (const [r, g] of [[2, 0.1], [2.997, 0.055]]) this.osc('triangle', f * r * 0.94, t, t + 0.26, this.env(g * v, t, 0.002, 0.2, this.sfxWet)).frequency.exponentialRampToValueAtTime(f * r, t + 0.035);
+    }
+    else if (kind === 'hold') { this.chip(this.pulse, n, t, 0.13 * v, 0.22, pan * 0.3, this.sfxWet); this.osc('sine', f / 2, t, t + 0.24, this.env(0.16 * v, t, 0.004, 0.2, this.sfx)); }
+    else if (kind === 'bend') { this.chip(this.pulse, n, t, 0.09, 0.14, pan * 0.3, this.sfxWet); this.wood(t, f * 2, 0.07, this.sfx); }
+    else { this.osc('sine', 170, t, t + 0.3, this.env(0.4 * v, t, 0.001, 0.2, this.sfx)).frequency.exponentialRampToValueAtTime(46, t + 0.12); for (const k of [0, 7]) this.osc('triangle', hz(n + k), t, t + 0.3, this.env(0.12 * v, t, 0.001, 0.24, this.sfxWet)); this.knock(t, 0.2 * v, 640, 0.1); }
+    if (perfect && kind !== 'bend') this.glass(n + 12, t + 0.004, 0.075, 0.28, pan * 0.4, this.sfxWet);
+  }
+  /** 漏掉：悶悶的一下，不搶拍 */
+  slip() { if (!this.ok) return; const t = this.now; this.osc('sine', 130, t, t + 0.14, this.env(0.2, t, 0.002, 0.1, this.sfx)).frequency.exponentialRampToValueAtTime(64, t + 0.09); this.nz(t, 0.05, 0.1, 'lowpass', 700, 0.7, this.sfx); this.knock(t, 0.12, 380, 0.06); }
+  /** Boss 鎖定：兩聲往上的短哨，聽到就要搶快 */
+  warn() { if (!this.ok) return; const t = this.now; [0, 0.1].forEach((d, i) => this.chip(this.pulse, this.tone(4 + i * 2, t) + 12, t + d, 0.06, 0.18, 0, this.sfxWet)); }
+  /** Boss 張盾：音往下關起來，聽到就停手 */
+  shield() {
+    if (!this.ok) return; const t = this.now, lo = hz(this.tone(0, t));
+    this.osc('triangle', hz(this.tone(3, t)), t, t + 0.6, this.env(0.26, t, 0.005, 0.55, this.sfxWet)).frequency.exponentialRampToValueAtTime(lo, t + 0.2);
+    this.osc('triangle', hz(this.tone(1, t)), t, t + 0.55, this.env(0.26 * 0.6, t, 0.005, 0.5, this.sfxWet)).frequency.exponentialRampToValueAtTime(lo / 2, t + 0.2);
+    this.nz(t, 0.28, 0.26 * 0.7, 'bandpass', 3200, 1, this.sfxWet, 0.006).frequency.exponentialRampToValueAtTime(500, t + 0.28);
+  }
+  /** 血條碎一段：玻璃炸開，底下墊一記重低音 */
+  shatter(w = 1) {
+    if (!this.ok) return; const t = this.now;
+    this.osc('sine', 110, t, t + 0.6, this.env(0.5 * w, t, 0.002, 0.5, this.sfx)).frequency.exponentialRampToValueAtTime(30, t + 0.3);
+    this.nz(t, 0.07, 0.42 * w, 'highpass', 2600, 0.6, this.sfx); this.nz(t + 0.03, 0.42, 0.13 * w, 'highpass', 5200, 0.5, this.sfxWet, 0.004);
+    for (let k = 0; k < 9; k++) { const d = 0.012 + k * 0.026 + Math.random() * 0.03, f = 1700 + Math.random() * 4200; this.osc('triangle', f, t + d, t + d + 0.2, this.env(0.085 * w * (1 - k * 0.07), t + d, 0.001, 0.07 + Math.random() * 0.1, this.sfxWet)); }
+    this.knock(t, 0.5 * w, 420, 0.2); this.dip(t, 0.5, 0.2, 0.3); this.yield(t);
+  }
+  /** 心跳：咚、咚 */
+  heart() { if (!this.ok) return; const t = this.now; [[0, 1], [0.2, 0.72]].forEach(([d, g]) => { this.osc('sine', 78, t + d, t + d + 0.34, this.env(0.62 * g, t + d, 0.004, 0.26, this.sfx)).frequency.exponentialRampToValueAtTime(34, t + d + 0.16); this.knock(t + d, 0.4 * g, 300, 0.11); }); }
+  /** 被核心震開：先往內吸，再一聲悶爆 */
+  repel() {
+    if (!this.ok) return; const t = this.now;
+    this.nz(t, 0.16, 0.26, 'bandpass', 500, 0.9, this.sfx, 0.14).frequency.exponentialRampToValueAtTime(5200, t + 0.15);
+    this.osc('sine', 190, t + 0.13, t + 0.95, this.env(0.62, t + 0.13, 0.002, 0.75, this.sfx)).frequency.exponentialRampToValueAtTime(27, t + 0.55);
+    this.nz(t + 0.13, 0.5, 0.3, 'lowpass', 900, 0.7, this.sfxWet); this.dip(t, 0.7, 0.35, 0.6);
+  }
+  /** 箭長回來：一串往上接回去的木聲 */
+  regrow(n = 3) { if (!this.ok) return; const t = this.now; for (let k = 0; k < Math.min(8, n + 1); k++) this.wood(t + 0.05 + k * 0.045, hz(this.tone(k, t)), 0.16, this.sfxWet); this.nz(t, 0.4, 0.08, 'bandpass', 700, 1.2, this.sfxWet, 0.2).frequency.exponentialRampToValueAtTime(2600, t + 0.36); }
+  /** 改路：齒輪喀噠轉過去 */
+  reroute() { if (!this.ok) return; const t = this.now; [0, 0.07, 0.14].forEach((d, k) => this.knock(t + d, 0.3, 700 + k * 260, 0.05)); this.osc('triangle', hz(this.tone(1, t)), t + 0.14, t + 0.5, this.env(0.2, t + 0.14, 0.002, 0.3, this.sfxWet)).frequency.exponentialRampToValueAtTime(hz(this.tone(4, t)), t + 0.24); }
+  /** 打在護盾上：一聲金屬 */
+  clang() {
+    if (!this.ok) return; const t = this.now, f = hz(this.tone(2, t) + 12);
+    for (const [r, g, d] of [[1, 1, 0.42], [1.48, 0.7, 0.3], [2.09, 0.5, 0.22], [2.76, 0.35, 0.14]]) this.osc('triangle', f * r, t, t + d + 0.05, this.env(0.16 * g, t, 0.001, d, this.sfxWet));
+    this.nz(t, 0.03, 0.16 * 1.5, 'bandpass', 3600, 0.8, this.sfx);
   }
   locked() { if (!this.ok) return; const t = this.now; [5, 4].forEach((n, i) => this.osc('triangle', hz(this.tone(n, t) + 12), t + i * 0.07, t + i * 0.07 + 0.07, this.env(0.12, t + i * 0.07, 0.001, 0.05, this.sfx))); }
   unlockChime() { if (this.ok) this.run(this.now + 0.08, 0.13, [[3, 0], [5, 0.055], [6, 0.11]]); }
   /** 清空一整面：一把往上撒的亮光 */
   face() {
     if (!this.ok) return; const t = this.now;
+    this.osc('sine', 140, t, t + 0.34, this.env(0.3, t, 0.002, 0.26, this.sfx)).frequency.exponentialRampToValueAtTime(44, t + 0.14); this.knock(t, 0.2, 560 * this.vary, 0.1);
+    for (let k = 0; k < 5; k++) { const d = 0.02 + k * 0.034 + Math.random() * 0.02; this.osc('triangle', 2300 + Math.random() * 3200, t + d, t + d + 0.14, this.env(0.035 * (1 - k * 0.12), t + d, 0.001, 0.05 + Math.random() * 0.07, this.sfxWet)); }
     [2, 4, 5, 6, 8].forEach((n, i) => this.glass(this.tone(n, t), t + i * 0.05, 0.15, 0.8, (i - 2) * 0.3, this.sfxWet));
     this.nz(t, 0.5, 0.035, 'highpass', 6500, 0.4, this.sfxWet, 0.18); this.yield(t);
   }
@@ -1374,6 +2026,11 @@ export class Sound {
   fuse(left: number) {
     if (!this.ok) return; const t = this.now, u = Math.max(0, Math.min(1, (6 - left) / 5)), f = hz(this.tone(1 + Math.round(u * 4), t) + 12);
     this.wood(t, f, 0.1 + u * 0.12, this.sfx); if (left <= 2) this.wood(t + (left <= 1 ? 0.09 : 0.14), f, 0.08 + u * 0.08, this.sfx);
+  }
+  /** 火球點著：一團火由低往高竄起來 */
+  ignite() {
+    if (!this.ok) return; const t = this.now; this.nz(t, 0.5, 0.26, 'bandpass', 420, 0.9, this.sfxWet, 0.09).frequency.exponentialRampToValueAtTime(2600, t + 0.34);
+    [0, 0.12, 0.24].forEach((d, k) => this.osc('triangle', hz(this.tone(k * 2, t)), t + d, t + d + 0.3, this.env(0.2, t + d, 0.004, 0.24, this.sfxWet))); this.thud(0.4);
   }
   /** 倒數燒完：小小的嘶一聲再「啵」 */
   burn() {
@@ -1400,14 +2057,16 @@ export class Sound {
     this.wood(t, hz(this.tone(n, t) + 12), 0.1 + u * 0.1, this.sfx); if (left <= 3) this.kalimba(this.tone(n, t), t, 0.14, 0, this.sfxWet);
   }
   /** 限時賽換下一顆 */
-  rushNext() { if (!this.ok) return; const t = this.now; this.run(t, 0.17, [[1, 0], [3, 0], [3, 0.08], [5, 0.08], [6, 0.16]], 0.8); this.whoosh(t, 6, 0, 0.1); }
+  rushNext() { if (!this.ok) return; const t = this.now; this.run(t, 0.17, [[1, 0], [3, 0], [3, 0.08], [5, 0.08], [6, 0.16]], 0.8); this.whoosh(t, 0.3, 0); }
   /** 成就：短號角加一把光 */
   medal() {
     if (!this.ok) return; const t = this.now;
     [[0, 0, 0.1], [2, 0.11, 0.1], [4, 0.22, 0.55]].forEach(([n, d, l]) => { this.blow(this.tone(n, t), t + d, l, 0.13, this.sfxWet); this.kalimba(this.tone(n + 2, t), t + d, 0.13, 0, this.sfxWet); });
     [5, 7, 8].forEach((n, i) => this.glass(this.tone(n, t), t + 0.32 + i * 0.06, 0.09, 0.9, (i - 1) * 0.5, this.sfxWet)); this.yield(t, 1);
   }
-  win() { if (!this.ok) return; const t = this.now + 0.05; this.run(t, 0.23, [[0, 0], [1, 0.075], [2, 0.15], [3, 0.225], [4, 0.3], [7, 0.375]], 0.8); this.nz(t, 0.9, 0.05, 'highpass', 6000, 0.4, this.sfx, 0.3); this.yield(t, 1); }
-  star(i: number) { if (this.ok) this.kalimba(this.tone(3 + i), this.now, 0.24, (i - 1) * 0.4, this.sfxWet); }
+  win() { if (!this.ok) return; const t = this.now + 0.05; this.run(t, 0.36, [[0, 0], [1, 0.075], [2, 0.15], [3, 0.225], [4, 0.3], [7, 0.375]], 0.8); this.dip(t, 0.5, 1.1, 0.5);
+    this.kalimba(this.tone(0, t) - 12, t + 0.375, 0.26, 0, this.sfxWet, 1.4); this.osc('sine', 130, t + 0.375, t + 1, this.env(0.32, t + 0.375, 0.002, 0.55, this.sfx)).frequency.exponentialRampToValueAtTime(41, t + 0.56); this.nz(t + 0.375, 1.1, 0.045, 'highpass', 5200, 0.4, this.sfxWet, 0.004); [0, 2].forEach(n => this.blow(this.tone(n, t), t + 0.375, 0.7, 0.11, this.sfxWet)); this.nz(t, 0.9, 0.05, 'highpass', 6000, 0.4, this.sfx, 0.3); this.yield(t, 1); }
+  /** full：第三顆落下時疊成完整的和弦，三星才聽得到 */
+  star(i: number, full = false) { if (!this.ok) return; const t = this.now; this.latch(t, 0.12, 900, this.sfx); this.kalimba(this.tone(3 + i), t, 0.24, (i - 1) * 0.4, this.sfxWet); this.glass(this.tone(3 + i) + 12, t + 0.01, 0.05, 0.5, (i - 1) * 0.4, this.sfxWet); if (full) this.osc('sine', 120, t, t + 0.4, this.env(0.24, t, 0.002, 0.32, this.sfx)).frequency.exponentialRampToValueAtTime(45, t + 0.14); if (full) for (const k of [3, 4]) this.kalimba(this.tone(k), this.now, 0.12, k - 3.5, this.sfxWet); }
   lose() { if (this.ok) this.run(this.now, 0.2, [[5, 0], [3, 0.14], [1, 0.28], [0, 0.42]]); }
 }

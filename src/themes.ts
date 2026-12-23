@@ -3,6 +3,8 @@ export interface Theme {
   dark: boolean;
   bg: [string, string];
   face: string;
+  /** 面板與首頁磚的底色；沒寫就跟方塊一樣 */
+  panel?: string;
   dot: string;
   arrows: [string, string, string, string, string];
   /** 顏色有意義的玩法（齊發）改用這組：兩兩分得開，也顧到紅綠色弱 */
@@ -37,7 +39,7 @@ export const THEMES: Theme[] = [
     light: { key: [-0.40, 0.82, 0.42], lit: [1.16, 1.22, 1.20], shade: [0.34, 0.44, 0.52], sky: ['#5fd0de', 0.55], ground: ['#0d3a45', 0.8], edge: ['#bfeff2', 0.62] } },
   { id: 'morning', dark: false, bg: ['#dbe9ea', '#c3d8da'], face: '#f8fcfb', dot: '#a9c3c6', arrows: ['#1d3d52', '#d9733a', '#1f8b77', '#c99a1a', '#5670c9'], vivid: ['#102c3e', '#f59f25', '#7886f2', '#3f9280', '#93388f'], ink: '#17313f', soft: '#54727b', accent: '#1d3d52', onAccent: '#f8fcfb', bad: '#d9203c', glow: '#2aa8ff',
     light: { key: [-0.42, 0.84, 0.36], lit: [1, 1, 0.985], shade: [0.46, 0.58, 0.67], sky: ['#ffffff', 0.06], ground: ['#a8d4dc', 0.16], edge: ['#ffffff', 0.85] } },
-  { id: 'persimmon', dark: true, bg: ['#e8713f', '#cf5226'], face: '#f58a58', dot: '#bd4a22', arrows: ['#fff4e0', '#43170f', '#ffdc7c', '#8b2412', '#ffe0cf'], vivid: ['#35101f', '#fff6ea', '#3a7d82', '#ffea3d', '#5b34cf'], ink: '#fff7ec', soft: '#ffdcc6', accent: '#fff4e0', onAccent: '#7a2412', bad: '#c4003c', glow: '#ffef3e',
+  { id: 'persimmon', dark: true, bg: ['#e8713f', '#cf5226'], face: '#f58a58', panel: '#8f2e15', dot: '#bd4a22', arrows: ['#fff4e0', '#43170f', '#ffdc7c', '#8b2412', '#ffe0cf'], vivid: ['#35101f', '#fff6ea', '#3a7d82', '#ffea3d', '#5b34cf'], ink: '#fff7ec', soft: '#ffdcc6', accent: '#fff4e0', onAccent: '#7a2412', bad: '#c4003c', glow: '#ffef3e',
     light: { key: [-0.42, 0.82, 0.40], lit: [1.10, 1.07, 1.02], shade: [0.56, 0.40, 0.40], sky: ['#ff9a5c', 0.28], ground: ['#ffb45e', 0.45], edge: ['#ffd9a8', 0.62] } },
   { id: 'ink', dark: false, bg: ['#f3f4f4', '#e2e5e6'], face: '#ffffff', dot: '#bcc3c6', arrows: ['#15191b', '#2a3135', '#0c0f10', '#3a4246', '#1f2528'], vivid: ['#171b1d', '#efb735', '#2a5db0', '#3d9b84', '#cf4420'], ink: '#15191b', soft: '#626c71', accent: '#15191b', onAccent: '#ffffff', bad: '#b80f4a', glow: '#2f8bff',
     light: { key: [-0.42, 0.84, 0.36], lit: [1, 1, 1], shade: [0.50, 0.55, 0.58], sky: ['#ffffff', 0.05], ground: ['#cfd6d8', 0.08], edge: ['#ffffff', 0.90], hot: '#e0b04a' } },

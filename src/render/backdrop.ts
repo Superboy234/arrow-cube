@@ -29,7 +29,7 @@ void main(){
   H = .5 * uR.x / uR.y; E = 1.1 / uR.y;
   vec2 P = vec2((gl_FragCoord.x - .5 * uR.x) / uR.y, gl_FragCoord.y / uR.y), P0 = P;
   float lit = 0.;
-  for (int i = 0; i < 3; i++) { vec4 l = uL[i]; vec2 d = P0 - l.xy; float r = length(d) + 1e-4, a = l.z;
+  for (int i = 0; i < 3; i++) { vec4 l = uL[i]; if (l.w <= 0.) continue; vec2 d = P0 - l.xy; float r = length(d) + 1e-4, a = l.z;
     float k = l.w * exp(-a * 2.4), w = (r - a * .42) / (.035 + a * .06), g = exp(-w * w);
     P += d / r * g * w * k * .024 * uBend; lit += k * (g * .17 + .16 * exp(-r * r * 60. - a * 3.) * S(0., .06, a)); }
   vec3 c = scene(P);
@@ -39,17 +39,17 @@ void main(){
   // 光色取自主題底色的提亮，不會把背景洗濁
   vec3 li = uDark > .5 ? mix(uB0 / max(max(uB0.r, uB0.g), uB0.b), uAc, .35) : vec3(1., .99, .95);
   c += (uDark > .5 ? li : -(1. - uB0) * 1.3 - .16) * lit;
-  float sw = (P0.x + P0.y * .35) - mix(-H - .3, H + .65, uFace); // 換面：一道斜光掃過
-  c += li * exp(-sw * sw * 60.) * .15 * S(0., .12, uFace) * S(1., .8, uFace);
+  if (uFace < 1.) { float sw = (P0.x + P0.y * .35) - mix(-H - .3, H + .65, uFace); // 換面：一道斜光掃過
+  c += li * exp(-sw * sw * 60.) * .15 * S(0., .12, uFace) * S(1., .8, uFace); }
   c = mix(c, uDark > .5 ? c * 1.32 + li * .012 : c * 1.02, uW);
-  float vg = S(.1, .75, length((P0 - vec2(0, .5)) / vec2(H * 2., 1.)));
-  c = mix(c * (1. - (uDark > .5 ? .2 : .05) * uHit), uBad, uHit * (uDark > .5 ? .06 + .26 * vg : .035 + .17 * vg));
+  if (uHit > 0.) { float vg = S(.1, .75, length((P0 - vec2(0, .5)) / vec2(H * 2., 1.)));
+  c = mix(c * (1. - (uDark > .5 ? .2 : .05) * uHit), uBad, uHit * (uDark > .5 ? .06 + .26 * vg : .035 + .17 * vg)); }
   c = clamp(c, 0., 1.);
   // 上下文字區：把相對亮度壓在門檻內，對比由此保證，不靠運氣
   float z = max(S(uZ.y, uZ.x, 1. - P0.y), S(uZ.w, uZ.z, P0.y));
-  vec3 q = pow(c, vec3(2.2)); float L = dot(q, vec3(.2126, .7152, .0722));
+  if (z > 0.) { vec3 q = pow(c, vec3(2.2)); float L = dot(q, vec3(.2126, .7152, .0722));
   vec3 s = uDark > .5 ? q / sqrt(1. + L * L / (uLim * uLim)) : mix(q, vec3(1), clamp((uLim - L) / max(1. - L, 1e-4), 0., 1.));
-  c = mix(c, pow(s, vec3(1. / 2.2)), z);
+  c = mix(c, pow(s, vec3(1. / 2.2)), z); }
   // 固定的抖色，不隨時間變，只為消色帶
   c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.;
   gl_FragColor = vec4(clamp(c, 0., 1.) * uA, uA);
@@ -86,8 +86,8 @@ vec3 scene(vec2 P){
 vec3 calm(vec2 P){ return mix(vec3(.052,.17,.21), vec3(.085,.25,.30), P.y); }
 float web(vec2 p){ p += .35 * vec2(sin(p.y * 1.7 + uT * .35), cos(p.x * 1.5 - uT * .3)); float a = abs(n2(p + uT * .12) - .5), b = abs(n2(p * 1.35 - uT * .1 + 9.) - .5); return S(.13, .0, a) * .6 + S(.13, .0, b) * .6 + S(.2, 0., a + b); }
 float dune(float x, float s, float a){ return a * (rd(x * 2.3 + s) - .5) + a * .5 * sin(x * 3.1 + s); }
-float fish(vec2 P, vec2 g, float dir, float R){ vec2 q = (P - g) * vec2(dir, 1.) / .034; q.y += sin(q.x * .35 + uT * .5) * .5; vec2 i = floor(q), f = fract(q) - .5;
-  float a = h2(i + dir * 7.), on = step(length((i + .5) * .034 * vec2(1., 2.1)), R * (.75 + .4 * a)); f += vec2(a - .5, h2(i + 3.3) - .5) * vec2(.3, .5);
+float fish(vec2 P, vec2 g, float dir, float R){ if (length(P - g) > R * 1.2 + .06) return 0.; vec2 q = (P - g) * vec2(dir, 1.) / .034; q.y += sin(q.x * .35 + uT * .5) * .5; vec2 i = floor(q), f = fract(q) - .5;
+  float a = h2(i + dir * 7.), on = step(length((i + .5) * .034 * vec2(1., 2.1)), R * (.75 + .4 * a)); if (on < .5) return 0.; f += vec2(a - .5, h2(i + 3.3) - .5) * vec2(.3, .5);
   f.y += sin(uT * 3. + a * 20. + f.x * 5.) * .03 * S(.1, -.4, f.x); float s = .75 + .5 * a; f /= s;
   float b = length(f / vec2(.27, .10)) - 1., t = max(abs(f.y) - (-.18 - f.x) * .75 , max(-.38 - f.x, f.x + .16));
   return on * max(S(.35, -.2, b), S(.05, -.02, t)); }
@@ -107,32 +107,32 @@ vec3 scene(vec2 P){
   if (px > .055 && px < .115 * (H > .4 ? 3.5 : .5)) po = max(po, .7 * max(fl(abs(yy - .15 - u * 1.9 * (mod(k, 2.) * 2. - 1.)) - .006), fl(abs(yy - .28) - .006)));
   c = mix(c, far * .8, po * S(1.02, .4, y) * .75);
   // 遠沙丘與沉船
-  p = par(P, .5); float d1 = .245 + dune(p.x, 3., .075); c = mix(c, mix(vec3(.052,.175,.21), vec3(.095,.285,.325) + .03 * r, S(.055, 0., d1 - y)), S(.007, -.007, y - d1) * .9);
+  p = par(P, .5); float d1 = y > .36 ? .245 : .245 + dune(p.x, 3., .075); c = mix(c, mix(vec3(.052,.175,.21), vec3(.095,.285,.325) + .03 * r, S(.055, 0., d1 - y)), S(.007, -.007, y - d1) * .9);
   vec2 b = (p - vec2(H * .46, .222 + dune(H * .46, 3., .075))) * ro(-.22) / .088;
-  float hull = max(max(b.y - .26 - .22 * b.x * b.x - .12 * b.x, -(b.y + .42 - .55 * pow(abs(b.x), 3.))), abs(b.x + .1 * b.y) - 1.12);
+  if (abs(b.x) < 1.6 && b.y > -.8 && b.y < 2.) { float hull = max(max(b.y - .26 - .22 * b.x * b.x - .12 * b.x, -(b.y + .42 - .55 * pow(abs(b.x), 3.))), abs(b.x + .1 * b.y) - 1.12);
   hull = min(hull, max(abs(b.x - .12 - b.y * .05) - .035, abs(b.y - .75) - .85)); hull = min(hull, sg(b, vec2(.14, 1.15), vec2(.78, .78)) - .025);
   hull = min(hull, max(abs(b.x + .55) - .22, abs(b.y - .45) - .2)); hull = min(hull, sg(b, vec2(.14, 1.55), vec2(1.05, .5)) - .008);
-  c = mix(c, vec3(.036,.125,.155), S(.05, -.05, hull) * .86);
+  c = mix(c, vec3(.036,.125,.155), S(.05, -.05, hull) * .86); }
   // 魚群
   float L = 2. * H + .9;
   float f1 = fish(P, vec2(mod(uT * .013 + L * .30, L) - L * .5, .785 + .012 * sin(uT * .21)), 1., .085 + .035 * r), f2 = fish(P, vec2(L * .5 - mod(uT * .010 + L * .02, L), .285), -1., .06 + .05 * r);
   c = mix(c, vec3(.50,.76,.76), f1 * .5); c = mix(c, vec3(.42,.68,.70), f2 * .4);
   // 近沙地：透視焦散
-  p = par(P, .9); float d2 = .185 + dune(p.x, 11., .05), g = S(.006, -.006, y - d2);
-  vec3 sand = mix(vec3(.045,.155,.185), vec3(.10,.28,.30), S(.02, .2, y)); float pz = 1. / (.30 - min(y, .25));
-  sand += vec3(.26,.42,.34) * web(vec2(p.x * pz * 2.6, pz * 1.9)) * S(.07, .2, y) * (.24 + .3 * r);
+  if (y < .45) { p = par(P, .9); float d2 = .185 + dune(p.x, 11., .05), g = S(.006, -.006, y - d2);
+  vec3 sand = c; if (g > 0.) { sand = mix(vec3(.045,.155,.185), vec3(.10,.28,.30), S(.02, .2, y)); float pz = 1. / (.30 - min(y, .25));
+  sand += vec3(.26,.42,.34) * web(vec2(p.x * pz * 2.6, pz * 1.9)) * S(.07, .2, y) * (.24 + .3 * r); }
   // 珊瑚：沿沙丘稜線，隨進度長高發亮
   float ci = floor(p.x / .043), cx = (ci + .5) * .043 + (h1(ci + 40.) - .5) * .018, ch = h1(ci + 7.); vec2 q = p - vec2(cx, .183 + dune(cx, 11., .05));
   float an = atan(q.x, q.y + .004), cr = (.010 + .012 * ch) * (.45 + .55 * r), co = length(q) - cr * (.72 + .28 * abs(sin(an * (3. + floor(ch * 3.)) + ch * 6.)));
   vec3 cc = ch < .33 ? uK[1] : ch < .66 ? uK[2] : uK[0]; float cg = step(.38, h1(ci + 21.)) * S(.0, .55, r - ch * .45);
   c = mix(c, mix(vec3(.05,.17,.2), cc * vec3(.75,.8,.8), .18 + .6 * cg), fl(co) * step(.38, h1(ci + 21.)) * .9); c += cc * cg * .16 * exp(-max(co, 0.) * 90.) * S(.5, .25, abs(fract(p.x / .043) - .5));
-  c = mix(c, sand, g);
+  c = mix(c, sand, g); }
   // 兩側海草
   p = par(P, 1.3); float kx = p.x / .046, ki = floor(kx), hh = h1(ki + 90.), side = S(.52, .95, abs((ki + .5) * .046) / H), top = (.12 + .34 * hh) * (.3 + .7 * side);
-  float ks = (fract(kx) - .5) - (h1(ki + 5.) - .5) * .3 - sin(uT * .5 + ki * 1.7 + y * 11.) * .11 * S(.0, .35, y), kn = fract(y * (22. + 7. * hh) + step(0., ks) * .5 + ki * .3), kl = .055 + .16 * kn * sqrt(1. - kn) * 2.6 * (.35 + .65 * S(top, top * .3, y));
-  c = mix(c, mix(vec3(.027,.105,.125), vec3(.045,.17,.18), S(.0, .4, y)), S(.05, -.05, (abs(ks) - kl) * .8) * step(.01, side) * S(top, top - .01, y) * .93);
+  if (side >= .01 && y < top) { float ks = (fract(kx) - .5) - (h1(ki + 5.) - .5) * .3 - sin(uT * .5 + ki * 1.7 + y * 11.) * .11 * S(.0, .35, y), kn = fract(y * (22. + 7. * hh) + step(0., ks) * .5 + ki * .3), kl = .055 + .16 * kn * sqrt(1. - kn) * 2.6 * (.35 + .65 * S(top, top * .3, y));
+  c = mix(c, mix(vec3(.027,.105,.125), vec3(.045,.17,.18), S(.0, .4, y)), S(.05, -.05, (abs(ks) - kl) * .8) * step(.01, side) * S(top, top - .01, y) * .93); }
   // 氣泡
-  for (int i = 0; i < 2; i++) { float z = i == 0 ? .13 : .08; vec2 e = par(P, .6) / z + float(i) * 5.5; float bx = floor(e.x), col = step(.52, h1(bx + 61. + float(i) * 9.)); e.y -= uT * (.10 + .10 * h1(bx + 3.)) / (z * 9.); vec2 bi = vec2(bx, floor(e.y)), bf = fract(e) - .5; float bh = h2(bi);
+  for (int i = 0; i < 2; i++) { float z = i == 0 ? .13 : .08; vec2 e = par(P, .6) / z + float(i) * 5.5; float bx = floor(e.x), col = step(.52, h1(bx + 61. + float(i) * 9.)); e.y -= uT * (.10 + .10 * h1(bx + 3.)) / (z * 9.); vec2 bi = vec2(bx, floor(e.y)), bf = fract(e) - .5; float bh = h2(bi); if (y <= .1 || col < .5 || bh < .50 - .2 * r) continue;
     bf.x += sin(uT * .8 + bh * 30.) * .08 + (h2(bi + 5.) - .5) * .28; float br = .03 + .07 * h2(bi + 9.), bd = length(bf); float e2 = E / z;
     c += vec3(.5,.8,.78) * col * step(.50 - .2 * r, bh) * (S(br + e2, br - e2, bd) * .10 + S(e2 * 1.6, 0., abs(bd - br)) * .22 + S(.022, 0., length(bf - br * vec2(-.35, .4))) * .3) * S(.1, .3, y); }
   return c; }`,
@@ -146,7 +146,7 @@ vec2 cloud(vec2 p, vec2 o, float s){ p = (p - o) / s; p += (vec2(fb(p * 2.4 + o 
   float d = length(p - vec2(0., .20)) - .42; d = min(d, length(p - vec2(.48, .06)) - .29); d = min(d, length(p - vec2(-.50, .04)) - .27); d = min(d, length(p - vec2(.86, -.04)) - .17); d = min(d, length(p - vec2(-.88, -.05)) - .15);
   d = max(d, -p.y - .17 - .03 * sin(p.x * 5.)); return vec2(S(.07, -.09, d), S(-.25, .5, p.y - p.x * .25)); }
 float bird(vec2 p, float s, float f){ p /= s; float x = abs(p.x), w = p.y - (x * (.55 + f) - x * x * .75 * (1. + f)); return S(.24, .03, abs(w) + .14 * x) * S(1.05, .9, x); }
-vec3 balloon(vec3 c, vec2 p, float s, vec3 k, float a){ p /= s; float e = E / s, d = length(p) - 1.; float t = max(abs(p.x) - .80 * (1. - (-.55 - p.y) * .95), max(p.y + .45, -1.42 - p.y)); d = min(d, t);
+vec3 balloon(vec3 c, vec2 p, float s, vec3 k, float a){ p /= s; if (a <= 0. || abs(p.x) > 1.3 || p.y > 1.3 || p.y < -2.4) return c; float e = E / s, d = length(p) - 1.; float t = max(abs(p.x) - .80 * (1. - (-.55 - p.y) * .95), max(p.y + .45, -1.42 - p.y)); d = min(d, t);
   float st = S(-.45, .45, sin(asin(clamp(p.x / max(sqrt(max(1. - p.y * p.y * .8, .04)), .2), -1., 1.)) * 6.)); vec3 b = mix(k, vec3(.985,.975,.94), st * .8); b *= .90 + .14 * S(-.9, .9, p.y - p.x * .7);
   c = mix(c, b, S(e, -e, d) * a); float bk = max(abs(p.x) - .17, abs(p.y + 1.85) - .13); bk = min(bk, max(abs(abs(p.x) - .15 - (p.y + 1.72) * .1) - .012, abs(p.y + 1.6) - .18)); return mix(c, vec3(.42,.38,.36), S(e, -e, bk) * a * .85); }
 vec3 scene(vec2 P){
@@ -157,19 +157,19 @@ vec3 scene(vec2 P){
   float an = atan(o.y, o.x); c += vec3(.05,.04,.015) * r * S(.35, .8, n1(an * 7. + uT * .03) * .6 + n1(an * 15. - uT * .04) * .4) * exp(-d * 2.2) * S(.03, .10, d) * (1. + 1.4 * uW);
   // 高空的雲
   vec2 p = par(P, .3); float W = 2. * H + .9, dr = uT * .0035;
-  #define CL(X, Y, Z, A) { vec2 k = cloud(p, vec2(mod(X * H + dr * (1. + Z * 3.) + W * .5, W) - W * .5, Y), Z); c = mix(c, mix(vec3(.80,.875,.905), vec3(.995,.995,.985), k.y), k.x * A); }
+  #define CL(X, Y, Z, A) { vec2 o_ = vec2(mod(X * H + dr * (1. + Z * 3.) + W * .5, W) - W * .5, Y), d_ = abs(p - o_) / Z; if (d_.x < 1.4 && d_.y < 1.1) { vec2 k = cloud(p, vec2(mod(X * H + dr * (1. + Z * 3.) + W * .5, W) - W * .5, Y), Z); c = mix(c, mix(vec3(.80,.875,.905), vec3(.995,.995,.985), k.y), k.x * A); } }
   CL(.55, .80, .095, .9) CL(-.75, .735, .065, .7)
   if (H > .4) { CL(-.62, .655, .15, .85) CL(.86, .56, .12, .8) CL(.40, .915, .07, .6) }
   // 遠山
-  p = par(P, .45); float m1 = .36 + .13 * (rd(p.x * 2.6 + 2.) - .4) + .05 * S(.3, 1., abs(p.x) / H);
-  c = mix(c, mix(vec3(.945,.935,.90), vec3(.665,.80,.85), S(.20, .42, y)), fl(y - m1) * .8);
-  p = par(P, .65); float m2 = .275 + .11 * (rd(p.x * 3.4 + 14.) - .45); vec3 g2 = mix(vec3(.58,.745,.775), vec3(.52,.735,.70), r);
-  c = mix(c, mix(vec3(.90,.945,.935), g2, S(.13, .31, y)), fl(y - m2) * .92);
+  if (y < .54) { p = par(P, .45); float m1 = .36 + .13 * (rd(p.x * 2.6 + 2.) - .4) + .05 * S(.3, 1., abs(p.x) / H);
+  c = mix(c, mix(vec3(.945,.935,.90), vec3(.665,.80,.85), S(.20, .42, y)), fl(y - m1) * .8); }
+  if (y < .40) { p = par(P, .65); float m2 = .275 + .11 * (rd(p.x * 3.4 + 14.) - .45); vec3 g2 = mix(vec3(.58,.745,.775), vec3(.52,.735,.70), r);
+  c = mix(c, mix(vec3(.90,.945,.935), g2, S(.13, .31, y)), fl(y - m2) * .92); }
   // 前景茶山，等高的梯線
-  p = par(P, .9); float m3 = .205 + .075 * (rd(p.x * 2.7 + 31.) - .4) + .045 * S(.2, 1., p.x / H), dd = m3 - y; vec3 g3 = mix(vec3(.45,.655,.665), vec3(.43,.68,.575), r);
-  g3 += .055 * S(.2, .8, sin((dd + .010 * sin(p.x * 14.)) * 420.) * .5 + .5) * S(.0, .012, dd); g3 = mix(g3, vec3(.93,.965,.955), S(.015, .10, dd)); c = mix(c, g3, fl(-dd));
+  if (y < .36) { p = par(P, .9); float m3 = .205 + .075 * (rd(p.x * 2.7 + 31.) - .4) + .045 * S(.2, 1., p.x / H), dd = m3 - y; vec3 g3 = mix(vec3(.45,.655,.665), vec3(.43,.68,.575), r);
+  g3 += .055 * S(.2, .8, sin((dd + .010 * sin(p.x * 14.)) * 420.) * .5 + .5) * S(.0, .012, dd); g3 = mix(g3, vec3(.93,.965,.955), S(.015, .10, dd)); c = mix(c, g3, fl(-dd)); }
   // 雲海三層
-  for (int i = 0; i < 3; i++) { float k = float(i); p = par(P, .7 + .35 * k); float x = p.x + uT * (.0022 + .0016 * k) + k * 3.7, e = .185 - .05 * k + .02 * sin(x * 5. + k * 2.) + puff(x, k * 17., .075 + .02 * k) * .62 - .02, q = e - y;
+  if (y < .32) for (int i = 0; i < 3; i++) { float k = float(i); p = par(P, .7 + .35 * k); float x = p.x + uT * (.0022 + .0016 * k) + k * 3.7, e = .185 - .05 * k + .02 * sin(x * 5. + k * 2.) + puff(x, k * 17., .075 + .02 * k) * .62 - .02, q = e - y;
     vec3 w = mix(vec3(.995,.99,.97), vec3(.855,.915,.925), S(.0, .055, q) * (1. - .28 * k)); w = mix(w, vec3(.945,.975,.972), S(.03, .11, q)); c = mix(c, w, S(.006, -.006, -q) * (.80 + .08 * k)); }
   // 熱氣球：每過一段就多一顆
   float bb = sin(uT * .25) * .006;
@@ -178,7 +178,7 @@ vec3 scene(vec2 P){
   c = balloon(c, par(P, .6) - vec2(-H * .74, mix(.40, H > .4 ? .50 : .755, S(.6, 1., r)) + bb * 1.4), H > .4 ? .042 : .021, vec3(.93,.74,.36), S(.68, .9, r));
   // 鳥
   float fx = mod(uT * .011 + H * .9, 2. * H + .4) - H - .2, bi = 0.;
-  for (int i = 0; i < 5; i++) { float k = float(i), s = k - 2.; bi = max(bi, bird(par(P, .5) - vec2(fx - abs(s) * .030 + h1(k) * .008, .845 + s * .011 - k * .003 + .004 * sin(uT * .4 + k)), .0135, .32 * sin(uT * (3. + h1(k + 5.)) + k * 2.))); }
+  if (y > .77 && y < .93) for (int i = 0; i < 5; i++) { float k = float(i), s = k - 2.; bi = max(bi, bird(par(P, .5) - vec2(fx - abs(s) * .030 + h1(k) * .008, .845 + s * .011 - k * .003 + .004 * sin(uT * .4 + k)), .0135, .32 * sin(uT * (3. + h1(k + 5.)) + k * 2.))); }
   c = mix(c, vec3(.30,.43,.48), bi * .7);
   return c; }`,
 
@@ -193,14 +193,14 @@ vec3 scene(vec2 P){
   float r = max(uP, uW), y = P.y;
   vec3 c = mix(vec3(1.,.70,.36), vec3(.885,.42,.225), S(.20, .52, y)); c = mix(c, vec3(.60,.18,.085), S(.45, .87, y));
   // 橫雲：長而薄的帶子
-  vec2 p = par(P, .25); float s = S(.50, .74, fb(vec2(p.x * 1.7 + uT * .004, y * 13.))) * S(.33, .5, y) * S(.99, .75, y);
+  vec2 p = par(P, .25); float s = y > .33 && y < .99 ? S(.50, .74, fb(vec2(p.x * 1.7 + uT * .004, y * 13.))) * S(.33, .5, y) * S(.99, .75, y) : 0.;
   c = mix(c, mix(vec3(1.,.62,.36), vec3(.70,.235,.12), S(.45, .85, y)), s * .42);
   // 太陽：上緣融進天色，下緣最亮
   vec2 su = vec2(H * (H > .4 ? .54 : .34), H > .4 ? .37 : .30), o = par(P, .15) - su; float R = H > .4 ? .185 : .125, d = length(o);
-  c += vec3(.20,.10,.03) * exp(-max(d - R, 0.) * 11.) * (.45 + .45 * r); vec3 sc = mix(vec3(1.,.83,.49), vec3(1.,.64,.33), S(-R, R, o.y)); float slit = S(.30, .50, fb(vec2(p.x * 3. + uT * .006, y * 34.))) ;
+  c += vec3(.20,.10,.03) * exp(-max(d - R, 0.) * 11.) * (.45 + .45 * r); vec3 sc = mix(vec3(1.,.83,.49), vec3(1.,.64,.33), S(-R, R, o.y)); float slit = d < R + .02 ? S(.30, .50, fb(vec2(p.x * 3. + uT * .006, y * 34.))) : 0.;
   c = mix(c, sc + .05 * r, fl(d - R) * mix(1., slit, S(R * .2, -R, o.y) * .55));
   // 疊嶂：每層根部浮霧
-  for (int i = 0; i < 4; i++) { float k = float(i); p = par(P, .3 + .27 * k); float side = S(.25, 1.05, abs(p.x) / H);
+  if (y < .53) for (int i = 0; i < 4; i++) { float k = float(i); p = par(P, .3 + .27 * k); float side = S(.25, 1.05, abs(p.x) / H);
     float h = .315 - .062 * k + (.15 - .012 * k) * (rd(p.x * (2.1 + .7 * k) + k * 13. + 4.) - .5) + side * (.075 - .012 * k), q = h - y;
     vec3 m = k < .5 ? vec3(.80,.335,.175) : k < 1.5 ? vec3(.655,.225,.115) : k < 2.5 ? vec3(.48,.145,.08) : vec3(.315,.09,.06);
     m = mix(m, mix(vec3(.98,.55,.29), m, .25 + .17 * k), S(.0, .14, q) * (.85 - .13 * k)); if (i == 3) { float tr = .010 * abs(fract(p.x * 58.) - .5) * h2(vec2(floor(p.x * 58.), 2.)) * 2.4; q += tr; }
@@ -214,7 +214,7 @@ vec3 scene(vec2 P){
     c = kaki(c, p - vec2(.026, -.034), .0205, 1.); c = kaki(c, p - vec2(.094, -.037), .0185, S(.15, .45, r)); c = kaki(c, p - vec2(.156, -.025), .0150, S(.5, .85, r));
     c = mix(c, vec3(.50,.13,.06), leaf((p - vec2(.074, .030)) * ro(.75), .019)); c = mix(c, vec3(.80,.34,.12), leaf((p - vec2(.170, .042)) * ro(.2), .016)); c = mix(c, vec3(.40,.11,.06), leaf((p - vec2(.207, -.010)) * ro(-.9), .015)); }
   // 飄葉
-  for (int i = 0; i < 2; i++) { float g = i == 0 ? .21 : .30; vec2 e = par(P, .7 + .5 * float(i)) / g + float(i) * 3.3; e.x -= uT * .018 / g; float cx = floor(e.x); e.y += uT * (.013 + .008 * h1(cx + 2.)) * (1. + uW) / g; vec2 id = vec2(cx, floor(e.y)), f = (fract(e) - .5) * g; float a = h2(id + 2.);
+  if (y > .13 && y < .90) for (int i = 0; i < 2; i++) { float g = i == 0 ? .21 : .30; vec2 e = par(P, .7 + .5 * float(i)) / g + float(i) * 3.3; e.x -= uT * .018 / g; float cx = floor(e.x); e.y += uT * (.013 + .008 * h1(cx + 2.)) * (1. + uW) / g; vec2 id = vec2(cx, floor(e.y)), f = (fract(e) - .5) * g; float a = h2(id + 2.);
     f += vec2(sin(uT * .7 + a * 40.) * .022, 0.) + (vec2(h2(id + 4.), h2(id + 8.)) - .5) * g * .4; f = f * ro(a * 6. + sin(uT * .9 + a * 30.) * .9); f.y /= .45 + .55 * abs(cos(uT * .7 + a * 9.));
     c = mix(c, a < .72 ? vec3(1.,.77,.42) : vec3(.42,.11,.06), leaf(f, .008 + .006 * a) * step(.72 - .42 * r, h2(id + 6.)) * .85 * S(.13, .19, y) * S(.90, .84, y)); }
   return c; }`,
@@ -228,30 +228,30 @@ vec3 scene(vec2 P){
   float fi = n2(P * vec2(90., 420.)) * .5 + n2(P * vec2(330., 60.) + 5.) * .5; vec3 c = vec3(.952,.955,.950) - (fi - .5) * .016 - .02 * fb(P * 5.);
   // 朱日：飛白的圓筆，起筆在左下
   vec2 su = vec2(H * .46, H > .4 ? .735 : .795), o = par(P, .15) - su; float R = H > .4 ? .082 : .053, l = length(o) / R, an = fract(atan(o.x, -o.y) / 6.2832 + .06);
-  float prog = mix(.34, 1.02, r), br = n2(vec2(l * 19. + an * 2., an * 7.)) * .7 + n2(vec2(l * 40., an * 16.)) * .3, dry = S(.12, .8, an), wd = (.215 - .10 * an) * (.86 + .28 * n1(an * 9. + 2.)) , rr = abs(l - .84 + .10 * (an - .4) + .03 * sin(an * 9.));
+  if (l < 1.4) { float prog = mix(.34, 1.02, r), br = n2(vec2(l * 19. + an * 2., an * 7.)) * .7 + n2(vec2(l * 40., an * 16.)) * .3, dry = S(.12, .8, an), wd = (.215 - .10 * an) * (.86 + .28 * n1(an * 9. + 2.)) , rr = abs(l - .84 + .10 * (an - .4) + .03 * sin(an * 9.));
   float ring = S(wd, wd - .09, rr) * S(prog, prog - .05, an) * S(.0, .03, an + .02 * (br - .5)) * (1. - dry * .9 * S(.40, .60, br)); float wash = S(.95, .5, l) * (.10 + .16 * r) * (.4 + 1.1 * S(.25, .75, fb(o / R * 1.6 + 3.)));
-  c = mix(c, vec3(.83,.30,.22), max(ring * .82, wash));
+  c = mix(c, vec3(.83,.30,.22), max(ring * .82, wash)); }
   // 群峰：墨色聚在稜線，往下化成霧
   for (int i = 0; i < 4; i++) { float k = float(i); vec2 p = par(P, .2 + .28 * k); float side = S(.12, 1.05, abs(p.x) / H);
     float a = (H > .4 ? .22 : .10) * (1. - .10 * k), h = .315 - .024 * k + a * (peak(p.x * (3.2 + .9 * k) + .4, k * 9. + 2.) - .30) + side * (H > .4 ? .13 : .05) * (1. - .14 * k), q = h - y;
-    float t = fb(vec2(p.x * 26. + q * 14., q * 7. + k * 4.)), body = exp(-max(q, 0.) * (H > .4 ? 10. : 17.)), v = (.20 + .15 * k) * (.75 + .25 * S(k * .22, k * .22 + .25, r + .25));
+    if (q < -.005) continue; float t = fb(vec2(p.x * 26. + q * 14., q * 7. + k * 4.)), body = exp(-max(q, 0.) * (H > .4 ? 10. : 17.)), v = (.20 + .15 * k) * (.75 + .25 * S(k * .22, k * .22 + .25, r + .25));
     float e = S(-.0022, .0035, q + (t - .5) * .004), edge = exp(-max(q, 0.) * 130.) * .20;
     float n = e * (body * (.55 + .75 * S(.35, .72, t)) + edge) * v; c = mix(c, vec3(.15,.175,.19), clamp(n, 0., .84)); c = mix(c, vec3(.952,.957,.953), S(.05, .20, q) * .55); }
-  c = mix(c, vec3(.948,.953,.950), S(.285, .222, y + .02 * (fb(vec2(P.x * 5. + uT * .02, y * 14.)) - .5)));
+  c = mix(c, vec3(.948,.953,.950), y > .30 ? 0. : y < .21 ? 1. : S(.285, .222, y + .02 * (fb(vec2(P.x * 5. + uT * .02, y * 14.)) - .5)));
   // 暈墨：兩滴輪流化開
   for (int i = 0; i < 2; i++) { float t = uT / 26. + float(i) * .5, id = floor(t) + float(i) * 50., f = fract(t); vec2 b = vec2((h1(id) * 1.7 - .85) * H, .66 + .17 * h1(id + 9.)); vec2 q = par(P, .4) - b;
-    float R2 = (.030 + .040 * h1(id + 5.)) * sqrt(f), d = length(q * vec2(1., 1.15)) + (fb(q * ro(.6) * 40. + id * 1.3) - .5) * .060 * sqrt(f) + (n2(q * 160. + id) - .5) * .012 * f, core = S(R2, R2 * .1, d), rim = S(R2 * 1.02, R2 * .9, d) * S(R2 * .55, R2 * .95, d);
+    float R2 = (.030 + .040 * h1(id + 5.)) * sqrt(f), L_ = length(q * vec2(1., 1.15)); if (L_ > R2 * 1.02 + .04) continue; float d = L_ + (fb(q * ro(.6) * 40. + id * 1.3) - .5) * .060 * sqrt(f) + (n2(q * 160. + id) - .5) * .012 * f, core = S(R2, R2 * .1, d), rim = S(R2 * 1.02, R2 * .9, d) * S(R2 * .55, R2 * .95, d);
     c = mix(c, vec3(.23,.26,.28), (core * .26 * (1. - .5 * f) + rim * .15) * S(.0, .16, f) * S(1., .5, f)); }
   // 過關：彩墨滴進紙裡
   if (uW > .01) for (int i = 0; i < 4; i++) { float k = float(i); vec2 q = P - vec2((k - 1.5) * .52 * H, .70 + .10 * sin(k * 2.6 + 1.)); float R2 = (.085 + .035 * h1(k + 4.)) * (H > .4 ? 1.5 : 1.) * sqrt(uW), d = length(q) + (fb(q * 22. + k * 5.) - .5) * .085; vec3 m = k < .5 ? vec3(.86,.36,.26) : k < 1.5 ? vec3(.30,.52,.62) : k < 2.5 ? vec3(.90,.66,.28) : vec3(.42,.60,.45);
     c = mix(c, c * mix(vec3(1), m, .62), (S(R2, .0, d) * .55 + S(R2 * 1.02, R2 * .92, d) * S(R2 * .6, R2, d) * .4) * S(0., .5, uW)); }
   // 扁舟
   { float bx = H * (H > .4 ? -.34 : -.30) + .02 * sin(uT * .06); vec2 p = (par(P, .9) - vec2(bx, .196 + .0012 * sin(uT * .8))) / .036; float e = E / .036;
-    float hu = max(p.y - .10 - .22 * p.x * p.x, -(p.y + .12 - .26 * p.x * p.x)); hu = max(hu, abs(p.x) - 1.1); float ma = min(length((p - vec2(.30, .42)) * vec2(1., .72)) - .13, length(p - vec2(.31, .66)) - .075); ma = min(ma, max(abs(p.x - .31) - .20 + (p.y - .70) * 1.1, abs(p.y - .76) - .055)); ma = min(ma, sg(p, vec2(.10, 1.25), vec2(.78, -.55)) - .012);
-    c = mix(c, vec3(.13,.15,.165), S(e, -e, min(hu, ma)) * .82); float rf = S(.9, .2, abs(p.x)) * S(.0, -.14, p.y + .06) * S(-.75, -.1, p.y) * S(.25, .6, n2(vec2(p.x * 1.4, p.y * 9. - uT * .25))); c = mix(c, vec3(.45,.49,.51), rf * .30);
-    float wv = S(.55, .8, n2(vec2(P.x * 9. + uT * .05, y * 210.))) * S(.15, .18, y) * S(.225, .20, y); c = mix(c, vec3(.55,.59,.61), wv * .16); }
+    if (abs(p.x) < 1.3 && p.y > -1. && p.y < 1.5) { float hu = max(p.y - .10 - .22 * p.x * p.x, -(p.y + .12 - .26 * p.x * p.x)); hu = max(hu, abs(p.x) - 1.1); float ma = min(length((p - vec2(.30, .42)) * vec2(1., .72)) - .13, length(p - vec2(.31, .66)) - .075); ma = min(ma, max(abs(p.x - .31) - .20 + (p.y - .70) * 1.1, abs(p.y - .76) - .055)); ma = min(ma, sg(p, vec2(.10, 1.25), vec2(.78, -.55)) - .012);
+    c = mix(c, vec3(.13,.15,.165), S(e, -e, min(hu, ma)) * .82); float rf = S(.9, .2, abs(p.x)) * S(.0, -.14, p.y + .06) * S(-.75, -.1, p.y) * S(.25, .6, n2(vec2(p.x * 1.4, p.y * 9. - uT * .25))); c = mix(c, vec3(.45,.49,.51), rf * .30); }
+    if (y > .15 && y < .225) { float wv = S(.55, .8, n2(vec2(P.x * 9. + uT * .05, y * 210.))) * S(.15, .18, y) * S(.225, .20, y); c = mix(c, vec3(.55,.59,.61), wv * .16); } }
   // 歸鳥
-  for (int i = 0; i < 4; i++) { float k = float(i); vec2 p = (par(P, .3) - vec2(-H * .62 + k * .027 + .01 * sin(uT * .1), .80 + .012 * sin(k * 2.4) + k * .005)) / .0115; float x = abs(p.x); c = mix(c, vec3(.18,.2,.22), S(.20, .03, abs(p.y - x * (.55 + .25 * sin(uT * 2.2 + k)) + x * x * .55) + x * .1) * S(1., .85, x) * .62); }
+  if (y > .74 && y < .88) for (int i = 0; i < 4; i++) { float k = float(i); vec2 p = (par(P, .3) - vec2(-H * .62 + k * .027 + .01 * sin(uT * .1), .80 + .012 * sin(k * 2.4) + k * .005)) / .0115; float x = abs(p.x); c = mix(c, vec3(.18,.2,.22), S(.20, .03, abs(p.y - x * (.55 + .25 * sin(uT * 2.2 + k)) + x * x * .55) + x * .1) * S(1., .85, x) * .62); }
   return c; }`,
 
   // 夜市黃昏：廟脊與公寓剪影、兩串燈籠、攤棚、散景；進度一盞一盞點亮燈籠，過關放煙火
@@ -259,7 +259,7 @@ vec3 scene(vec2 P){
 vec3 calm(vec2 P){ return mix(vec3(.165,.115,.205), vec3(.135,.10,.19), P.y); }
 vec3 warm(float h){ return h < .4 ? vec3(1.,.42,.22) : h < .7 ? vec3(1.,.68,.28) : h < .87 ? vec3(1.,.40,.52) : vec3(.36,.85,.75); }
 vec3 lan(vec3 c, vec2 P, float y0, float sag, float st, float R, float sd, float bl, float r){
-  float u = P.x / H, w = y0 - sag * (1. - u * u); c = mix(c, vec3(.07,.045,.10), S(E * 1.6 + bl * .3, 0., abs(P.y - w) - .0006) * .75);
+  float u = P.x / H, w = y0 - sag * (1. - u * u); if (P.y > y0 + 4. * R || P.y < y0 - sag - 8. * R) return c; c = mix(c, vec3(.07,.045,.10), S(E * 1.6 + bl * .3, 0., abs(P.y - w) - .0006) * .75);
   float i = floor(P.x / st), xc = (i + .5) * st, a = h1(i + sd), uc = xc / H; vec2 q = P - vec2(xc, y0 - sag * (1. - uc * uc) - R * 1.25); q.x += (q.y - R) * .12 * sin(uT * .7 + a * 9.);
   float on = S(a * .92, a * .92 + .07, r * .90 + .16), d = length(q * vec2(1., 1.16)) - R; vec3 k = a < .62 ? vec3(.98,.25,.13) : vec3(1.,.62,.20);
   vec3 b = mix(k * .20 + vec3(.04,.02,.06), mix(k * .82, vec3(1.,.80,.46), S(R, .1 * R, length(q * vec2(1., .85) + vec2(0., R * .22))) * .85), on); b *= 1. - .13 * on * S(.4, .9, abs(sin(q.x / R * 5.5)));
@@ -279,9 +279,9 @@ vec3 scene(vec2 P){
   { vec2 q = vec2(bu / .0125, y / .021), i = floor(q + vec2(.5, 0.)); vec2 f = vec2(fract(q.x + .5) - .5, fract(q.y) - .5); float hh = h2(i + bi * 7.); c += vec3(.85,.52,.24) * step(.70 - .22 * r, hh) * S(.34, .22, abs(f.x)) * S(.30, .18, abs(f.y)) * step(y, top - .012) * step(abs(i.x), 1.5) * (.18 + .26 * h2(i + 31.)); }
   // 廟：燕尾脊
   p = par(P, .6) - vec2(H > .4 ? H * .60 : H * .50, H > .4 ? .335 : .265); float z = H > .4 ? .19 : .105; p /= z; float x = abs(p.x), e = E * 1.4 / z;
-  float te = max(p.y - .10 - .30 * pow(x, 3.2), -(p.y + .30 - .02 * x - .20 * pow(x, 4.))); te = max(te, x - 1.04 - .12 * p.y); te = min(te, max(abs(p.y + .55) - .32, x - .72)); float ri = max(abs(p.y - .125 - .34 * pow(x, 3.2)) - .032, x - 1.10); te = min(te, ri);
+  if (x < 1.5 && p.y > -2.5 && p.y < 1.2) { float te = max(p.y - .10 - .30 * pow(x, 3.2), -(p.y + .30 - .02 * x - .20 * pow(x, 4.))); te = max(te, x - 1.04 - .12 * p.y); te = min(te, max(abs(p.y + .55) - .32, x - .72)); float ri = max(abs(p.y - .125 - .34 * pow(x, 3.2)) - .032, x - 1.10); te = min(te, ri);
   float lo = max(p.y + .42 - .13 * pow(x, 4.), -(p.y + .66 - .14 * pow(x, 4.))); lo = max(lo, x - 1.22); te = min(te, lo); te = min(te, max(x - .9, abs(p.y + 1.4) - .8)); te = min(te, length((p - vec2(0., .20)) * vec2(1., .8)) - .055);
-  vec3 tc = mix(vec3(.20,.085,.13), vec3(.085,.05,.115), S(-.9, .3, p.y)); tc += vec3(.34,.15,.05) * S(.09, 0., abs(p.y + .72)) * S(1., .3, x) * (.35 + .65 * r); c = mix(c, tc, S(e, -e, te)); c += vec3(.95,.45,.18) * (.18 + .4 * r) * S(e * 2.5, 0., abs(ri)) * .5;
+  vec3 tc = mix(vec3(.20,.085,.13), vec3(.085,.05,.115), S(-.9, .3, p.y)); tc += vec3(.34,.15,.05) * S(.09, 0., abs(p.y + .72)) * S(1., .3, x) * (.35 + .65 * r); c = mix(c, tc, S(e, -e, te)); c += vec3(.95,.45,.18) * (.18 + .4 * r) * S(e * 2.5, 0., abs(ri)) * .5; }
   // 遠串與近串燈籠
   c = lan(c, par(P, .5), H > .4 ? .80 : .800, H > .4 ? .17 : .035, H > .4 ? .062 : .040, H > .4 ? .013 : .0088, 11., .0022, r);
   c = lan(c, par(P, .9) , H > .4 ? .885 : .888, H > .4 ? .10 : .045, H > .4 ? .105 : .066, H > .4 ? .026 : .0168, 29., .0008, r);
@@ -289,12 +289,12 @@ vec3 scene(vec2 P){
   p = par(P, 1.05); float ai = floor(p.x / .19 + .3), au = fract(p.x / .19 + .3) - .5, ah = h1(ai + 77.), ay = .178 + .022 * ah, sc = .006 * abs(sin(au * .19 * 330.)); float aw = max(max(y - ay - .024 , ay - .012 + sc - y), abs(au) - .47 + (y - ay) * .9);
   vec3 ac = mix(ah < .5 ? vec3(.50,.13,.15) : vec3(.12,.30,.32), vec3(.62,.46,.42), step(0., sin(au * .19 * 330.))) * mix(.45, .85, r); c = mix(c, mix(vec3(.40,.19,.12) * (.5 + .5 * r), vec3(.10,.055,.10), S(.17, .07, y)), fl(y - ay + .004)); c += vec3(.9,.5,.2) * (.10 + .20 * r) * exp(-sq((y - ay + .03) * 40.)) * S(.5, .2, abs(au)); c = mix(c, ac, fl(aw) * .9);
   // 逛夜市的人：棚下暖光前的頭與肩
-  for (int i = 0; i < 2; i++) { float k = float(i), w = .030 + .010 * k; vec2 q = par(P, 1.1 + .3 * k); q.x += uT * (k > .5 ? .0016 : -.0011) + k * 2.7; float id = floor(q.x / w), a = h1(id + 50. + k * 30.), hy = .150 - .022 * k + .014 * a; vec2 f = vec2((fract(q.x / w) - .5 - (a - .5) * .3) * w, q.y - hy - .0008 * sin(uT * 3. + a * 20.));
+  if (y < .22) for (int i = 0; i < 2; i++) { float k = float(i), w = .030 + .010 * k; vec2 q = par(P, 1.1 + .3 * k); q.x += uT * (k > .5 ? .0016 : -.0011) + k * 2.7; float id = floor(q.x / w), a = h1(id + 50. + k * 30.), hy = .150 - .022 * k + .014 * a; vec2 f = vec2((fract(q.x / w) - .5 - (a - .5) * .3) * w, q.y - hy - .0008 * sin(uT * 3. + a * 20.));
     float hs = w * .155, d = length(f * vec2(1.12, 1.)) - hs * 1.1; d = min(d, max(length((f + vec2(0., hs * 4.4)) * vec2(1., .9)) - hs * 2.9, abs(f.x) - hs * 2.5)); d = min(d, max(abs(f.x) - hs * 2.5, f.y + hs * 4.)); d = min(d, f.y + hs * (6. + 2. * a)); if (a < .28) d = f.y + hs * 7.;
     c = mix(c, mix(vec3(.085,.05,.09) * (1. - .28 * k), vec3(.06,.036,.066), S(.135, .095, y)), S(.0024, -.0024, d) * .94); }
   // 散景：近處的光失焦
   for (int i = 0; i < 2; i++) { float g = i == 0 ? .115 : .19; vec2 q = par(P, 1.2 + float(i)) / g + float(i) * 4.3; q += vec2(uT * .006, sin(uT * .05 + float(i)) * .2); vec2 id = floor(q); float a = h2(id + 3.); vec2 f = fract(q) - .5 + (vec2(h2(id + 6.), h2(id + 12.)) - .5) * .42; float R = .10 + .17 * h2(id + 15.);
-    vec2 o = ((id + .5) - float(i) * 4.3) * g; float m = max(S(.36, .20, o.y) * S(.06, .16, o.y), S(.55, 1.05, abs(o.x) / H) * S(.72, .3, o.y) * (H > .4 ? .8 : .5)); c += warm(a) * bkh(f, R, .035) * step(.42 - .2 * r, h2(id + 21.)) * m * (.13 + .17 * r) * (.85 + .15 * sin(uT * .6 + a * 40.)); }
+    vec2 o = ((id + .5) - float(i) * 4.3) * g; float m = max(S(.36, .20, o.y) * S(.06, .16, o.y), S(.55, 1.05, abs(o.x) / H) * S(.72, .3, o.y) * (H > .4 ? .8 : .5)); if (m > 0.) c += warm(a) * bkh(f, R, .035) * step(.42 - .2 * r, h2(id + 21.)) * m * (.13 + .17 * r) * (.85 + .15 * sin(uT * .6 + a * 40.)); }
   return c; }`,
 };
 
@@ -306,6 +306,8 @@ const rgb = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 
 const lum = (h: string) => { const [r, g, b] = rgb(h).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
 const CONTRAST = 4.75, FADE = .5, FRAME = 1000 / 30;
 
+/** 解析度的檔位，從中間那檔起跳 */
+const STEPS = [.25, .35, .5, .75, 1];
 export class Backdrop {
   private gl: WebGLRenderingContext | null = null;
   private progs = new Map<string, Prog>();
@@ -316,17 +318,17 @@ export class Backdrop {
   private rings: { x: number; y: number; s: number; t: number }[] = [];
   private hit = 0; private face = 1; private win = 0; private winT = 9;
   private calm = false; private paused = false; private dirty = true; private lost = false;
-  private raf = 0; private last = 0; private prev = 0; private time = 40; private scale = .5; private slow = 0; private count = 0;
+  private raf = 0; private last = 0; private prev = 0; private time = 40; private at = 2; private slow = 0; private count = 0;
   private w = 1; private h = 1;
 
   constructor(private canvas: HTMLCanvasElement) {}
   /** 開場先讓方塊出來，背景隨後才啟動；在那之前露出來的是 CSS 漸層 */
   start() {
     const canvas = this.canvas; if (this.gl) return;
-    try { this.gl = canvas.getContext('webgl', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, powerPreference: 'low-power' }); } catch { /* 沒有 GL 就讓 CSS 漸層露出來 */ }
+    try { this.gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, powerPreference: 'low-power' }); } catch { /* 沒有 GL 就讓 CSS 漸層露出來 */ }
     if (!this.gl) return;
-    this.init();
-    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; this.progs.clear(); });
+    canvas.style.opacity = '0'; this.init(); // 畫布不透明，合成少混一層；第一張畫好才由 CSS 淡入
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; canvas.style.opacity = '0'; this.progs.clear(); });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.init(); this.touch(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.touch(); });
     this.resize(); if (this.want) this.setTheme(...this.want);
@@ -340,7 +342,7 @@ export class Backdrop {
     const lim = t.dark ? (Math.min(L, l2) + .05) / CONTRAST - .05 : Math.min(.97, (Math.max(L, l2) + .05) * CONTRAST - .05);
     if (this.cur && this.ready(this.cur.id) && (this.fade > .5 || !this.old)) this.old = this.cur;
     this.cur = { id, dark: +t.dark, lim, b0: rgb(t.bg[0]), ac: rgb(t.accent), bad: rgb(t.bad), k: new Float32Array(t.arrows.flatMap(rgb)) };
-    this.fade = 0; this.touch();
+    this.fade = this.old ? 0 : 1; this.touch();
   }
   /** 弧度；正 yaw／pitch 的方向同 three 的 rotation.y／x，背景往反向退 */
   setView(yaw: number, pitch: number) { this.yaw = Math.sin(yaw); this.pitch = Math.sin(pitch); }
@@ -358,7 +360,7 @@ export class Backdrop {
     const c = this.canvas; if (!this.gl) return;
     this.w = c.clientWidth || innerWidth; this.h = c.clientHeight || innerHeight;
     // 大螢幕以總像素封頂
-    const s = Math.min(this.scale, Math.sqrt(Math.min(6e5, 1.2e6 * this.scale ** 2) / (this.w * this.h))), w = Math.max(2, Math.round(this.w * s)), h = Math.max(2, Math.round(this.h * s));
+    const k = STEPS[this.at], s = Math.min(k, Math.sqrt(Math.min(6e5, 1.2e6 * k ** 2) / (this.w * this.h))), w = Math.max(2, Math.round(this.w * s)), h = Math.max(2, Math.round(this.h * s));
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; const q = this.cur && !this.lost && this.ready(this.cur.id); if (q) this.draw(q); } // 改尺寸會清空畫布，立刻補一張免得閃
     this.touch();
   }
@@ -388,29 +390,37 @@ export class Backdrop {
     q.ok = true; return q;
   }
 
-  private get still() { return this.calm || this.paused; }
-  private touch() { this.dirty = true; if (this.gl && !this.raf) { this.prev = 0; this.raf = requestAnimationFrame(this.tick); } }
-  private tick = (now: number) => {
-    this.raf = 0; if (!this.gl || this.lost || document.hidden) return; // 回到前景時由 touch 重啟
+  private get still() { return this.calm || this.paused || this.stuck; }
+  private touch() { this.dirty = true; if (this.gl && !this.raf) { this.prev = 0; this.raf = 1; } }
+  /** 由主迴圈呼叫，同一格只送一次畫面；idle 是靜止時一秒三十格 */
+  tick = (now: number, idle = false) => {
+    if (!this.raf) return; this.raf = 0; if (!this.gl || this.lost || document.hidden) return; // 回到前景時由 touch 重啟
     if (this.still && !this.dirty) return;
-    this.raf = requestAnimationFrame(this.tick);
-    if (this.prev && !this.still) this.measure(now - this.prev); this.prev = now;
+    this.raf = 1;
+    if (this.prev && !this.still) { const d = now - this.prev; if (!idle || d >= 40) this.measure(d, now); } this.prev = now;
     if (now - this.last < FRAME - 5 || !this.cur) return;
     const q = this.ready(this.cur.id); if (!q) return;
     const dt = Math.min(.1, (now - this.last) / 1000); this.last = now; this.step(dt); this.dirty = false; this.draw(q);
   };
-  /** 解析度從一半起跳，跑得順就往上調，一變慢就退回來、不再試；持續低於 25 fps 再往下降，降到底還是慢，就停成靜止畫面 */
-  private top = 1; private best = 99;
-  private measure(d: number) {
-    if (d > 500) return; this.slow += d; if (++this.count < 50) return;
-    const avg = this.slow / this.count; this.slow = this.count = 0; this.best = Math.min(this.best, avg);
-    if (this.scale > .5) { if (avg > this.best * 1.35 + 2) return this.sharpen(this.top = this.scale - .25); } // 跟這台裝置最順的時候比，120 Hz 的螢幕也適用
-    else if (avg >= 40) { if (this.scale > .26) this.sharpen(Math.max(.25, this.scale * .78)); else if (avg > 70) this.setCalm(true); return; }
-    if (this.scale >= .5 && this.scale < this.top && avg < Math.min(19, this.best * 1.15 + 1)) this.sharpen(this.scale + .25);
+  private best = 99; private was = 0; private free = 0; private hold = 0; private up = 0; private wait = 2e4; private eco = false; private stuck = false;
+  /** 剛換關的三秒在準備盤面，掉格不算背景的 */
+  fresh() { this.free = performance.now() + 3000; this.slow = this.count = this.was = 0; }
+  /** 每 50 格看一次平均：跑得順就升一檔，變慢就退一檔、過一陣子再試；降了沒有變快代表不是背景的錯，還回去。降到底還是慢就停成靜止畫面，半分鐘後再試 */
+  private measure(d: number, now: number) {
+    if (d > 500 || now < this.free) return; this.slow += Math.min(d, 90); if (++this.count < 50) return; // 夾住單次的大卡頓，免得一格就拖垮平均
+    const avg = this.slow / this.count, was = this.was, base = this.at <= 2; this.slow = this.count = this.was = 0; this.best = Math.min(this.best, avg);
+    if (was && avg > was * .85) { this.hold = this.up = now + 6e4; this.go(this.at + 1); return; }
+    if (base ? avg >= 25 : avg > Math.min(18.5, this.best * 1.35 + 2) && avg > this.best * 1.1 + .4) { // 底線是 60 fps；跟這台裝置最順的時候比，才不會怪到只有 30 Hz 的螢幕
+      if (base && now < this.hold) return;
+      if (!this.at) { if (avg > 70) { this.stuck = true; setTimeout(() => { this.stuck = false; this.fresh(); this.touch(); }, 3e4); } return; }
+      this.up = now + (base ? 1e4 : this.wait = Math.min(6e5, this.wait * 3)); if (base) this.was = avg; this.go(this.at - 1);
+    } else if (now > this.up && this.at < (this.eco ? 2 : 4) && avg < Math.min(19, this.best * 1.15 + 1)) this.go(this.at + 1);
   }
-  private sharpen(v: number) { this.scale = v; this.resize(); }
-  /** 省電時固定一半；方塊那邊開始掉格時也先從背景讓起。有退到才回 true */
-  ease(on = true) { this.top = on ? .5 : 1; if (!on || this.scale <= .5) return false; this.sharpen(.5); return true; }
+  private go(at: number) { this.at = at; this.resize(); }
+  /** 省電畫質：固定不超過一半 */
+  setEco(on: boolean) { this.eco = on; if (on && this.at > 2) this.go(2); }
+  /** 方塊那邊開始掉格時，先從背景讓起；有退到才回 true */
+  ease() { if (this.at <= 2) return false; this.up = performance.now() + 6e4; this.go(2); return true; }
   private step(dt: number) {
     if (this.still) { this.fade = 1; this.old = null; this.prog = this.goal; if (this.calm) this.vx = this.vy = 0; return; }
     this.time += dt; const e = (r: number) => 1 - Math.exp(-dt * r);
@@ -422,7 +432,7 @@ export class Backdrop {
   private draw(q: Prog) {
     const gl = this.gl!; gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     const f = this.fade * this.fade * (3 - 2 * this.fade), o = this.old && this.ready(this.old.id);
-    if (o && f < 1) this.pass(o, this.old!, 1); this.pass(q, this.cur!, f);
+    if (o && f < 1) this.pass(o, this.old!, 1); this.pass(q, this.cur!, o ? f : 1); this.canvas.style.opacity = '';
   }
   private pass({ p, u }: Prog, l: Look, a: number) {
     const gl = this.gl!, w = this.winT, s = this.h; gl.useProgram(p);

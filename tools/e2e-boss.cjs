@@ -1,5 +1,7 @@
 // 連擊與 Boss 戰的流程，跟 e2e.cjs 分開才能同時跑。
 const { chromium } = require('playwright'); const U = process.env.URL || 'http://127.0.0.1:5200/?debug';
+// 曲目清單直接讀原始碼，加曲子時不用改這裡
+const BOSS = require('node:fs').readFileSync(__dirname + '/../src/audio.ts', 'utf8').match(/BOSS_IDS = \[(.*?)\]/)[1].match(/\w+/g).flatMap(x => [x, x + '_r']);
 let bad = 0; const ok = (n, v) => { console.log(v ? 'ok  ' : 'FAIL', n); if (!v) bad++; };
 (async () => { const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=user-gesture-required'] });
 const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-TW' }); const p = require('./pace.cjs')(await c.newPage()); const errs = []; p.on('pageerror', e => errs.push(e.stack));
@@ -8,18 +10,31 @@ await p.goto(U); await p.waitForTimeout(1500);
 await p.evaluate(() => { game.data.seen.mboss = 1; game.start(game.freeRef('cube', 1, 0, 77), true); }); await p.waitForTimeout(1800);
 ok('連擊在進度條正下方', await p.evaluate(() => { for (let k = 0; k < 2; k++) game.tap(game.bestFree()); const b = document.querySelector('.bar').getBoundingClientRect(), c = document.querySelector('#cb span').getBoundingClientRect(), n = document.querySelector('.np span').getBoundingClientRect(); game.g.hits = 0; return c.top >= b.bottom && Math.abs(c.left + c.width / 2 - b.left - b.width / 2) < 4; }));
 ok('連擊累加，撞到歸零', await p.evaluate(() => { const g = game.g; for (let k = 0; k < 6; k++) game.tap(game.bestFree()); const n = g.hits, shown = document.querySelector('#cb b')?.textContent; const i = g.level.arrows.findIndex((a, i) => !g.gone.has(i) && !game.isFree(i)); game.tap(i); return n === 6 && shown === '6' && g.hits === 0 && g.topHits === 6 && game.data.stats.hits >= 6; }));
-await p.evaluate(() => game.start(game.freeRef('cube', 2, 32, 5), true)); await p.waitForTimeout(2200);
+await p.evaluate(() => { game.data.seen.duel = 1; game.start(game.freeRef('cube', 2, 32, 5), true); }); await p.waitForTimeout(2200);
 ok('Boss：內層蓋著點不到，血條分層', await p.evaluate(() => { const L = game.g.level, i = L.layer.indexOf(1); return document.querySelectorAll('.hp b').length === 3 && game.stage.covered(i) && !game.isFree(i) && L.arrows.every((a, k) => { const q = game.stage.project(a.cells.at(-1)), h = q.front ? game.stage.pick(q.x, q.y) : -1; return h < 0 || L.layer[h] === 0; }); }));
-ok('Boss：專屬配樂與場景', await p.evaluate(() => { const lair = () => document.documentElement.style.getPropertyValue('--bg0') === '#2a0d12'; return ['boss', 'whitenight', 'overload'].includes(game.sound.track) && lair(); }));
-ok('Boss：第一支箭之後才開始集氣', await p.evaluate(() => game.g.charge < 0)); const arm = turn => p.evaluate(t => { game.g.stun = 0; game.g.atk = null; game.g.turn = t; game.g.charge = 0.999; }, turn), atk = () => p.waitForFunction(() => game.g.atk, null, { timeout: 8000 });
+ok('Boss：專屬配樂與場景', await p.evaluate(BOSS => { const lair = () => document.documentElement.style.getPropertyValue('--bg0') === '#2a0d12'; return BOSS.includes(game.sound.track) && lair(); }, BOSS));
+ok('Boss：第一支箭之後才開始集氣', await p.evaluate(() => game.g.charge < 0));
+// 困難的外層依序出：0 連著三支、1 翻稜、2 火球、3 護盾、4 連鎖、5 補箭、6 兩處
+const arm = turn => p.evaluate(t => { game.g.stun = 0; game.g.atk = null; game.g.turn = t; game.g.charge = 0.999; }, turn), atk = () => p.waitForFunction(() => game.g.atk, null, { timeout: 8000 }), late = () => p.evaluate(() => { const a = game.g.atk; a.t = 99; }), done = () => p.waitForFunction(() => !game.g.atk, null, { timeout: 8000 });
 await p.evaluate(() => game.tap(game.bestFree())); await arm(0); await atk();
-ok('Boss：集滿氣鎖定一支能走的箭', await p.evaluate(() => game.g.atk.kind === 'mark' && game.isFree(game.g.atk.ids[0])));
-const n0 = await p.evaluate(() => { const n = game.g.gone.size; game.tap(game.g.atk.ids[0]); return n; }); await p.waitForTimeout(900);
-ok('Boss：搶先放走就反擊，多震飛兩支', await p.evaluate(n => !game.g.atk && game.g.gone.size === n + 3 && game.g.hearts === 3, n0));
-await arm(0); await atk(); await p.evaluate(() => { game.g.atk.t = game.g.atk.dur; }); await p.waitForFunction(() => !game.g.atk); ok('Boss：來不及就扣一顆心', await p.evaluate(() => game.g.hearts === 2));
-await arm(2); await atk(); ok('Boss：第三招是護盾', await p.evaluate(() => game.g.atk.kind === 'guard'));
+ok('Boss：鎖定的箭都排得出先後，照順序放得完', await p.evaluate(() => { const g = game.g, q = game.before(g.level, g.gone, g.atk.ids[0], 9); return g.atk.ids.length > 0 && !!q && q.at(-1) === g.atk.ids[0] && game.isFree(q[0]) && g.atk.due[0] > 1.5 * q.length * 0.8; }));
+const n0 = await p.evaluate(() => { const g = game.g, q = game.before(g.level, g.gone, g.atk.ids[0], 9), n = g.gone.size + q.length; for (const i of q) game.tap(i); return n; }); await p.waitForFunction(n => !game.g.atk && game.g.gone.size > n, n0, { timeout: 9000 }).catch(async () => console.log('  當下', n0, await p.evaluate(() => JSON.stringify([game.g.gone.size, game.g.hearts, game.data.stats.counters, game.g.atk && [game.g.atk.kind, game.g.atk.t, game.g.atk.ids]]))));
+ok('Boss：搶先放走就反擊，再震飛幾支', await p.evaluate(n => !game.g.atk && game.g.gone.size > n && game.g.hearts === 3 && game.data.stats.counters === 1, n0));
+await arm(0); await atk(); await late(); await done(); ok('Boss：來不及就扣一顆心', await p.evaluate(() => game.g.hearts === 2));
+await p.evaluate(() => { game.g.hearts = 3; }); await arm(2); await atk(); await p.waitForFunction(() => game.stage.orbiting, null, { timeout: 8000 });
+ok('Boss：火球繞著的時候不會同時來限時的招', await p.evaluate(async () => { let bad = 0, seen = 0; for (let k = 0; k < 90; k++) { if (game.stage.orbiting) { seen++; if (game.g.atk?.ids.length) bad++; if (game.g.charge > 0) game.g.charge = 1; } await new Promise(r => setTimeout(r, 40)); } return seen > 20 && !bad; }));
+ok('Boss：碰到火球少一顆心、箭不會飛', await p.evaluate(async () => { const c = document.querySelector('#c'), g = game.g, h = g.hearts, n = g.gone.size; for (let k = 0; k < 200; k++) { const o = game.stage.orbSpots().find(o => o.front); if (o) { for (const t of ['pointerdown', 'pointerup']) c.dispatchEvent(new PointerEvent(t, { pointerId: 7, pointerType: 'touch', clientX: o.x, clientY: o.y, bubbles: true, isPrimary: true })); break; } await new Promise(r => setTimeout(r, 40)); } return g.hearts === h - 1 && g.gone.size === n; }));
+await p.evaluate(() => { game.stage.orbitEnd(); game.g.hearts = 1; game.g.charge = 0; });
+await p.evaluate(() => { game.g.hearts = 2; }); await arm(3); await atk(); ok('Boss：護盾', await p.evaluate(() => game.g.atk.kind === 'guard' && document.querySelector('#halt') !== null));
 ok('Boss：護盾張開時放箭會被彈回', await p.evaluate(() => { const n = game.g.gone.size; game.g.atk.t = 1; game.tap(game.bestFree()); return game.g.gone.size === n && game.g.hearts === 1; }));
-await arm(2); await atk(); await p.evaluate(() => { game.g.atk.t = game.g.atk.dur; }); await p.waitForFunction(() => !game.g.atk); ok('Boss：停手就沒事', await p.evaluate(() => game.g.hearts === 1));
+await arm(3); await atk(); await late(); await done(); ok('Boss：停手就沒事', await p.evaluate(() => game.g.hearts === 1));
+await p.evaluate(() => { game.g.hearts = 3; }); await arm(5); await atk(); const heal = await p.evaluate(() => [game.g.atk.kind, game.g.atk.grow?.length ?? 0, game.g.gone.size]); await late(); await done(); await p.waitForTimeout(500);
+ok('Boss：補箭沒擋下來就長回去，不扣心', heal[0] !== 'heal' || await p.evaluate(h => game.g.gone.size === h[2] - h[1] && game.g.hearts === 3 && game.clears(game.g.level, game.g.gone).ok, heal));
+await arm(1); await atk(); const turn = await p.evaluate(() => game.g.atk.kind); await late(); await done(); await p.waitForTimeout(400);
+ok('Boss：改路之後仍然解得完，路標畫得出來', !['bend', 'fold'].includes(turn) || await p.evaluate(() => { const g = game.g; return g.level !== g.base && game.clears(g.level, g.gone).ok && !!game.stage.tiles; }));
+await arm(0); ok('Boss：破一面不會把集氣歸零', await p.evaluate(() => { const g = game.g; g.charge = 0.6; g.stun = 9e9; g.atk = null; const L = g.level, k = () => g.faces.filter((n, f) => f < 6 && !n).length, was = k(); for (let i = 0; i < 99 && k() === was; i++) { const j = L.arrows.findIndex((a, x) => L.layer[x] === 0 && game.isFree(x)); if (j < 0) break; game.tap(j); } return k() > was && g.charge >= 0.6; }));
+await arm(0); await atk(); ok('Boss：撞到背面會轉過去看，出招時不轉', await p.evaluate(() => { const g = game.g, L = g.level, s = game.stage, i = L.arrows.findIndex((a, i) => { const b = g.gone.has(i) || s.covered(i) ? null : game.blocker(i); return b && b.k < (L.own[i] ?? 1e9) && !s.facing(L.rays[i][b.k]); }); if (i < 0) return false;
+  s.ev.onHit(i); const still = !s.turning; g.atk = null; s.ev.onHit(i); const turns = s.turning; g.failed.clear(); s.home(false); return still && turns; }));
 await p.evaluate(() => { game.g.hearts = 3; game.g.stun = 9e9; });
 const cross = await p.evaluate(() => { const g = game.g, L = g.level, out = i => L.layer[i] === 0;
   // 一支一支放外層的箭，直到出現「露出來、但被外層擋住」的內層箭
@@ -35,16 +50,41 @@ ok('Boss：最後一層整顆裂開', await p.evaluate(() => { const m = game.st
 ok('Boss：核心現身，還沒過關', await p.evaluate(() => game.g.core === 3 && !game.g.over && game.data.stats.boss === 0));
 await p.evaluate(() => game.act('home')); await p.waitForTimeout(900); await p.evaluate(() => game.act('play')); await p.waitForTimeout(3000);
 ok('Boss：核心階段離開再回來', await p.evaluate(() => game.g.core === 3 && game.g.gone.size === game.g.level.arrows.length));
-// 拍位凍住再點，免得慢速機器上點下去時拍子已經跑掉
-const hold = v => p.evaluate(v => Object.defineProperty(game.g, 'pos', { configurable: true, get: () => v, set() {} }), v), hitCore = async () => { const c = await p.evaluate(() => game.stage.worldToScreen([0, 0, 0])); await p.touchscreen.tap(c.x, c.y); await p.waitForTimeout(500); };
-await hold(2); await hitCore(); ok('Boss：光圈沒貼上時點了不算', await p.evaluate(() => game.g.core === 3));
-await hold(4.2); for (let k = 0; k < 3; k++) await hitCore();
-await p.waitForTimeout(3500);
-ok('Boss：點三下打爆核心過關', await p.evaluate(() => game.data.stats.boss === 1 && !!document.querySelector('.sheet .res')));
-await p.tap('.res [data-a=medals]'); await p.waitForTimeout(400); ok('結算可以看生涯紀錄', await p.locator('.car > div').count() === 12); await p.tap('.sheet [data-a=close]'); await p.waitForTimeout(300); ok('關掉後回到結算，有回首頁', await p.locator('.res [data-a=home]').count() === 1);
+await p.waitForFunction(() => game.duel.on && game.duel.now > 0.5, null, { timeout: 40000 });
+ok('核心戰：開打後收起工具列', await p.evaluate(() => document.body.classList.contains('duel') && getComputedStyle(document.querySelector('.tools')).pointerEvents === 'none'));
+await p.waitForFunction(() => game.g.knocks === 1, null, { timeout: 90000 }); await p.waitForTimeout(1200);
+ok('核心戰：一直漏就被震開，外殼長回一部分，不扣心', await p.evaluate(() => { const g = game.g, left = g.level.arrows.length - g.gone.size; return !g.core && left > 4 && left < 20 && g.hearts === 3 && !game.duel.on && game.clears(g.level, g.gone).ok; }));
+await p.evaluate(() => { game.duel.auto = true; let k = 0; while (game.bestFree() >= 0 && k++ < 200) { game.g.stun = 9e9; game.g.atk = null; game.tap(game.bestFree()); } });
+await p.waitForFunction(() => game.duel.on && game.duel.hits > 8, null, { timeout: 90000 }); const mark = await p.evaluate(() => [game.duel.perfect, game.duel.total]); ok('核心戰：準時打中算完美，血條跟著扣', mark[0] === mark[1] && await p.evaluate(() => game.duel.progress > 0 && +document.querySelector('.hp .core i').style.transform.match(/[\d.]+/)[0] < 1));
+await p.evaluate(() => game.act('home')); await p.waitForTimeout(900); ok('核心戰：離開就停', await p.evaluate(() => !game.duel.on && !document.body.classList.contains('duel'))); await p.evaluate(() => game.act('play'));
+await p.waitForFunction(() => game.data.stats.boss === 1 && document.querySelector('.sheet .res'), null, { timeout: 240000 }); ok('核心戰：打完整首就過關，被震開過最多兩星', await p.evaluate(() => document.querySelector('.stars').getAttribute('aria-label') === '2/3'));
+await p.tap('.res [data-a=medals]'); await p.waitForTimeout(400); ok('結算可以看生涯紀錄', await p.locator('.car > div').count() === 12); await p.tap('.sheet [data-a=close]'); await p.waitForTimeout(300); ok('關掉後回到結算，有回首頁', await p.locator('.res [data-a=home]').count() === 1); await p.tap('.res [data-a=medals]'); await p.waitForTimeout(400); await p.keyboard.press('Escape'); await p.waitForTimeout(300); ok('按 Esc 也回到結算', await p.locator('.res [data-a=home]').count() === 1);
+// 極限：核心第一次被打爆會復活，多長一層
+await p.evaluate(() => { game.start(game.freeRef('cube', 3, 32, 7), true); }); await p.waitForTimeout(1800);
+await p.evaluate(() => { let k = 0; while (game.bestFree() >= 0 && k++ < 400) { game.g.stun = 9e9; game.g.atk = null; game.tap(game.bestFree()); } }); await p.waitForFunction(() => game.duel.on, null, { timeout: 60000 }); await p.evaluate(() => { const s = game.duel; s.auto = true; s.io.finish(); });
+await p.waitForFunction(() => game.g.round === 1 && !game.g.over, null, { timeout: 30000 }); ok('極限：打爆核心後復活，多一層殼', await p.evaluate(() => game.g.level.spec.nest.length === 1 && game.g.gone.size === 0 && document.querySelectorAll('.hp b').length === 2 && game.data.stats.boss3 === 0));
+await p.evaluate(() => { game.tap(game.bestFree()); game.act('home'); }); await p.waitForTimeout(900); await p.evaluate(() => { const r = game.parseRef(game.data.saves.free.key); game.start(r); }); await p.waitForTimeout(1500); ok('極限：復活後離開再回來接得上', await p.evaluate(() => game.g.round === 1 && game.g.gone.size === 1));
+await p.evaluate(() => { let k = 0; while (game.bestFree() >= 0 && k++ < 400) { game.g.stun = 9e9; game.g.atk = null; game.tap(game.bestFree()); } }); await p.waitForFunction(() => game.duel.on, null, { timeout: 60000 }); await p.evaluate(() => { game.duel.io.finish(); });
+await p.waitForFunction(() => game.data.stats.boss3 === 1 && document.querySelector('.sheet .res'), null, { timeout: 60000 }); ok('極限：第二次打爆才算贏', true);
 await p.evaluate(() => { game.act('retry'); }); await p.waitForTimeout(600); await p.evaluate(() => game.act('home')); await p.waitForTimeout(900);
-ok('離開 Boss 戰換回平常的配樂與場景', await p.evaluate(() => !['boss', 'whitenight', 'overload'].includes(game.sound.track) && document.documentElement.style.getPropertyValue('--bg0') !== '#2a0d12'));
+ok('離開 Boss 戰換回平常的配樂與場景', await p.evaluate(BOSS => !BOSS.includes(game.sound.track) && document.documentElement.style.getPropertyValue('--bg0') !== '#2a0d12', BOSS));
 await p.evaluate(() => game.start(game.freeRef('fold', 1, 0, 5), true)); await p.waitForTimeout(1500);
 ok('翻稜有路標，用完收掉', await p.evaluate(() => { const st = game.stage, F = st.folds, g = game.g, n = F.length; let k = 0; while (k++ < 200 && g.gone.size < g.level.arrows.length - 1) game.tap(game.bestFree()); return n > 0 && F.filter(f => f.users.some(u => u.size)).length < n && F.every(f => f.users.every(u => [...u].every(i => !g.gone.has(i)))); }));
 await p.waitForSelector('.stamp', { state: 'attached', timeout: 5000 }); ok('清空一面印出文字', true);
+// 外層留著轉彎磚就被打光：磚要跟著收掉，不能飄在半空中
+await p.evaluate(() => { game.data.seen.mboss = 1; game.start(game.freeRef('cube', 1, 32, 5), true); }); await p.waitForTimeout(1800);
+ok('Boss：外層打掉，上面的轉彎磚一起收', await p.evaluate(async () => {
+  const w = ms => new Promise(r => setTimeout(r, ms)), G = () => game.g, lit = () => { const m = game.stage.tiles, a = m?.geometry.getAttribute('aOut'), id = m?.geometry.getAttribute('aId'); let n = 0; for (let i = 0; a && i < a.count; i++) if (id.getX(i) <= -100 && a.getX(i) > 1e8) n++; return n; };
+  G().stun = 99; for (let k = 0; k < 14; k++) game.tap(game.bestFree());
+  for (let k = 0; k < 40 && !lit(); k++) { const g = G(); g.hearts = 3; if (g.atk?.kind === 'bend') g.atk.t = 99; else { g.atk = null; g.stun = 0; g.turn = 1; g.charge = 1; } await w(250); }
+  const had = lit(); let k = 0; while (G().level.layer.some((l, i) => l === 0 && !G().gone.has(i)) && k++ < 300) { G().atk = null; G().stun = 99; const i = G().level.layer.findIndex((l, i) => l === 0 && game.isFree(i)); game.tap(i >= 0 ? i : game.bestFree()); }
+  return had > 0 && lit() === 0; }));
+// 第一次遇到核心戰：每一課做對就換下一課，教完要真的開打、血條會掉（1.19.0 曾經卡在第一課出不去）
+await p.evaluate(() => { game.data.seen.duel = 0; game.data.seen.mboss = 1; game.start(game.freeRef('cube', 0, 32, 9), true); }); await p.waitForTimeout(1800);
+await p.evaluate(() => { let k = 0; while (game.bestFree() >= 0 && k++ < 400) { game.g.stun = 9e9; game.g.atk = null; game.tap(game.bestFree()); } game.duel.auto = true; });
+await p.waitForFunction(() => game.duel.on && game.duel.teach === 0, null, { timeout: 60000 }); ok('核心戰：第一次先示範', true);
+ok('核心戰：示範做對就會教完並開打，血條會掉', await p.waitForFunction(() => game.duel.on && game.duel.teach < 0 && game.duel.hits > 3 && +document.querySelector('.hp .core i').style.transform.match(/[\d.]+/)[0] < 1, null, { timeout: 90000 }).then(() => true, () => false));
+await p.evaluate(() => { game.data.seen.duel = 1; }); await p.waitForFunction(() => document.body.classList.contains('cine'), null, { timeout: 90000 }).then(() => ok('核心戰：中段有過場', true), () => ok('核心戰：中段有過場', false));
+await p.waitForTimeout(500); await p.evaluate(() => { const c = document.querySelector('#c'); for (const t of ['pointerdown', 'pointerup']) c.dispatchEvent(new PointerEvent(t, { pointerId: 9, pointerType: 'touch', clientX: 90, clientY: innerHeight * 0.8, bubbles: true, isPrimary: true })); }); await p.waitForTimeout(700);
+ok('核心戰：過場點一下就跳過，音樂照走', await p.evaluate(() => !document.body.classList.contains('cine') && game.duel.on));
 ok('沒有例外 ' + errs.join('\n'), !errs.length); await b.close(); process.exit(bad ? 1 : 0); })();
