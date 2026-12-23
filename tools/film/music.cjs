@@ -1,0 +1,27 @@
+// 配樂：用遊戲自己的引擎離線算。先算純配樂，取得每一格的頻譜（畫面上的長條圖要用）；
+// 錄完影再把錄到的音效照原時間疊進去，算出成品。
+const fs = require('node:fs');
+async function render(b, base, FILM, { log = [], spec = false, wav }) {
+  const p = await b.newPage(); await p.goto(base + 'tools/film/blank.html');
+  const r = await p.evaluate(async ({ cuts, level, songs, TB, TC, END, log, spec }) => {
+    const { Sound } = await import('/src/audio.ts');
+    const SR = 44100, LEAD = 0.12, c = new OfflineAudioContext(2, Math.ceil(SR * (END + LEAD)), SR), s = new Sound(), out = [];
+    s.musicVol = 0.8; s.sfxVol = 0.55; s.play(songs[cuts[0][1]].id); s.attach(c); await s.ready; s.setIntensity(cuts[0][2]); s.intensity = cuts[0][2];
+    if (spec) Object.defineProperty(c, 'state', { get: () => 'running' }); // 讓長條圖的分析器在離線時也肯算
+    const at = new Map(), add = (t, f) => { const k = Math.max(1, Math.round((t + LEAD) * SR / 128)); (at.get(k) ?? at.set(k, []).get(k)).push(f); };
+    for (let t = 0; t < END; t += 0.1) add(t, () => s.pump(Math.min(END + LEAD, t + LEAD + 0.3)));
+    // 換歌：引擎會在呼叫後 0.1 秒開始新歌，所以提早 0.1 秒
+    for (const [t, k, v] of cuts.slice(1)) add(t - 0.1, () => { s.play(songs[k].id); s.setIntensity(v); s.intensity = v; });
+    for (const [t, v] of level) add(t, () => s.setIntensity(v));
+    for (const [t, k, a] of log) add(t, () => s[k]?.(...a));
+    if (spec) for (let i = 0; i / 60 < END; i++) add(i / 60, () => { const o = new Array(14).fill(0); s.spectrum(o); out[i] = o.map(v => +v.toFixed(3)); });
+    for (const [k, fs] of at) if (k * 128 < c.length) c.suspend(k * 128 / SR).then(() => { fs.forEach(f => f()); c.resume(); });
+    s.pump(0.4);
+    const L = await c.startRendering(), d = L.getChannelData(0), e = L.getChannelData(1), o = new Int16Array((d.length - Math.round(LEAD * SR)) * 2), z = Math.round(LEAD * SR);
+    for (let i = 0; i < o.length / 2; i++) { o[i * 2] = Math.max(-1, Math.min(1, d[i + z])) * 32767; o[i * 2 + 1] = Math.max(-1, Math.min(1, e[i + z])) * 32767; }
+    const u = new Uint8Array(o.buffer); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768));
+    return { pcm: btoa(t), out };
+  }, { ...FILM.MUSIC, songs: FILM.SONGS, TB: FILM.TB, TC: FILM.TC, END: FILM.END, log, spec });
+  await p.close(); if (wav) fs.writeFileSync(wav, Buffer.from(r.pcm, 'base64')); return r.out;
+}
+module.exports = { render };

@@ -1,6 +1,11 @@
 <div align="center">
 
-<a href="https://superboy234.github.io/arrow-cube/"><img src="docs/banner.jpg" alt="箭頭方塊：半透明的正方體，六個面上都是箭"></a>
+<a href="https://superboy234.github.io/arrow-cube/">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/banner-light.jpg">
+    <img src="docs/banner-dark.jpg" width="100%" alt="箭頭方塊：半透明的正方體，六個面上都是箭，有幾支正往外飛">
+  </picture>
+</a>
 
 <h1>箭頭方塊</h1>
 
@@ -24,9 +29,28 @@
 
 ## 畫面
 
-| 首頁 | 連擊 | 旅程抽到連動 | 圖形盤面 |
-|:---:|:---:|:---:|:---:|
-| <img src="docs/home.jpg" width="190" alt="首頁：旅程、每日一題、限時衝刺、自選等入口"> | <img src="docs/combo.jpg" width="190" alt="連擊 12 支，方塊的邊框發亮"> | <img src="docs/journey.jpg" width="190" alt="旅程第 51 關，成對的箭用鎖鏈相連"> | <img src="docs/shape.jpg" width="190" alt="排成愛心輪廓的平面盤面"> |
+<table>
+  <tr>
+    <td width="33%"><img src="docs/loop-play.webp" width="100%" alt="按住箭先看路線，放手後它滑出方塊"></td>
+    <td width="33%"><img src="docs/loop-fold.webp" width="100%" alt="箭翻過方塊的稜線，從另一面飛走"></td>
+    <td width="33%"><img src="docs/loop-combo.webp" width="100%" alt="一支接一支放走，連擊數往上跳，方塊的邊框越來越亮"></td>
+  </tr>
+  <tr>
+    <td align="center">點一下，讓它飛走</td>
+    <td align="center">翻稜：衝過邊，再跑一面</td>
+    <td align="center">連擊：接得越快，方塊越亮</td>
+  </tr>
+</table>
+
+<div align="center">
+
+<a href="docs/trailer.mp4"><img src="docs/trailer-poster.jpg" width="100%" alt="播放宣傳影片：Boss 的核心現身，光圈正往核心縮"></a>
+
+**[▶ 看完整影片](docs/trailer.mp4)**（44 秒，有聲音）· [直式版](docs/trailer-vertical.mp4)
+
+<sub>影片與動圖都是遊戲實際畫面，配樂是遊戲裡的〈天際線〉與〈破殼〉。</sub>
+
+</div>
 
 ## 怎麼玩
 
@@ -77,9 +101,16 @@ Boss 戰固定用立方，其他玩法都能換盤面。
 
 ### Boss 戰
 
-| 集氣出招 | 整顆裂開 | 核心對拍 |
-|:---:|:---:|:---:|
-| <img src="docs/boss-ring.jpg" width="250" alt="外層打破一面，露出內層的箭，Boss 用紅圈鎖定其中一支"> | <img src="docs/boss-crack.jpg" width="250" alt="最後一層只剩幾支箭，整顆方塊布滿裂痕"> | <img src="docs/boss-core.jpg" width="250" alt="核心現身，光圈正在往核心縮小"> |
+<table>
+  <tr>
+    <td width="50%"><img src="docs/loop-counter.webp" width="100%" alt="Boss 用紅圈鎖定一支箭，搶先放走它就能反擊"></td>
+    <td width="50%"><img src="docs/loop-core.webp" width="100%" alt="光圈縮到核心邊上時點下去，三下打爆核心"></td>
+  </tr>
+  <tr>
+    <td align="center">被鎖定了，搶先放走就能反擊</td>
+    <td align="center">光圈貼上核心時打下去，三下打爆</td>
+  </tr>
+</table>
 
 1. 清空一面就打破那面外殼。內層的箭會撞上還沒打破的外牆，所以先拆哪一面有差。
 2. 外圈集滿氣，Boss 就出招。**鎖定**：紅圈縮到底之前放走那支箭就能反擊，多震飛兩支；來不及扣一顆心。**護盾**：整顆亮起紅邊時先停手，硬放會被彈回來扣心。打破一面會中斷它的招。
@@ -215,7 +246,7 @@ src/
 test/          單元測試
 ios/           iOS 外殼 App 與編譯腳本
 tools/         瀏覽器測試、截圖、字型與取樣工具
-docs/          README 用的圖
+docs/          README 用的圖與影片
 ```
 
 更多運作原理、設計決定和注意事項寫在 [HANDOFF.md](HANDOFF.md)。裡面有彩蛋清單，會爆雷。
@@ -250,6 +281,7 @@ node tools/play.cjs      # 用觸控事件玩幾關，檢查瞄準與結算
 | `node tools/balance.ts` | 齊發玩法的平衡 | 無 |
 | `node tools/stats.ts` | 列出各關的大小、箭數與填滿度 | 無 |
 | `python3 tools/font.py` | 重新產生字型，只收錄用到的字。改過介面文字就要跑 | Python 套件 fontTools 與 brotli |
+| `node tools/film.cjs` | 重拍影片、動圖與主視覺，[用法](tools/film/README.md) | Playwright 與 ffmpeg |
 | `node tools/icons.cjs` | 從 `public/icon.svg` 產生各尺寸圖示 | Playwright |
 | `node tools/samples.cjs <素材資料夾>` | 重新產生樂器取樣 | ffmpeg 與素材 |
 

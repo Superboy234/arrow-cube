@@ -87,7 +87,7 @@ URL='http://127.0.0.1:5200/?debug' node tools/e2e.cjs      # 互動流程，也�
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-boss.cjs # 連擊與 Boss 戰，可以跟上一個同時跑
 URL='http://127.0.0.1:5200/?debug' node tools/e2e-settings.cjs # 設定頁
 URL='http://127.0.0.1:5200/?debug' node tools/play.cjs     # 用觸控把幾關玩到底
-URL='http://127.0.0.1:5200/?debug' node tools/promo.cjs    # 重拍 README 與分享圖
+node tools/film.cjs                                        # 重拍影片、動圖、主視覺與分享圖，不用先建置；見 tools/film/README.md
 npx vite --port 5311 --strictPort --host 127.0.0.1         # 音訊檢查要連開發伺服器
 node tools/audio.cjs                                       # 音量、破音、沒停的聲音；SET=orig、remix、new、boss、sfx 可分開平行跑
 node tools/balance.ts                                      # 齊發玩法平衡
