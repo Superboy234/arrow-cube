@@ -508,8 +508,18 @@ function arm(k: Skill | null) {
   if (k) { sound.press(); setCoach('skill', k === 'volley' ? 'volleyOn' : 'reverseOn', -1, 0, true); if (stage.isBox && !pick.some(i => stage.project(headCell(i)).front)) stage.focus(pick[0]); }
   else setCoach(null);
 }
+/** 等第 i 支箭離開盤面，再過 ms 毫秒做事；late 是它晚幾毫秒起飛。最多多等 0.7 秒，畫面停了也不會卡住 */
+const flying = new Set<{ i: number; go(): void }>();
+function afterExit(i: number, ms: number, late: number, f: () => void) {
+  const w = { i, go() { if (flying.delete(w)) { if (ms) setTimeout(f, ms); else f(); } } };
+  flying.add(w); setTimeout(w.go, 700 + late);
+}
+/** 下一面最早什麼時候亮：同時清掉兩面就錯開 */
+let faceAt = 0;
+/** 最後一支離開：進度條的尖端也跟著往前衝出去 */
+function tip() { const b = $('#prog', ui)?.parentElement; if (b && !S.calm) { b.classList.add('out'); setTimeout(() => b.classList.remove('out'), 420); } }
 function fire(i: number, how: Skill | 'tap' = 'tap') {
-  const { level } = g, { arrows } = level, color = arrows[i].color, cleared: number[] = [], was = g.combo;
+  const { level } = g, { arrows } = level, color = arrows[i].color, cleared: [number, number][] = [], was = g.combo, flown = new Map<number, number>(); let struck = false;
   const cells = arrows[i].cells, at = stage.project(cells[how === 'reverse' ? 0 : cells.length - 1]);
   const now = performance.now(); if (now - g.lastFly > COMBO_S * 1000) g.hits = 0;
   g.quick = now - g.lastFly < COMBO_S * 1000 ? g.quick + 1 : 1; g.lastFly = now;
@@ -517,10 +527,10 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   const go = (k: number, delay: number) => {
     if (how !== 'reverse' && level.rays[k].some(c => level.topo.bend[c] >= 0)) data.stats.bends++;
     if (k === g.gold) { data.stats.gold++; stage.sparkle(k); [0, 1, 2].forEach(m => setTimeout(() => sound.star(m), 90 + m * 110)); }
-    g.gone.add(k); for (const c of arrows[k].cells) g.occ[c] = -1;
+    g.gone.add(k); flown.set(k, delay + (how === 'reverse' ? 260 : 0)); for (const c of arrows[k].cells) g.occ[c] = -1;
     const b = g.backs[k];
     stage.launch(k, { delay, streak: ++n && Math.min(8, g.ref.mods === MOD.volley ? (color === g.tone ? was : 0) + n : g.quick), back: how === 'reverse' ? { dir: b.dir, ray: b.ray! } : undefined });
-    if (stage.isBox) for (const f of facesOf(level, k)) if (!--g.faces[f]) cleared.push(f);
+    if (stage.isBox) for (const f of facesOf(level, k)) if (!--g.faces[f]) cleared.push([f, k]);
   };
   if (how === 'volley') {
     // 一波走完讓出路來，同色的下一波接著走
@@ -545,7 +555,7 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   hitCombo(n);
   if (level.layer) {
     if (g.charge < 0) g.charge = 0;
-    const a = g.atk; if (a?.kind === 'mark') { a.ids = a.ids.filter(k => !g.gone.has(k)); if (!a.ids.length) counter(); }
+    const a = g.atk; if (a?.kind === 'mark') { a.ids = a.ids.filter(k => !g.gone.has(k)); if (!a.ids.length) { counter(i); struck = true; } }
     if (cleared.length || g.gone.size === arrows.length) endAttack(2.4);
     sound.thud(0.4);
     const k = level.spec.nest!.length - 1; if (level.layer[i] === k) { const all = level.layer.filter(x => x === k).length; stage.crackShell(level.layer.filter((x, j) => x === k && g.gone.has(j)).length / all); }
@@ -558,14 +568,17 @@ function fire(i: number, how: Skill | 'tap' = 'tap') {
   if (!done) {
     // 技能放走的不再換能量，免得無限循環
     if (g.ref.mods === MOD.volley && how === 'tap' && Math.floor(g.combo / RUN) > Math.floor((g.combo - n) / RUN)) earn();
-    refreshBadges(); const me = g; cleared.forEach((f, k) => setTimeout(() => { if (here(me)) { stage.faceClear(f); if (S.faceText) if (!level.layer || Math.floor(f / 6) < level.spec.nest!.length - 1) stamp(f, !!level.layer); sound.face(); if (level.layer) { sound.thud(0.85); haptics.smash(); } else haptics.face(); back.pulse('face', 1); } }, 420 + k * 180));
+    refreshBadges(); const me = g, show = (f: number) => { if (here(me)) { stage.faceClear(f); if (S.faceText) if (!level.layer || Math.floor(f / 6) < level.spec.nest!.length - 1) stamp(f, !!level.layer); sound.face(); if (level.layer) { sound.thud(0.85); haptics.smash(); } else haptics.face(); back.pulse('face', 1); } };
+    // 反擊先打完，牆再破
+    for (const [f, k] of cleared) afterExit(k, struck ? 230 : 50, flown.get(k)!, () => { const now = performance.now(), d = Math.max(0, faceAt - now); faceAt = now + d + 180; if (d) setTimeout(show, d, f); else show(f); });
   }
   if (stage.isBox) data.stats.faces += cleared.length;
   // Boss：整層打完，換下一層登場
   if (clear && !done) { const me = g; setTimeout(() => { if (here(me)) showCore(); }, 700 + cleared.length * 180); }
   else if (g.level.layer && !done) { const L = g.level.layer, l = L[i], me = g; if (!L.some((x, k) => x === l && !g.gone.has(k))) setTimeout(() => { if (here(me)) { toast(t(L.includes(l + 2) ? 'layerNext' : 'layerLast'), true); sound.pierceReady(); haptics.unlock(); back.pulse('win', 0.6); } }, 700); }
   paintHud(); award();
-  if (done) { g.over = true; badges.innerHTML = ''; badgeEls = []; chains = []; store(); if (rush) nextCube(); else void win(how === 'volley' ? n * 70 : 0); return; }
+  if (done) { g.over = true; badges.innerHTML = ''; badgeEls = []; chains = []; store(); let rest = flown.size; for (const [k, late] of flown) afterExit(k, 0, late, () => { if (!--rest) tip(); });
+    if (rush) nextCube(); else void win(0, flown); return; }
   store();
   // 正面頭一回沒得走，這時才教轉動
   if (stage.isBox && !data.seen.cube && !arrows.some((_, k) => isFree(k) && stage.facing(headCell(k))) && once('cube')) setCoach('spin', 'c4');
@@ -593,9 +606,12 @@ function attack() {
   stage.guard(g.atk.kind === 'guard'); if (g.atk.kind === 'guard') sound.shield(); else sound.warn(); haptics.locked(); if (!g.told[key]) { g.told[key] = true; toast(t(key), true); } else live.textContent = t(key);
 }
 function endAttack(rest: number) { g.atk = null; g.charge = 0; g.stun = rest; stage.guard(false); }
-/** 接住了：重重打回去，再震飛兩支箭 */
-function counter() {
-  endAttack(2.4); stage.counter(); sound.thud(1); sound.pierce(); haptics.smash();
+/** 接住了：這支箭衝出去的那一刻重重打回去，再震飛兩支箭 */
+function counter(i: number) {
+  endAttack(2.4); const me = g; afterExit(i, 0, 0, () => { if (here(me) && !g.over) strikeBack(); });
+}
+function strikeBack() {
+  stage.counter(); sound.thud(1); sound.pierce(); haptics.smash();
   const me = g; [170, 300].forEach(ms => setTimeout(() => { if (!here(me) || g.over || sheetOpen) return; const k = bestFree(); if (k >= 0) fire(k); }, ms));
 }
 function lashOut(key: Key = 'lash') { endAttack(1.6); breakCombo(); stage.lash(); if (key === 'guardHit') { sound.clang(); sound.thud(0.6); } else { sound.burn(); sound.thud(0.9); } haptics.smash(); back.pulse('hit', 1); penalty(); if (g.hearts > 0) toast(t(key), true); }
@@ -617,7 +633,7 @@ function put(c: SVGCircleElement, x: number, y: number, r: number) {
 let W = innerWidth, H = innerHeight, lastDash = '';
 let lastBeat = 0;
 function bossLoop(dt: number) {
-  const on = !!g.level.layer && !g.demo && !g.over && !leaving; ring.classList.toggle('on', on && (g.core > 0 || !S.zen)); if (!on) { if (marks.firstChild) marks.replaceChildren(); return; }
+  const on = !!g.level.layer && !g.demo && !g.over && !leaving; stage.brace(on && !sheetOpen && g.atk?.kind === 'mark' && g.atk.dur - g.atk.t < 0.26); ring.classList.toggle('on', on && (g.core > 0 || !S.zen)); if (!on) { if (marks.firstChild) marks.replaceChildren(); return; }
   if (g.core && marks.firstChild) marks.replaceChildren();
   const live = !sheetOpen && !document.hidden;
   if (g.core) {
@@ -689,7 +705,10 @@ canvas.addEventListener('webglcontextlost', () => {
 });
 canvas.addEventListener('webglcontextrestored', () => { clearInterval(lostT); if ($('[data-k=lost]', ui)) closeSheet(); });
 stage.ev = {
-  onExit() {},
+  onExit(i, at, heat) {
+    if (!g.demo && stage.level === g.level) { sound.exit(g.quick, heat, stage.worldToScreen(at).x / innerWidth * 1.6 - 0.8); haptics.exit(); }
+    for (const w of flying) if (w.i === i) w.go();
+  },
   onHit(i) {
     sound.hit(); haptics.hit(); back.pulse('hit', 0.45);
     if (g.demo || g.over || !ready()) return; // 換關淡出期間，舊盤面的碰撞不算
@@ -713,7 +732,7 @@ function toast(s: string, up = false) {
 
 /** 結算畫面：從生涯紀錄關回來時還原 */
 let result = '';
-async function win(extra = 0) {
+async function win(extra = 0, flown?: Map<number, number>) {
   const me = g;
   const stars = S.zen || g.revived ? 1 : Math.max(1, Math.min(g.hearts, g.hints ? 2 : 3));
   const { ref } = g;
@@ -724,7 +743,8 @@ async function win(extra = 0) {
   if (ref.mods === MOD.boss) { data.stats.boss++; data.stats.bossMs = Math.min(data.stats.bossMs || Infinity, Math.round(g.ms)); if (g.level.spec.nest!.length > 2) data.stats.boss3++; }
   delete data.saves[ref.mode as SaveMode]; award(); persist(); setCoach(null);
   if (!/Firefox/.test(navigator.userAgent)) void navigator.storage?.persist?.().catch(() => {}); // 請瀏覽器別清掉進度；Firefox 會跳詢問，就不問了
-  await wait(430 + extra); if (!here(me)) return;
+  // 最後一支真的離開盤面才慶祝
+  await (flown ? Promise.all([...flown].map(([k, late]) => new Promise<void>(r => afterExit(k, 90, late, r)))) : wait(430 + extra)); if (!here(me)) return;
   stage.celebrate(); back.pulse('win', 1); sound.win(); haptics.win();
   await wait(S.calm ? 300 : 950); if (!here(me)) return;
   const nextA = ref.mode === 'journey' && ref.n < data.next ? ['next', t('next')] : ref.mode === 'free' ? ['another', t('another')] : ['home', t('home')];
@@ -976,7 +996,11 @@ addEventListener('popstate', () => {
 
 // ── 觸控：點、按住預覽、拖曳、雙指 ──
 const pts = new Map<number, { x: number; y: number }>();
-let down: { x: number; y: number; t: number; i: number; moved: boolean; peek: number; multi: boolean } | null = null;
+interface Press { id: number; x: number; y: number; t: number; i: number; moved: boolean; peek: number; multi: boolean; struck?: boolean }
+/** two：兩根拇指輪流點，第二指落下時第一指還沒放開。兩指都沒移動就各算各的一下，有一指移動才當成捏合 */
+let down: Press | null = null, two: Press | null = null;
+/** 上一支放走的箭點在哪：手抖多點的一下，不要打到旁邊那支 */
+let shot: { x: number; y: number; t: number } | null = null;
 let hist: { x: number; y: number; t: number }[] = [];
 let hitTap = false, pinchD = 0;
 /** 還沒教過按住看路線之前，按久一點仍然算點 */
@@ -985,14 +1009,21 @@ let armed = -1;
 const slop = (e: PointerEvent) => (e.pointerType === 'mouse' ? 5 : 11);
 
 canvas.addEventListener('pointerdown', e => {
-  if (sheetOpen || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  if (sheetOpen || (e.pointerType === 'mouse' && e.button !== 0) || pts.size > 1) return; // 第三指不理
+  const press = (i: number): Press => ({ id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, i, moved: false, peek: 0, multi: false });
+  const show = (i: number) => stage.setHold({ i, blocked: locked(i) ? -1 : blocker(i)?.by ?? -1, k: blocker(i)?.k });
   try { canvas.setPointerCapture(e.pointerId); } catch { /* 合成事件沒有真實 pointer */ }
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 1) {
-    const i = g.over || !ready() ? -1 : stage.pick(e.clientX, e.clientY);
-    down = { x: e.clientX, y: e.clientY, t: e.timeStamp, i, moved: false, peek: 0, multi: false };
+    const halt = stage.spinning, again = !!shot && e.timeStamp - shot.t < 350 && Math.hypot(e.clientX - shot.x, e.clientY - shot.y) < 14;
+    const i = halt || g.over || !ready() ? -1 : stage.pick(e.clientX, e.clientY, again);
+    down = press(i); two = null; down.struck = halt; // 方塊還在滑，這一下只負責停住
     sel = -1; hist = []; hitTap = false; stage.release(0, 0);
-    if (i >= 0) { chainMark(i, 'on'); stage.setHold({ i, blocked: locked(i) ? -1 : blocker(i)?.by ?? -1, k: blocker(i)?.k }); down.peek = window.setTimeout(() => { if (down && !down.moved) haptics.peek(); }, holdMs()); }
+    if (i >= 0) { chainMark(i, 'on'); show(i); down.peek = window.setTimeout(() => { if (down && !down.moved) haptics.peek(); }, holdMs()); }
+    // 核心要對拍，按下就算；沒在拍上、或不必對拍時等放開，免得想轉方塊卻打到
+    else if (!halt && !S.calm && !S.zen && g.core && !g.over && onBeat() && stage.hitCore(e.clientX, e.clientY)) { down.struck = true; strike(); }
+  } else if (pts.size === 2 && down && !down.moved && !down.multi && !g.core) {
+    two = press(g.over || !ready() ? -1 : stage.pick(e.clientX, e.clientY)); if (two.i >= 0) show(two.i);
   } else if (pts.size === 2 && down) {
     down.multi = down.moved = true; clearTimeout(down.peek); stage.setHold(null);
     const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); 
@@ -1008,10 +1039,15 @@ canvas.addEventListener('pointermove', e => {
   const p = pts.get(e.pointerId);
   if (!p || !down) { if (e.pointerType === 'mouse') hover(e.clientX, e.clientY); return; }
   if (down.moved) canvas.style.cursor = 'grabbing';
-  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  if (two) {
+    const o = e.pointerId === two.id ? two : down; if (Math.hypot(e.clientX - o.x, e.clientY - o.y) <= slop(e)) return;
+    two = null; down.multi = down.moved = true; clearTimeout(down.peek); if (down.i >= 0) chainMark(down.i, 'on', false); stage.setHold(null);
+    p.x = e.clientX; p.y = e.clientY; const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); return;
+  }
+  const dx = e.clientX - p.x, dy = e.clientY - p.y, first = !down.moved;
   if (pts.size === 1) {
     if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > slop(e)) { down.moved = true; clearTimeout(down.peek); stage.setHold(null); if (coach === 'spin' && !g.demo) setCoach(null); }
-    if (down.moved) { stage.drag(dx, dy); hist.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); if (hist.length > 6) hist.shift(); p.x = e.clientX; p.y = e.clientY; }
+    if (down.moved) { stage.drag(dx, dy, first); hist.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); if (hist.length > 6) hist.shift(); p.x = e.clientX; p.y = e.clientY; }
     return;
   }
   p.x = e.clientX; p.y = e.clientY;
@@ -1025,6 +1061,11 @@ canvas.addEventListener('pointermove', e => {
 });
 const up = (e: PointerEvent, cancel: boolean) => {
   if (!pts.delete(e.pointerId) || !down) return;
+  if (two) { // 先抬起來的那指算一下，留著的那指接手
+    const o = e.pointerId === two.id ? two : down;
+    if (o === down) { clearTimeout(down.peek); if (down.i >= 0) chainMark(down.i, 'on', false); down = two; }
+    two = null; if (o.i >= 0) click(o, e, cancel); return;
+  }
   if (pts.size) { hist = []; return; }
   const d = down; down = null; clearTimeout(d.peek); if (d.i >= 0) chainMark(d.i, 'on', false); stage.setHold(null);
   if (d.multi) { stage.endPinch(); stage.release(0, 0); return; }
@@ -1035,11 +1076,15 @@ const up = (e: PointerEvent, cancel: boolean) => {
     if (g.demo) setTimeout(() => { if (g.demo && !down) stage.autoSpin = S.calm ? 0 : 0.28; }, 2200);
     return;
   }
+  if (d.struck) { hitTap = g.core > 0; return; } // 按下時已經打過了，或只是把方塊停住
+  click(d, e, cancel);
+};
+const click = (d: Press, e: PointerEvent, cancel: boolean) => {
   // 按太久視為只看路線，放開不會出手。用事件自己的時間，畫面卡住時快點一下才不會被當成長按
   if (!cancel && d.i >= 0 && e.timeStamp - d.t < holdMs()) {
     // 點兩下才放：第一下只選取並亮出路線
     if (S.twice && !g.demo && !g.skill && armed !== d.i) { armed = d.i; const b = blocker(d.i); stage.setHold({ i: d.i, blocked: locked(d.i) ? -1 : b?.by ?? -1, k: b?.k }); hitTap = true; sound.press(); return; }
-    armed = -1; hitTap = true; tap(d.i); if (g.demo) demoAt = performance.now() + 2500; }
+    armed = -1; hitTap = true; tap(d.i); if (g.gone.has(d.i)) shot = { x: d.x, y: d.y, t: e.timeStamp }; if (g.demo) demoAt = performance.now() + 2500; }
   else if (d.i >= 0 && coach === 'hold') setCoach(null);
   else if (!cancel && d.i < 0 && g.core && !g.over && stage.hitCore(e.clientX, e.clientY)) { hitTap = true; strike(); }
   else if (!cancel && d.i < 0) {

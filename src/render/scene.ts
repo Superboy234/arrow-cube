@@ -12,7 +12,8 @@ import { SKINS, type Skin } from '../skins.ts';
 import { Track, EDGE, TURN, type Frame } from './track.ts';
 import { Arrows, COLOR_OUT, TIP, TAIL } from './arrows.ts';
 
-const PULL = 0.13, T_PULL = 0.075, V0 = 3, ACC = 105, VMAX = 46; // 起飛：先往後縮，再加速到上限（格/秒）
+const PULL = 0.16, T_PULL = 0.06, V0 = 12, ACC = 150, VMAX = 50; // 起飛：先往後縮，再加速到上限（格/秒）
+const GLIDE = 3.6, SLOW = 0.7; // 放手滑行的衰減率；打爆核心後慢動作幾秒
 const T_FLIP = 0.26, T_LOCK = 0.55, T_BLOCK = 0.62;
 
 /** 起飛後 t 秒的位移 */
@@ -37,6 +38,8 @@ interface Item {
   flash: number; glow: number; shake: number; head: number;
   /** 被撞到：沿撞擊方向彈一下，外框亮起 */
   jolt: number; push: V3; wall?: V3;
+  /** 後座力給過了 */
+  kicked?: boolean;
 }
 
 // 半透明外殼：箭先畫，外殼再蓋上去，所以背面的箭會隔著一層透出來；
@@ -346,6 +349,7 @@ class Core {
   crack(n: number) { this.gapT = n * 0.16; this.u.uFlash.value = 1; this.sizeV += 3.4; this.t = 0; }
   /** 最後一下：外殼的每一片往外滑開、縮到不見，裡面的光收掉 */
   blow() { this.awake = false; this.burst = 0; this.u.uFlash.value = 1; }
+  get bursting() { return this.burst >= 0; }
   /** 沒人碰就轉半分鐘後停下，不耗電 */
   get busy() { return this.group.visible && (this.burst >= 0 || (this.awake && this.t < 30)); }
   step(dt: number, calm: boolean) {
@@ -433,7 +437,7 @@ class Trails {
   }
 }
 
-export interface SceneEvents { onExit(i: number, at: V3): void; onHit(i: number, by: number): void; onIdle(): void }
+export interface SceneEvents { onExit(i: number, at: V3, heat: number): void; onHit(i: number, by: number): void; onIdle(): void }
 export interface LaunchOpts { back?: { dir: number; ray: number[] }; delay?: number; streak?: number }
 
 /** 還留在盤面上、可以點選的箭 */
@@ -457,8 +461,10 @@ export class Stage {
   // 視角
   zoom = 1; private zoomT = 1; panX = 0; panY = 0; private panTX = 0; private panTY = 0;
   // 只存水平角與俯仰角：拖曳繞一圈回到原點，方塊也回到原姿態，不會累積滾轉
-  private yaw = 0; private pitch = 0; private rot = new Quaternion(); private viewT: { yaw: number; pitch: number } | null = null;
+  private yaw = 0; private pitch = 0; private rot = new Quaternion(); private viewT: { yaw: number; pitch: number; soft?: boolean } | null = null;
   private velX = 0; private velY = 0; private tiltX = 0; private tiltY = 0; private tiltTX = 0; private tiltTY = 0;
+  /** 自動轉向目前的角速度；手拖過門檻時欠著還沒轉的位移；俯仰滑行的衰減率 */
+  private turnX = 0; private turnY = 0; private oweX = 0; private oweY = 0; private dampY = GLIDE;
   autoSpin = 0;
   private insets = { top: 90, bottom: 110, left: 0, right: 0 };
   private fit = 1; private W = 1; private H = 1; private unit = 1;
@@ -481,7 +487,8 @@ export class Stage {
   /** 連擊的邊框光：目標、目前值 */
   /** 最後一層的裂痕：目標與目前值 */
   private crackT = 0; private crackV = 0;
-  /** 打擊感：定格剩幾秒、閃白、護盾目標與目前值 */
+  /** 打擊感：慢動作剩幾秒、震動的時鐘與方向、蓄力縮緊；定格剩幾秒、閃白、護盾目標與目前值 */
+  private slowT = 0; private quakeT = 0; private quakeDir = new Vector3(1, 0, 0); private braceT = 0; private braceV = 0;
   private stopT = 0; private hitV = 0; private guardT = 0; private guardV = 0;
   private edgeT = 0; private edge = 0; private edgeHold = 0;
   /** 只有 Boss 戰用得到，用到才建 */
@@ -723,7 +730,7 @@ export class Stage {
   home(smooth = true) {
     this.zoomT = 1; this.panTX = this.panTY = 0;
     const v = this.isBox ? { yaw: this.near(YAW + this.side * Math.PI / 2), pitch: 0.56 } : { yaw: 0, pitch: 0 };
-    if (smooth) this.viewT = v; else { this.yaw = v.yaw; this.pitch = v.pitch; this.orient(); this.viewT = null; }
+    if (smooth) this.viewT = { ...v, soft: true }; else { this.yaw = v.yaw; this.pitch = v.pitch; this.orient(); this.viewT = null; }
     this.velX = this.velY = 0;
     this.poke();
   }
@@ -734,12 +741,16 @@ export class Stage {
   private quality: 'auto' | 'save' | 'max' = 'auto';
   setGlass(a: number) { this.glass = a; this.haze(); this.poke(); }
   setQuality(q: 'auto' | 'save' | 'max') { if (q === this.quality) return; this.quality = q; this.until = 0; this.need = 8; this.trial = 0; this.slow = this.good = 0; if (this.W) this.resize(); }
-  drag(dx: number, dy: number) {
-    this.viewT = null; this.autoSpin = 0;
+  /** first：剛超過拖曳門檻的那一段，分幾格補上，才不會突然跳一下 */
+  drag(dx: number, dy: number, first = false) {
+    this.viewT = null; this.autoSpin = 0; this.velX = this.velY = 0;
+    if (first && !this.calm) { this.oweX += dx; this.oweY += dy; } else this.shift(dx, dy);
+    this.poke();
+  }
+  private shift(dx: number, dy: number) {
     if (this.isBox) {
       const k = this.sense * 2.6 / (this.unit * this.zoom * Math.hypot(...this.dims()) * 0.5);
       this.turn(dx * k, dy * k);
-      this.velX = 0; this.velY = 0;
     } else if (this.zoomT > 1.02) {
       const px = this.worldH() / this.H;
       this.panX = this.panTX += dx * px; this.panY = this.panTY -= dy * px; this.clampPan();
@@ -747,7 +758,6 @@ export class Stage {
       this.tiltTX = Math.max(-0.3, Math.min(0.3, this.tiltTX + dx * 0.0018));
       this.tiltTY = Math.max(-0.3, Math.min(0.3, this.tiltTY + dy * 0.0018));
     }
-    this.poke();
   }
   release(vx: number, vy: number) {
     this.tiltTX = this.tiltTY = 0;
@@ -755,6 +765,8 @@ export class Stage {
     if (this.isBox) {
       const k = this.sense * 2.6 / (this.unit * this.zoom * Math.hypot(...this.dims()) * 0.5), c = (v: number) => Math.max(-14, Math.min(14, v * k));
       this.velX = c(vx); this.velY = c(vy);
+      // 會甩過頭就煞得早一點，剛好滑到底，不會撞牆急停
+      const room = Math.max(0.001, MAXP - Math.sign(this.velY) * this.pitch); this.dampY = this.calm ? GLIDE : Math.max(GLIDE, Math.abs(this.velY) / room);
     }
     this.poke();
   }
@@ -770,7 +782,7 @@ export class Stage {
   get view() { return { yaw: this.yaw, pitch: this.pitch }; }
   /** 鍵盤轉動：以固定角度平滑轉過去；平面放大時改為平移 */
   nudge(x: number, y: number) {
-    if (this.isBox) { const v = this.viewT ?? this.view; this.viewT = { yaw: v.yaw + x * Math.PI / 8, pitch: Math.max(-MAXP, Math.min(MAXP, v.pitch + y * 0.3)) }; this.velX = this.velY = 0; }
+    if (this.isBox) { const v = this.viewT ?? this.view; this.viewT = { yaw: v.yaw + x * Math.PI / 8, pitch: Math.max(-MAXP, Math.min(MAXP, v.pitch + y * 0.3)), soft: true }; this.velX = this.velY = 0; }
     else if (this.zoomT > 1.02) this.drag(-x * 60, -y * 60);
     this.poke();
   }
@@ -800,7 +812,10 @@ export class Stage {
   }
 
   /** 螢幕座標 → 最近的箭。容許手指偏差約 26px，直接命中永遠優先。 */
-  pick(x: number, y: number): number {
+  /** 放手後還在快速滑行 */
+  get spinning() { return Math.hypot(this.velX, this.velY) > 1.5; }
+  /** strict：只認直接點在箭身上的 */
+  pick(x: number, y: number, strict = false): number {
     if (!this.level) return -1;
     this.sync();
     const rc = new Raycaster();
@@ -824,9 +839,9 @@ export class Stage {
         if (tn > tf || this.broken.has(l * 6 + f0)) continue;
         hit = o.clone().addScaledVector(d, tn); face = f0; lay = l;
       }
-      if (!hit) return this.nearest(x, y);
+      if (!hit) return strict ? -1 : this.nearest(x, y);
     }
-    const tol = Math.max(0.6, Math.min(1.25, 26 / this.cellPx));
+    const tol = strict ? 0.3 : Math.max(0.6, Math.min(1.25, 26 / this.cellPx));
     let best = -1, bd = tol;
     const fr: Frame = { p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] };
     const fn = DIRS[face];
@@ -841,7 +856,7 @@ export class Stage {
         if (q < bd) { bd = q; best = i; }
       }
     });
-    return best >= 0 ? best : this.nearest(x, y);
+    return best >= 0 || strict ? best : this.nearest(x, y);
   }
   /** 手指落在方塊外或稜線另一側：改用螢幕上的距離，26 px 內最近的那支 */
   private nearest(x: number, y: number): number {
@@ -879,9 +894,14 @@ export class Stage {
     this.setHold(null); this.poke();
   }
   private liftoff(i: number) {
-    this.items[i].mode = 'fly'; this.heat++;
-    // 後座力：方塊往反方向輕輕一頓；連發時收斂
-    if (!this.calm) { this.offV.addScaledVector(this.exitDir(i), -this.fit * 2.7 / (1 + this.heat * 0.4)); this.punchV += 1.1 / (1 + this.heat * 0.6); if (this.level?.topo.lay) this.hitV = Math.max(this.hitV, 0.16); }
+    this.items[i].mode = 'fly'; this.items[i].kicked = false; this.heat++;
+    if (!this.calm && this.level?.topo.lay) this.hitV = Math.max(this.hitV, 0.16);
+  }
+  /** 後座力：箭往後縮完、彈出去的那一刻，方塊往反方向一頓；箭越長越重，連發時收斂 */
+  private recoil(i: number) {
+    if (this.calm) return;
+    const w = Math.max(0.85, Math.min(1.35, Math.sqrt(this.items[i].track.body / 4))) / (1 + 0.4 * this.heat ** 2);
+    this.offV.addScaledVector(this.exitDir(i), -this.fit * 7.8 * w); this.punchV -= 2.3 * w;
   }
   private exitDir(i: number) { const f: Frame = { p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] }; this.items[i].track.at(this.items[i].track.exit + 1, f); return new Vector3(...f.t).applyQuaternion(this.spin.quaternion); }
   bump(i: number, k: number, by: number) {
@@ -904,10 +924,12 @@ export class Stage {
     this.bits.add({ p: p.clone(), c: new Color(this.arrowColor(i)).lerp(WHITE, 0.75), max: 0.16, size: 0.24, grow: 0.6, a: 1 });
     if (this.calm) return;
     for (let k = 0; k < 8; k++) {
-      const a = (k / 7 - 0.5) * 2.6 + (Math.random() - 0.5) * 0.25, sp = 5.5 + Math.random() * 3;
-      this.bits.add({ p: p.clone(), v: side.clone().multiplyScalar(Math.sin(a) * sp).addScaledVector(t, -Math.cos(a) * sp * 0.7).addScaledVector(up, 1 + Math.random() * 1.5), c, max: 0.26 + Math.random() * 0.1, size: 0.06, long: 3.8, a: 1, drag: 9 });
+      const a = (k / 7 - 0.5) * 2.6 + (Math.random() - 0.5) * 0.25, sp = 9 + Math.random() * 5;
+      this.bits.add({ p: p.clone(), v: side.clone().multiplyScalar(Math.sin(a) * sp).addScaledVector(t, -Math.cos(a) * sp * 0.7).addScaledVector(up, 1 + Math.random() * 1.5), c, max: 0.34 + Math.random() * 0.1, size: 0.075, long: 3.8, a: 1, drag: 9 });
     }
-    this.offV.addScaledVector(t.applyQuaternion(this.spin.quaternion), this.fit * 2.2); this.stopT = 0.045; this.quake = Math.max(this.quake, 0.28);
+    // 整顆沿撞擊方向被頂開；正對鏡頭撞就左右震
+    t.applyQuaternion(this.spin.quaternion); this.offV.addScaledVector(t, this.fit * 6); this.stopT = 0.07; this.quake = Math.max(this.quake, 0.5);
+    this.quakeDir.set(t.x, t.y, 0); if (this.quakeDir.length() < 0.05) this.quakeDir.set(1, 0, 0); this.quakeDir.normalize();
   }
   /** 光尾與煙的顏色：深色主題上的亮箭往白提亮，深色的箭保持原色才看得見 */
   private airy(c: Color, k: number) { return c.clone().lerp(WHITE, this.theme.dark && c.g * 0.7 + c.r * 0.25 > 0.12 ? k : 0.05); }
@@ -967,10 +989,12 @@ export class Stage {
   crackShell(k: number) { this.crackT = k; this.poke(1); }
   /** 核心在畫面上的中心與半徑 */
   coreSpot() { const o = this.worldToScreen([0, 0, 0]); return { x: o.x, y: o.y, r: 1.25 * this.fit * this.H / this.worldH() * this.zoom }; }
+  /** Boss 快出手了：先縮緊蓄力 */
+  brace(on: boolean) { const k = on && !this.calm ? 1 : 0; if (k !== this.braceT) { this.braceT = k; this.poke(); } }
   /** Boss 反擊：整顆往前一頂 */
-  lash() { this.poke(1); if (this.calm) return; this.halo(5.5, this.theme.bad); this.slam(0.07, 0, 0.6, 6); }
+  lash() { this.poke(1); if (this.calm) return; this.halo(5.5, this.theme.bad); this.slam(0.07, 0, 0.8, 16); }
   /** 重擊：定格 stop 秒、閃白 hit、震動、往鏡頭一頂 */
-  private slam(stop: number, hit: number, quake: number, punch: number) { this.stopT = stop; this.hitV = Math.max(this.hitV, hit); this.quake = Math.max(this.quake, quake); this.punchV += punch; }
+  private slam(stop: number, hit: number, quake: number, punch: number) { this.stopT = stop; this.hitV = Math.max(this.hitV, hit); this.quakeDir.set(1, 0, 0); this.quake = Math.max(this.quake, quake); this.punchV += punch; }
   /** 反擊成功：Boss 整顆被打得一縮，盪開一圈光 */
   counter() { this.poke(1.2); if (this.calm) return; this.halo(this.spanT * 1.2); this.edge = 0.85; this.slam(0.11, 1, 0.4, -5); }
   /** Boss 張開護盾 */
@@ -993,7 +1017,7 @@ export class Stage {
   crackCore(n: number, last: boolean) {
     this.gem!.crack(n); if (last) this.gem!.blow(); this.poke(1.5);
     if (this.calm) return;
-    this.halo(last ? 5.5 : 1.8 + n * 0.5);
+    this.halo(last ? 5.5 : 1.8 + n * 0.5); if (last) this.slowT = SLOW;
     this.slam(last ? 0.2 : 0.1, 0, last ? 0.6 : 0.36, last ? 6 : -4.5); if (!last) this.velX += 1.2;
   }
   /** 連擊：邊框隨連擊數一路變亮，每放一支再閃一下；sec 秒沒接上就暗掉；up 為剛升級，盪開一圈細光 */
@@ -1065,8 +1089,8 @@ export class Stage {
       const n = new Vector3(...DIRS[t.nor[c]]).applyQuaternion(this.rot);
       if (n.z > 0.62) return;
       const l = DIRS[t.nor[c]];
-      if (l[1]) this.viewT = { yaw: this.yaw, pitch: l[1] * 1.0 };
-      else { const a = -Math.atan2(l[0], l[2]), p = this.near(a + 0.35), q = this.near(a - 0.35); this.viewT = { yaw: Math.abs(p - this.yaw) < Math.abs(q - this.yaw) ? p : q, pitch: 0.42 }; }
+      if (l[1]) this.viewT = { yaw: this.yaw, pitch: l[1] * 1.0, soft: true };
+      else { const a = -Math.atan2(l[0], l[2]), p = this.near(a + 0.35), q = this.near(a - 0.35); this.viewT = { yaw: Math.abs(p - this.yaw) < Math.abs(q - this.yaw) ? p : q, pitch: 0.42, soft: true }; }
       if (at !== undefined && this.calm) { this.yaw = this.viewT!.yaw; this.pitch = this.viewT!.pitch; this.orient(); this.viewT = null; } // 減少動態：直接換到那一面
       this.velX = this.velY = 0;
     } else if (this.zoomT > 1.02) {
@@ -1088,8 +1112,8 @@ export class Stage {
   private sync() {
     const f = this.fit * this.zoom;
     this.root.position.set(this.panX + this.baseX(), this.panY + this.baseY(), 0).add(this.off);
-    if (this.quake > 0) this.root.position.x += Math.sin(this.clock * 95) * this.quake * this.fit * 0.16;
-    this.root.scale.setScalar(f * (1 + this.punch * 0.05));
+    if (this.quake > 0) this.root.position.addScaledVector(this.quakeDir, Math.sin(this.quakeT * 95) * this.quake * this.fit * 0.16);
+    this.root.scale.setScalar(f * (1 + this.punch * 0.05 - this.braceV * 0.05));
     if (this.isBox) this.spin.quaternion.copy(this.rot);
     else this.spin.rotation.set(this.tiltY, this.tiltX, 0);
     this.root.updateMatrixWorld(true);
@@ -1100,7 +1124,15 @@ export class Stage {
   frame(dt: number): boolean {
     if (!this.level || !this.theme || this.cold) return false;
     const wall = dt; dt = Math.min(dt, 0.05);
-    if (this.stopT > 0) { this.stopT -= dt; dt *= 0.04; } // 定格：重擊的瞬間整個場景停一下
+    // 定格：重擊的瞬間方塊與箭停一下，火花、光環與被撞的箭照走（fdt），停住時才有東西可看
+    const stop = this.stopT > 0, raw = dt; this.quakeT += dt;
+    if (stop) { this.stopT -= dt; dt *= 0.04; }
+    else if (this.slowT > 0) {
+      // 核心爆開後放慢，再平滑回到正常速度；中途離開這一局就算了
+      this.slowT = this.gem?.bursting ? this.slowT - dt : 0;
+      dt *= 0.28 + 0.72 * (1 - Math.max(0, this.slowT) / SLOW) ** 2;
+    }
+    const fdt = stop ? raw : dt;
     this.clock += dt; this.wake -= dt;
 
     let busy = false;
@@ -1110,13 +1142,21 @@ export class Stage {
     if (this.zoom !== this.zoomT || this.panX !== this.panTX || this.panY !== this.panTY) { this.zoom = lerp(this.zoom, this.zoomT); this.panX = lerp(this.panX, this.panTX); this.panY = lerp(this.panY, this.panTY); busy = true; }
     if (this.tiltX !== this.tiltTX || this.tiltY !== this.tiltTY) { this.tiltX = lerp(this.tiltX, this.tiltTX); this.tiltY = lerp(this.tiltY, this.tiltTY); busy = true; }
     if (this.viewT) {
-      const e = 1 - Math.exp(-dt * 6), v = this.viewT;
-      this.yaw += (v.yaw - this.yaw) * e; this.pitch += (v.pitch - this.pitch) * e;
+      const v = this.viewT; this.oweX = this.oweY = 0;
+      if (v.soft && !this.calm) {
+        // 臨界阻尼：從零起步、不過頭
+        const w = 11, k = Math.exp(-w * dt), a = this.yaw - v.yaw, b = this.pitch - v.pitch, p = (this.turnX + w * a) * dt, q = (this.turnY + w * b) * dt;
+        this.yaw = v.yaw + (a + p) * k; this.pitch = v.pitch + (b + q) * k; this.turnX = (this.turnX - w * p) * k; this.turnY = (this.turnY - w * q) * k;
+      } else { const e = 1 - Math.exp(-dt * 6); this.yaw += (v.yaw - this.yaw) * e; this.pitch += (v.pitch - this.pitch) * e; }
       if (Math.abs(v.yaw - this.yaw) + Math.abs(v.pitch - this.pitch) < 0.002) { this.yaw = v.yaw; this.pitch = v.pitch; this.viewT = null; }
       this.orient(); busy = true;
+    } else this.turnX = this.turnY = 0;
+    if (this.oweX || this.oweY) {
+      const e = Math.abs(this.oweX) + Math.abs(this.oweY) < 0.05 ? 1 : 1 - Math.exp(-dt * 24), x = this.oweX * e, y = this.oweY * e;
+      this.oweX -= x; this.oweY -= y; this.shift(x, y); busy = true;
     }
     busy = this.springs(dt) || busy;
-    if (Math.abs(this.velX) + Math.abs(this.velY) > 0.02) { this.turn(this.velX * dt, this.velY * dt); const k = Math.exp(-dt * 3.6); this.velX *= k; this.velY *= k; busy = true; }
+    if (Math.abs(this.velX) + Math.abs(this.velY) > 0.02) { const k = Math.exp(-dt * this.dampY); this.turn(this.velX * dt, this.velY * (1 - k) / this.dampY); this.velX *= Math.exp(-dt * GLIDE); this.velY *= k; busy = true; }
     if (this.autoSpin && this.isBox) { this.turn(this.autoSpin * dt, 0); busy = true; }
 
     // 箭
@@ -1131,7 +1171,7 @@ export class Stage {
       if (it.glow !== target) { it.glow += (target - it.glow) * Math.min(1, dt * 20); if (Math.abs(it.glow - target) < 0.01) it.glow = target; it.dirty = true; }
       if (this.hold?.i === i || this.hint === i || (this.picking && !it.dim)) busy = true;
       if (it.flash > 0) { it.flash = Math.max(0, it.flash - dt * 3.2); it.dirty = true; }
-      if (it.jolt > 0) { it.jolt = Math.max(0, it.jolt - dt / T_BLOCK); it.dirty = true; }
+      if (it.jolt > 0) { it.jolt = Math.max(0, it.jolt - fdt / T_BLOCK); it.dirty = true; }
       if (!it.locked && it.lock > 0) { it.lock = this.calm ? 0 : Math.max(0, it.lock - dt / T_LOCK); it.dirty = true; }
       if (it.shake > 0) { it.shake = Math.max(0, it.shake - dt * 2.6); side = Math.sin(it.shake * 26) * 0.09 * it.shake; it.dirty = true; }
       if (it.mode === 'intro') {
@@ -1153,8 +1193,9 @@ export class Stage {
       }
       if (it.mode === 'fly') {
         it.t += dt; it.dirty = true;
+        if (!it.kicked && it.t >= T_PULL) { it.kicked = true; this.recoil(i); }
         shift = travel(it.t);
-        if (!it.exited && it.track.body + shift > it.track.exit) { it.exited = true; it.track.at(it.track.exit, this.fr); const p: V3 = [...this.fr.p]; this.puff(p, [...this.fr.t], this.arrowColor(i)); this.ev.onExit(i, p); }
+        if (!it.exited && it.track.body + shift > it.track.exit) { it.exited = true; it.track.at(it.track.exit, this.fr); const p: V3 = [...this.fr.p]; this.puff(p, [...this.fr.t], this.arrowColor(i)); this.ev.onExit(i, p, this.heat); }
         if (shift > it.track.exit + 19) { it.mode = 'gone'; continue; }
         if (!this.calm) {
           const k = Math.min(1, (it.streak - 1) / 6), dim = 1 / (1 + this.heat * 0.12), c = this.airy(it.color, 0.22 + 0.2 * k);
@@ -1163,9 +1204,12 @@ export class Stage {
       } else if (it.mode === 'bump') {
         it.t += dt; it.dirty = true;
         const tin = when(it.hitAt);
-        if (it.t < tin) shift = travel(it.t);
-        else {
-          if (!it.hitDone) { it.hitDone = true; this.impact(i); this.ev.onHit(i, it.by); }
+        if (it.t < tin) {
+          shift = travel(it.t);
+          if (!this.calm && it.t > T_PULL) this.trails.add(it, this.airy(it.color, 0.22), this.skin.w * 1.05, this.skin.h * 0.5, 0.17, 0.55, eye, this.fr);
+        } else {
+          // 退回剛碰到的那一刻，箭尖貼著對方才定格
+          if (!it.hitDone) { it.hitDone = true; it.t = tin; this.impact(i); this.ev.onHit(i, it.by); }
           // 彈回原位，帶一點過衝
           const u = Math.min(1, (it.t - tin) / (0.3 + it.hitAt * 0.03));
           shift = it.hitAt * (1 - u) ** 2 * Math.cos(u * 4.2);
@@ -1178,8 +1222,8 @@ export class Stage {
     this.trails.end();
 
     if (this.hold && this.clock - this.hold.t > 0.07) { this.drawGuide(); busy = true; }
-    if (this.bits.busy) { this.bits.step(dt); busy = true; }
-    if (this.rings.busy) { this.rings.step(dt); busy = true; }
+    if (this.bits.busy) { this.bits.step(fdt); busy = true; }
+    if (this.rings.busy) { this.rings.step(fdt); busy = true; }
     if (this.gem?.busy) { this.gem.step(dt, this.calm); busy = true; }
     if (this.panels?.busy) { this.panels.step(dt); busy = true; }
 
@@ -1196,8 +1240,9 @@ export class Stage {
     const st = 260, dp = 20;
     this.offV.addScaledVector(this.off, -st * dt).multiplyScalar(Math.exp(-dp * dt)); this.off.addScaledVector(this.offV, dt);
     this.punchV = (this.punchV - this.punch * 200 * dt) * Math.exp(-13 * dt); this.punch += this.punchV * dt * 4;
+    if (this.braceV !== this.braceT) { this.braceV += (this.braceT - this.braceV) * (1 - Math.exp(-dt * (this.braceT ? 30 : 26))); if (Math.abs(this.braceT - this.braceV) < 0.004) this.braceV = this.braceT; }
     this.quake = Math.max(0, this.quake - dt * 3.2); this.heat *= Math.exp(-dt * 2.5);
-    let on = this.quake > 0;
+    let on = this.quake > 0 || this.braceV !== this.braceT;
     if (this.off.length() + this.offV.length() * 0.02 > this.fit * 0.003) on = true; else { this.off.set(0, 0, 0); this.offV.set(0, 0, 0); }
     if (Math.abs(this.punch) + Math.abs(this.punchV) * 0.05 > 0.004) on = true; else this.punch = this.punchV = 0;
     if (Math.abs(this.coreT - this.coreLv) > 0.003) { this.coreLv += (this.coreT - this.coreLv) * Math.min(1, dt * 5); on = true; }
