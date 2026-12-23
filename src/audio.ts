@@ -1,14 +1,14 @@
 // 配樂引擎：曲子即時編排，音色用取樣（src/samples，由 tools/samples.cjs 產生），鼓與風聲即時合成。
 // 復古曲風與取樣載入失敗時，用舊引擎的即時合成音色。
-// 七首歌各有自己的和聲、旋律、音色與鼓組，分層隨清盤進度疊加；
+// 每首歌各有自己的和聲、旋律、音色與鼓組，分層隨清盤進度疊加；
 // 每支箭飛出去的音高沿著當下的和弦音往上爬，所以連續解題時，玩家其實是在幫配樂彈主旋律。
 
 import { rng } from './core/rng.ts';
 
-export const SONG_IDS = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit'] as const;
+export const SONG_IDS = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit', 'joy', 'canon', 'gymno', 'minuet'] as const;
 export type SongId = (typeof SONG_IDS)[number];
 /** 每小節：和弦、低音、旋律 [十六分音符位置, MIDI 音高] */
-interface Bar { c: number[]; b: number; m: [number, number][] }
+interface Bar { c: number[]; b: number; m: [number, number][]; /** 後半小節換的和弦與低音 */ half?: { c: number[]; b: number } }
 /** 旋律處理：0 原樣、1 加和聲、2 休息（分散和弦接手）、3 低八度 */
 type Mode = 0 | 1 | 2 | 3;
 interface Song {
@@ -21,6 +21,9 @@ interface Song {
   echo: number;
 }
 const B = (c: number[], b: number, ...m: [number, number][]): Bar => ({ c, b, m });
+type Ch = [number[], number];
+/** 用和弦名組小節，h 是後半小節的和弦；旋律寫成 [拍, 音高] */
+const P = (a: Ch, h: Ch | null, ...m: [number, number][]): Bar => ({ c: a[0], b: a[1], m: m.map(([p, n]) => [p * 4, n]), ...(h && { half: { c: h[0], b: h[1] } }) });
 
 // 午後：F–G–Em–Am / Dm–G7–C–E7，明亮但帶一點懸念，尾巴的 E7 把人推回開頭
 const NOON_A = [
@@ -171,6 +174,115 @@ const ORBIT_B = [
   B([54, 59, 64, 66], 47, [0, 83], [8, 78], [12, 76]),
 ];
 
+// ── 經典改編：原曲皆為公有領域 ──
+const D_: Ch = [[57, 62, 66, 69], 38], A_: Ch = [[57, 61, 64, 69], 45], Bm: Ch = [[54, 59, 62, 69], 35], Fsm: Ch = [[57, 61, 64, 66], 42], G_: Ch = [[55, 59, 62, 66], 43], Em: Ch = [[55, 59, 62, 64], 40], DF: Ch = [[57, 62, 64, 66], 42], Fs7: Ch = [[58, 61, 64, 66], 42], A7: Ch = [[55, 57, 61, 64], 45];
+// 貝多芬《快樂頌》：日系流行的 IV–V–iii–vi 走向
+const JOY_A = [
+  P(G_, null, [0, 78], [1, 78], [2, 79], [3, 81]),
+  P(A_, null, [0, 81], [1, 79], [2, 78], [3, 76]),
+  P(DF, null, [0, 74], [1, 74], [2, 76], [3, 78]),
+  P(Bm, null, [0, 78], [1.5, 76], [2, 76]),
+  P(G_, null, [0, 78], [1, 78], [2, 79], [3, 81]),
+  P(A_, null, [0, 81], [1, 79], [2, 78], [3, 76]),
+  P(DF, Bm, [0, 74], [1, 74], [2, 76], [3, 78]),
+  P(Em, A7, [0, 76], [1.5, 74], [2, 74]),
+];
+const JOY_B = [
+  P(Em, DF, [0, 76], [1, 76], [2, 78], [3, 74]),
+  P(Em, Bm, [0, 76], [1, 78], [1.5, 79], [2, 78], [3, 74]),
+  P(A_, Fs7, [0, 76], [1, 78], [1.5, 79], [2, 78], [3, 76]),
+  P(Bm, A_, [0, 74], [1, 76], [2, 69], [3.5, 78]),
+  P(G_, null, [1, 78], [2, 79], [3, 81]),
+  P(A_, null, [0, 81], [1, 79], [2, 78], [3, 76]),
+  P(DF, Bm, [0, 74], [1, 74], [2, 76], [3, 78]),
+  P(Em, A7, [0, 76], [1.5, 74], [2, 74]),
+];
+// 帕海貝爾《卡農》：前段半拍走一個和弦，後段放慢一倍唱最有名的那句
+const CANON_A = [
+  P(D_, A_, [0, 78], [2, 76]),
+  P(Bm, Fsm, [0, 74], [2, 73]),
+  P(G_, D_, [0, 71], [2, 69]),
+  P(G_, A7, [0, 71], [2, 73]),
+  P(D_, A_, [0, 74], [1, 78], [2, 73], [3, 76]),
+  P(Bm, Fsm, [0, 71], [1, 74], [2, 69], [3, 73]),
+  P(G_, D_, [0, 67], [1, 71], [2, 66], [3, 69]),
+  P(G_, A7, [0, 67], [1, 71], [2, 69], [3, 76]),
+];
+const CANON_B = [
+  P(D_, null, [0, 81], [1, 78], [1.5, 79], [2, 81], [3, 78], [3.5, 79]),
+  P(A_, null, [0, 81], [0.5, 69], [1, 71], [1.5, 73], [2, 74], [2.5, 76], [3, 78], [3.5, 79]),
+  P(Bm, null, [0, 78], [1, 74], [1.5, 76], [2, 78], [3, 66], [3.5, 67]),
+  P(Fsm, null, [0, 69], [0.5, 71], [1, 69], [1.5, 67], [2, 69], [2.5, 66], [3, 67], [3.5, 69]),
+  P(G_, null, [0, 67], [1, 71], [1.5, 69], [2, 67], [3, 66], [3.5, 64]),
+  P(D_, null, [0, 66], [0.5, 64], [1, 62], [1.5, 64], [2, 66], [2.5, 67], [3, 69], [3.5, 71]),
+  P(G_, null, [0, 67], [1, 71], [1.5, 69], [2, 71], [3, 73], [3.5, 74]),
+  P(A7, null, [0, 69], [0.5, 71], [1, 73], [1.5, 74], [2, 76], [2.5, 78], [3, 79], [3.5, 81]),
+];
+// 薩提《吉姆諾佩第一號》
+const GJ: Ch = [[59, 62, 66, 69], 43], DJ: Ch = [[57, 61, 62, 66], 38], FJ: Ch = [[57, 61, 64, 66], 42], BJ: Ch = [[59, 62, 66, 69], 47], EJ: Ch = [[55, 59, 62, 64], 40], AJ: Ch = [[55, 59, 61, 64], 45];
+const GYMNO_A = [
+  P(GJ, null, [1, 78], [2, 81]),
+  P(DJ, null, [0, 79], [1, 78], [2, 73]),
+  P(GJ, null, [0, 71], [1, 73], [2, 74]),
+  P(DJ, null, [0, 69]),
+  P(GJ, null, [0, 66]),
+  P(DJ, null),
+  P(GJ, null),
+  P(DJ, null),
+];
+const GYMNO_B = [
+  P(GJ, null, [1, 78], [2, 81]),
+  P(DJ, null, [0, 79], [1, 78], [2, 73]),
+  P(GJ, null, [0, 71], [1, 73], [2, 74]),
+  P(DJ, null, [0, 69]),
+  P(FJ, null, [0, 73]),
+  P(BJ, null, [0, 78]),
+  P(EJ, null, [0, 76]),
+  P(AJ, null),
+];
+// 佩措德《G 大調小步舞曲》（《安娜・瑪格達萊娜曲集》，常被當成巴哈）
+const mG: Ch = [[59, 62, 67, 71], 43], mGb: Ch = [[59, 62, 67, 71], 47], mC: Ch = [[60, 64, 67, 72], 48], mAm: Ch = [[57, 60, 64, 69], 45], mD: Ch = [[57, 62, 66, 69], 38], mD7: Ch = [[60, 62, 66, 69], 50], mEm: Ch = [[59, 64, 67, 71], 40], mA: Ch = [[57, 61, 64, 69], 45];
+const MINUET_A = [
+  P(mG, null, [0, 74], [1, 67], [1.5, 69], [2, 71], [2.5, 72]),
+  P(mGb, null, [0, 74], [1, 67], [2, 67]),
+  P(mC, null, [0, 76], [1, 72], [1.5, 74], [2, 76], [2.5, 78]),
+  P(mGb, null, [0, 79], [1, 67], [2, 67]),
+  P(mAm, null, [0, 72], [1, 74], [1.5, 72], [2, 71], [2.5, 69]),
+  P(mG, null, [0, 71], [1, 72], [1.5, 71], [2, 69], [2.5, 67]),
+  P(mD, null, [0, 66], [1, 67], [1.5, 69], [2, 71], [2.5, 67]),
+  P(mD7, null, [0, 69]),
+];
+const MINUET_B = [
+  P(mG, null, [0, 74], [1, 67], [1.5, 69], [2, 71], [2.5, 72]),
+  P(mGb, null, [0, 74], [1, 67], [2, 67]),
+  P(mC, null, [0, 76], [1, 72], [1.5, 74], [2, 76], [2.5, 78]),
+  P(mGb, null, [0, 79], [1, 67], [2, 67]),
+  P(mAm, null, [0, 72], [1, 74], [1.5, 72], [2, 71], [2.5, 69]),
+  P(mG, null, [0, 71], [1, 72], [1.5, 71], [2, 69], [2.5, 67]),
+  P(mD7, null, [0, 69], [1, 71], [1.5, 69], [2, 67], [2.5, 66]),
+  P(mG, null, [0, 67]),
+];
+const MINUET_C = [
+  P(mG, null, [0, 83], [1, 79], [1.5, 81], [2, 83], [2.5, 79]),
+  P(mD, null, [0, 81], [1, 74], [1.5, 76], [2, 78], [2.5, 74]),
+  P(mEm, null, [0, 79], [1, 76], [1.5, 78], [2, 79], [2.5, 74]),
+  P(mA, null, [0, 73], [1, 71], [1.5, 73], [2, 69]),
+  P(mA, null, [0, 69], [0.5, 71], [1, 73], [1.5, 74], [2, 76], [2.5, 78]),
+  P(mEm, null, [0, 79], [1, 78], [2, 76]),
+  P(mA, null, [0, 78], [1, 69], [2, 73]),
+  P(mD, null, [0, 74]),
+];
+const MINUET_D = [
+  P(mG, null, [0, 74], [1, 67], [1.5, 66], [2, 67]),
+  P(mC, null, [0, 76], [1, 67], [1.5, 66], [2, 67]),
+  P(mGb, null, [0, 74], [1, 72], [2, 71]),
+  P(mD, null, [0, 69], [0.5, 67], [1, 66], [1.5, 67], [2, 69]),
+  P(mD7, null, [0, 62], [0.5, 64], [1, 66], [1.5, 67], [2, 69], [2.5, 71]),
+  P(mAm, null, [0, 72], [1, 71], [2, 69]),
+  P(mGb, null, [0, 71], [0.5, 74], [1, 67], [2, 66]),
+  P(mG, null, [0, 67]),
+];
+
 export const SONGS: Record<SongId | 'home', Song> = {
   home: { bpm: 74, steps: 16, swing: 0.2, seed: 5, parts: [NOON_A, NOON_B], form: [[0, 0], [1, 0], [0, 3], [1, 0]], vol: [1.69, 1.69], echo: 0.45 },
   noon: { bpm: 86, steps: 16, swing: 0.2, seed: 47, parts: [NOON_A, NOON_B], form: [[0, 0], [0, 1], [1, 0], [0, 3], [1, 1], [0, 2]], vol: [1.48, 1.91], echo: 0.45 },
@@ -180,6 +292,10 @@ export const SONGS: Record<SongId | 'home', Song> = {
   rain: { bpm: 72, steps: 12, swing: 0, seed: 33, parts: [RAIN_A, RAIN_B], form: [[0, 0], [0, 1], [1, 0], [0, 3], [1, 1], [0, 2]], vol: [2.48, 2.45], echo: 0.15 },
   bazaar: { bpm: 108, steps: 16, swing: 0.12, seed: 88, parts: [BAZAAR_A, BAZAAR_B], form: [[0, 0], [0, 1], [1, 0], [0, 1], [0, 2], [1, 1], [0, 3]], vol: [1.74, 2.16], echo: 0.14 },
   orbit: { bpm: 64, steps: 16, swing: 0, seed: 10, parts: [ORBIT_A, ORBIT_B], form: [[0, 0], [1, 0], [0, 1], [1, 2], [0, 3], [1, 1]], vol: [2.07, 2.93], echo: 0.7 },
+  joy: { bpm: 118, steps: 16, swing: 0, seed: 17, parts: [JOY_A, JOY_B], form: [[0, 0], [1, 0], [0, 1], [0, 2], [1, 1], [0, 3]], vol: [2.17, 1.91], echo: 0.25 },
+  canon: { bpm: 90, steps: 16, swing: 0.12, seed: 29, parts: [CANON_A, CANON_B], form: [[0, 0], [1, 0], [0, 1], [1, 3], [0, 2], [1, 1]], vol: [2.43, 2.38], echo: 0.35 },
+  gymno: { bpm: 88, steps: 12, swing: 0, seed: 41, parts: [GYMNO_A, GYMNO_B], form: [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 3]], vol: [3.52, 2.58], echo: 0.3 },
+  minuet: { bpm: 108, steps: 12, swing: 0, seed: 53, parts: [MINUET_A, MINUET_B, MINUET_C, MINUET_D], form: [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1], [1, 1], [2, 1], [3, 0]], vol: [2.27, 2.92], echo: 0.15 },
 };
 /** 取樣庫：每個檔把音符依序放在等長的格子裡 */
 interface Bank { url: string; len: number; notes: number[]; gain: number }
@@ -373,13 +489,15 @@ export class Sound {
     const x = this.intensity * [1, 1, 0.55, 0.7][mode] * (bar < 2 ? 0.88 : 1), arc = [0.86, 0.92, 0.98, 1.02, 0.96, 1.04, 1.06, 0.84][bar];
     if (k === 0) {
       if (s) this.chords.push({ t, c: b.c });
+      if (b.half) this.chords.push({ t: t + six * steps / 2, c: b.half.c });
       const v = vol[0] + (vol[1] - vol[0]) * x;
       for (const g of [d.out.gain, d.rev.gain]) g.setTargetAtTime(v * arc, t, s ? 0.7 : 0.12);
     }
     if (this.musicVol <= 0.001) return;
+    const now = b.half && k >= steps / 2 ? { ...b, ...b.half } : b;
     const i = b.m.findIndex(m => m[0] === k), hit = i >= 0 && mode !== 2;
     const q: Q = {
-      s, k, bar, t, six, x, b, c: b.c, r: rng(seed * 977 + s * 13), part, mode,
+      s, k, bar, t, six, x, b: now, c: now.c, r: rng(seed * 977 + s * 13), part, mode,
       note: hit ? b.m[i][1] - (mode === 3 ? 12 : 0) : 0, dur: hit ? ((b.m[i + 1]?.[0] ?? steps) - k) * six : 0,
     };
     if (this.id === 'home') this.noon(q, true); else this[this.id](q);
@@ -533,6 +651,69 @@ export class Sound {
     // 心跳
     if (x > 0.5 && (k === 0 || k === 3)) this.kick(t, k ? 0.12 : 0.2, 95, 45, 0.3);
     if (x > 0.7 && k % 8 === 4) this.nz(t, 0.1, 0.014, 'highpass', 5200, 0.5, d.wet, 0.02);
+  }
+
+  /** 快樂頌：鋼琴主唱、吉他刷和弦，滿檔時是整團 */
+  private joy({ k, bar, t, six, x, b, c, r, mode, note, dur }: Q) {
+    const d = this.deck, h = () => t + r() * 0.01, turn = k === 0 || (k === 8 && !!b.half);
+    if (turn) { d.pad.frequency.setTargetAtTime(900 + x * 1300, t, 0.8); if (x > 0.25) c.forEach(n => this.pad(n, t, six * (b.half ? 8 : 16), 0.035 + x * 0.02)); }
+    if (note) {
+      this.piano(note, h(), k % 8 ? 0.16 : 0.2, Math.max(0.9, dur * 1.2), 0.1, d.lead);
+      if (mode === 1 && k % 8 === 0) this.glass(note, t + 0.012, 0.05, 1.6, -0.3, d.lead);
+    }
+    if (mode === 2 && k % 4 === 0) this.piano(c[[0, 2, 3, 1][k >> 2]] + 12, h(), 0.11, 1, 0.15, d.lead);
+    const comp = x < 0.3 ? turn : [0, 6, 10, 14].includes(k);
+    if (comp) c.forEach((n, i) => this.pluck(n, t + i * (x < 0.3 ? 0.024 : 0.012), k ? 0.05 : 0.07, -0.28));
+    if (x < 0.3 ? turn : [0, 2, 6, 8, 12, 14].includes(k)) this.bass(b.b, t, six * (x < 0.3 ? 7 : 2.4), k % 8 ? 0.14 : 0.19);
+    if (x > 0.35) {
+      if (k === 0 || k === (bar % 2 ? 10 : 8) || (x > 0.7 && bar % 2 && k === 6)) this.kick(t, 0.24);
+      if (k === 4 || k === 12) this.snare(t, 0.06 + x * 0.03);
+    }
+    if (x > 0.5 && k % 4 === 2) this.hat(t, 0.026);
+    if (x > 0.4 && bar === 7 && k >= 12 && k % 2 === 0) this.snare(t, 0.035 + (k - 12) * 0.012);
+  }
+
+  /** 卡農：吉他分解和弦打底，電鋼琴唱旋律，鼓很後面才進來 */
+  private canon({ k, bar, t, six, x, b, c, r, mode, note, dur, part }: Q) {
+    const d = this.deck, turn = k === 0 || (k === 8 && !!b.half);
+    if (turn) { d.pad.frequency.setTargetAtTime(700 + x * 800, t, 1); if (x > 0.2) c.forEach(n => this.pad(n, t, six * (b.half ? 8 : 16), 0.035 + x * 0.015)); this.bass(b.b, t, six * (b.half ? 7 : 9), 0.18); }
+    if (!b.half && k === 11 && x > 0.3) this.bass(b.b + (b.b < 40 ? 7 : -5), t, six * 4, 0.1);
+    if (note) {
+      this.keys(note, t + r() * 0.01, k % 4 ? 0.095 : 0.125, Math.max(0.5, dur * 1.1), 0.1, d.lead);
+      if (mode === 1 && k % 8 === 0) this.kalimba(under(note, c), t + 0.015, 0.06, -0.3, d.lead);
+    }
+    // 旋律密的時候吉他只刷和弦，疏的時候才分解
+    if (part && mode !== 2) { if (k === 0 || (k === 11 && x > 0.3)) c.forEach((n, i) => this.pluck(n, t + i * 0.016, k ? 0.045 : 0.065, -0.25)); }
+    else if (k % 2 === 0) this.pluck(c[[0, 1, 2, 3][(k >> 1) % 4]] + (mode === 2 ? 12 : 0), t, (k % 8 ? 0.055 : 0.075) * (0.9 + r() * 0.2), -0.25);
+    if (x > 0.35) { if (k === 0 || k === 11) this.kick(t, k ? 0.1 : 0.22); if (k === 4 || k === 12) this.snare(t, 0.035 + x * 0.025); }
+    if (x > 0.55 && k % 4 === 2) this.hat(t, 0.018 * (0.8 + r() * 0.4));
+    if (x > 0.5 && bar === 7 && k === 14) this.snare(t, 0.03);
+  }
+
+  /** 吉姆諾佩：左手低音、和弦，右手慢慢唱；層次只加弦樂與鐵琴，幾乎沒有鼓 */
+  private gymno({ k, t, six, x, b, c, r, mode, note, dur, part }: Q) {
+    const d = this.deck, h = () => t + r() * 0.015;
+    if (k === 0) { this.piano(b.b, h(), 0.15, 3, -0.2); d.pad.frequency.setTargetAtTime(500 + x * 800, t, 1.5); if (x > 0.2) c.forEach(n => this.pad(n, t, six * 12, 0.025 + x * 0.03)); if (x > 0.5) this.bass(b.b, t, six * 11, 0.1); }
+    if (k === 4) c.slice(0, 3).forEach((n, i) => this.piano(n, h() + i * 0.01, 0.06, 2.2, -0.12));
+    if (note) {
+      this.piano(note, h(), 0.17, Math.max(1.6, dur * 1.5), 0.15, d.lead);
+      if ((mode === 1 || x > 0.75) && k === 0) this.glass(note + (note < 76 ? 12 : 0), t + 0.02, 0.04, 2.4, 0.35, d.lead);
+    } else if (mode === 2 && k % 4 === 0) this.glass(c[[3, 1, 2][k >> 2]] + 12, h(), 0.06, 2, 0.2, d.lead);
+    if (x > 0.6 && (k === 4 || k === 8)) this.nz(t, 0.18, 0.014 + part * 0.004, 'bandpass', 3400, 0.5, d.wet, 0.05);
+  }
+
+  /** 小步舞曲：舊引擎的晶片音色 */
+  private minuet({ k, bar, t, six, x, b, c, mode, note, dur }: Q) {
+    const d = this.deck;
+    if (note) {
+      this.chip(this.pulse, note, t, dur * 0.8, 0.09, 0.05, d.lead, dur >= six * 8);
+      if (mode === 1 && k % 4 === 0) this.chip(this.square, under(note, c), t, dur * 0.7, 0.035, 0.3, d.lead);
+    }
+    if (k % 4 === 0) this.oldTriBass(b.b + (k ? 12 : 0), t, six * (k ? 1.8 : 3.2), k ? 0.1 : 0.15);
+    if (x > 0.3 && k % 2 === 0) this.chip(this.square, c[(k >> 1) % 3] + 12, t, six * 1.2, 0.022 + x * 0.008, -0.35, d.wet);
+    if (x > 0.45) { if (k === 0) this.kick(t, 0.24, 150, 55, 0.14); if (k === 4 || k === 8) this.nz(t, 0.09, 0.05, 'bandpass', 1900, 0.5, d.dry); }
+    if (x > 0.65 && k % 4 === 2) this.hat(t, 0.022);
+    if (x > 0.45 && bar === 7 && k > 5 && k % 2 === 0) this.nz(t, 0.06, 0.05, 'bandpass', 1400 + k * 120, 0.6, d.dry);
   }
 
   // ── 音色 ──
