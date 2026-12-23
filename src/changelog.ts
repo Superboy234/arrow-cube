@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.9.1', date: '2026-12-23',
+    zh: ['11 首 remix 全部重做：保留原曲的速度與風格，編曲加厚，後段升調'],
+    en: ['All 11 remixes redone: same tempo and style as the originals, with fuller arrangements and a key change near the end'] },
   { v: '1.9.0', date: '2026-12-23',
     zh: ['Boss 戰的殼全破之後核心會現身，點三下打爆它才算贏', 'Boss 戰有自己的戰鬥曲和熔岩巢穴場景，打得越深越激烈'],
     en: ['Once every shell is gone the Boss core appears. Tap it three times to smash it and win', 'Boss fights get their own battle theme and lava lair, growing fiercer the deeper you go'] },
