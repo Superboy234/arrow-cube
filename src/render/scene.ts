@@ -98,9 +98,9 @@ const boxMat = () => new ShaderMaterial({
     }`,
 });
 const dotMat = (pit = 0) => new ShaderMaterial({
-  uniforms: { uLight: rig.uLight, uPit: { value: pit }, uLo: { value: new Color() }, uCol: { value: new Color() }, uHot: { value: new Color() }, uTime: { value: 0 }, uRip: { value: Array.from({ length: 5 }, () => new Vector4(0, 0, 0, -9)) } },
+  uniforms: { uPop: { value: 1 }, uLight: rig.uLight, uPit: { value: pit }, uLo: { value: new Color() }, uCol: { value: new Color() }, uHot: { value: new Color() }, uTime: { value: 0 }, uRip: { value: Array.from({ length: 5 }, () => new Vector4(0, 0, 0, -9)) } },
   vertexShader: /* glsl */`
-    uniform float uTime; uniform vec4 uRip[5]; uniform vec3 uLight; attribute float aShow; varying float vH; varying vec2 vQ;
+    uniform float uPop; uniform float uTime; uniform vec4 uRip[5]; uniform vec3 uLight; attribute float aShow; varying float vH; varying vec2 vQ;
     void main(){
       // 漣漪：箭離開後，空出來的格點由近到遠跳一下
       vec3 o = instanceMatrix[3].xyz; vH = 0.0;
@@ -108,7 +108,7 @@ const dotMat = (pit = 0) => new ShaderMaterial({
       vH = min(vH, 1.0); mat4 m = modelViewMatrix * instanceMatrix;
       vQ = vec2(length(position.xy) / 0.075, dot(normalize((m * vec4(position.xy, 0.0, 0.0)).xyz + 1e-6), uLight));
       float b = clamp((uTime - aShow) * 4.0, 0.0, 1.0); float pop = b * (1.0 + 0.7 * sin(b * 3.14159));
-      gl_Position = projectionMatrix * m * vec4(position * pop * (1.0 + vH * 1.8), 1.0);
+      gl_Position = projectionMatrix * m * vec4(position * pop * uPop * (1.0 + vH * 1.8), 1.0);
     }`,
   // 小凹窩：靠光那側暗、對側一道亮邊，像箭拔走後留下的插孔
   fragmentShader: /* glsl */`uniform vec3 uLo; uniform vec3 uCol; uniform vec3 uHot; uniform float uPit; varying float vH; varying vec2 vQ;
@@ -195,9 +195,9 @@ function tileMesh(t: Topo, folds: Fold[]): Mesh {
   return m;
 }
 const tileMat = () => new ShaderMaterial({
-    side: DoubleSide, transparent: true, depthWrite: false, uniforms: { uLo: { value: new Color() }, uHi: { value: new Color() }, uOn: { value: new Color() }, uSel: { value: -9 }, uTime: { value: 0 }, uInk: { value: new Color() }, uBorn: { value: -9 } },
+    side: DoubleSide, transparent: true, depthWrite: false, uniforms: { uLo: { value: new Color() }, uHi: { value: new Color() }, uOn: { value: new Color() }, uSel: { value: -9 }, uTime: { value: 0 }, uInk: { value: new Color() }, uBorn: { value: -9 }, uPop: { value: 1 } },
     vertexShader: 'attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; uniform float uBorn; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vK = step(-0.5, aId); float q = uTime - uBorn - 0.5 - fract(aId * 0.618) * 0.4; vS = max(1.0 - step(0.5, abs(aId - uSel)), smoothstep(0.0, 0.1, q) * (1.0 - smoothstep(0.14, 0.55, q))); vA = 1.0 - smoothstep(0.0, 0.35, uTime - aOut); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: /* glsl */`varying float vF; uniform vec3 uLo; uniform vec3 uHi; uniform vec3 uOn; uniform vec3 uInk; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS;
+    fragmentShader: /* glsl */`varying float vF; uniform float uPop; uniform vec3 uLo; uniform vec3 uHi; uniform vec3 uOn; uniform vec3 uInk; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS;
       float cov(float d){ float w = fwidth(d) * 0.75 + 0.002; return 1.0 - smoothstep(-w, w, d); }
       float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
       // 實心箭頭：尖端在 0.41，底邊在 0.13。遠看時實心比線條好認得多
@@ -216,7 +216,7 @@ const tileMat = () => new ShaderMaterial({
           icon = max(stem, max(cov(head(vU)) * vA.x, cov(head(-vU)) * vA.y));
         }
         float pa = cov(plate), rim = pa * cov(-plate - 0.045) ; icon *= pa;
-        float a = max(pa * 0.86, max(icon, rim * 0.9)) * al * mix(0.1, 1.0, smoothstep(-0.02, 0.12, vF)); if (a < 0.01) discard;
+        float a = max(pa * 0.86, max(icon, rim * 0.9)) * al * mix(0.1, 1.0, smoothstep(-0.02, 0.12, vF)) * uPop; if (a < 0.01) discard;
         gl_FragColor = vec4(mix(mix(mix(uLo, uOn, vS), uHi, rim * 0.75), mix(uHi, uInk, vS), icon), a);${COLOR_OUT}
       }` });
 
@@ -439,6 +439,11 @@ export interface LaunchOpts { back?: { dir: number; ray: number[] }; delay?: num
 const onBoard = (it: Item) => it.mode === 'rest' || it.mode === 'bump' || it.mode === 'intro';
 
 const GOLD = '#ffb81f';
+const SIDES = ['top', 'bottom', 'left', 'right'] as const;
+/** 換主題時會變的東西：顏色與方向就地修改，只有單一數字的才放整個 uniform */
+type Dye = Color | Vector3 | { value: number };
+/** 轉場的一段轉動。to 就是當時的 viewT，視角被別人接手就作廢；still 為換關前的歸位，照真實時間走 */
+interface Turn { to: { yaw: number; pitch: number }; yaw: number; pitch: number; t: number; sec: number; still: boolean; lift: number }
 export class Stage {
   readonly renderer: WebGLRenderer;
   private scene = new Scene();
@@ -459,7 +464,12 @@ export class Stage {
   private yaw = 0; private pitch = 0; private rot = new Quaternion(); private viewT: { yaw: number; pitch: number } | null = null;
   private velX = 0; private velY = 0; private tiltX = 0; private tiltY = 0; private tiltTX = 0; private tiltTY = 0;
   autoSpin = 0;
-  private insets = { top: 90, bottom: 110, left: 0, right: 0 };
+  private insets = { top: 90, bottom: 110, left: 0, right: 0 }; private insT = { ...this.insets }; private insV = { top: 0, bottom: 0, left: 0, right: 0 };
+  /** 換關：大小從舊方塊接到新方塊、舊箭縮回去的進度（-1 為沒有）、格點與路標的大小、Boss 進場時抬起的高度 */
+  private morph = 1; private morphV = 0; private outT = -1; private outSec = 1; private pop = 1; private lift = 0; private pace = 1;
+  private tween: Turn | null = null; private spinV = 0; private fade: { t: number; list: { d: Dye; a: Dye; b: Dye }[] } | null = null;
+  /** Boss 落定的那一刻 */
+  onLand = () => {};
   private fit = 1; private W = 1; private H = 1; private unit = 1;
   private clock = 0; private wake = 0.5; private dpr = 1; private slow = 0; private frames = 0;
   /** 降解析度的試用期：剩幾幀、降之前與之後的平均幀時；沒有變快就還原，不再嘗試 */
@@ -543,9 +553,12 @@ export class Stage {
   /** 一格在螢幕上約幾 px */
   get cellPx() { return this.unit * this.zoom; }
 
-  setInsets(top: number, bottom: number, left = 0, right = 0) { this.insets = { top, bottom, left, right }; this.resize(); }
+  /** 方塊滑到新的位置；還沒開場或安靜模式直接到位，視窗縮放由 resize 貼齊 */
+  setInsets(top: number, bottom: number, left = 0, right = 0) { this.insT = { top, bottom, left, right }; if (!this.level || this.calm) this.resize(); else this.poke(); }
+  private settle() { this.insets = { ...this.insT }; this.insV = { top: 0, bottom: 0, left: 0, right: 0 }; }
 
   resize() {
+    this.settle();
     this.W = this.canvas.clientWidth || innerWidth; this.H = this.canvas.clientHeight || innerHeight;
     if (!this.dpr || this.fullDpr() !== this.lastFull) { this.dpr = this.lastFull = this.fullDpr(); this.trial = 0; this.slow = 0; }
     this.applySize();
@@ -574,7 +587,8 @@ export class Stage {
     this.poke();
   }
 
-  setTheme(t: Theme) {
+  setTheme(t: Theme, now = !this.theme || !this.level || this.calm) {
+    const was = now ? null : this.dyes(); this.fade = null;
     this.theme = t;
     this.bMat.uniforms.uCol.value.set(t.face);
     if (t.dark) this.bMat.uniforms.uCol.value.lerp(new Color(t.dot), 0.3);
@@ -594,7 +608,28 @@ export class Stage {
     this.dress(); this.tint();
     (this.guide.material as ShaderMaterial).uniforms.uCol.value.set(t.ink);
     this.items.forEach((it, i) => { this.paint(it, i); it.dirty = true; });
-    this.poke();
+    this.poke(); if (was) this.glideDye(was);
+  }
+  /** 換主題會動到的每一樣，與它現在的值 */
+  private dyes() {
+    const m = new Map<Dye, Dye>(), add = (...l: { value: unknown }[]) => { for (const u of l) if (typeof u.value === 'number') m.set(u as { value: number }, { value: u.value }); else m.set(u.value as Color, (u.value as Color).clone()); };
+    const of = (o: { material: unknown }) => (o.material as ShaderMaterial).uniforms, p = of(this.plate), d = this.dMat.uniforms;
+    add(...Object.values(rig), p.uCol, p.uSh, d.uHot, d.uLo, d.uCol, of(this.guide).uCol, of(this.core).uCol, ...this.arrows.dyes, ...this.items.map(it => ({ value: it.color })));
+    for (const b of this.mats) add(b.uniforms.uCol, b.uniforms.uHot);
+    if (this.tiles) { const t = of(this.tiles); add(t.uLo, t.uHi, t.uInk, t.uOn); }
+    return m;
+  }
+  /** 從 was 滑到剛設好的新顏色，t 為已經滑了多久 */
+  private glideDye(was: Map<Dye, Dye>, t = 0) {
+    const list = [...this.dyes()].flatMap(([d, b]) => { const a = was.get(d); return a && !('value' in a ? a.value === (b as typeof a).value : a.equals(b as Color & Vector3)) ? [{ d, a, b }] : []; });
+    this.fade = list.length ? { t, list } : null; this.dye();
+  }
+  private dye() {
+    const f = this.fade; if (!f) return;
+    const u = Math.min(1, f.t / 0.4), e = u * u * (3 - 2 * u);
+    for (const { d, a, b } of f.list) { if ('value' in d) d.value = (a as typeof d).value + ((b as typeof d).value - (a as typeof d).value) * e; else if (d instanceof Color) d.lerpColors(a as Color, b as Color, e); else d.lerpVectors(a as Vector3, b as Vector3, e); }
+    for (const it of this.items) it.dirty = true;
+    if (u >= 1) this.fade = null;
   }
   /** 內層的外殼顏色跟外層拉開一點，越裡面越亮 */
   private dress() {
@@ -612,7 +647,25 @@ export class Stage {
   setSkin(id: string) { this.skin = SKINS.find(k => k.id === id) ?? SKINS[0]; this.arrows.setSkin(this.skin); if (this.theme) this.setTheme(this.theme); }
   private paint(it: Item, i: number) { it.color.set(it.key === 3 ? GOLD : this.theme.arrows[this.level!.arrows[i].color]); }
 
-  load(level: Level, gone: Set<number>, intro = true) {
+  /** 可以翻過去換關：完整的一顆正方體。Boss 破過殼的不算 */
+  get whole() { return this.isBox && !this.broken.size; }
+  /** 換關前：箭縮回面裡、視角順到最近的等價姿態，sec 秒內停住，載入的卡頓就落在不動的那一刻 */
+  leave(sec: number) {
+    const q = Math.PI / 2; this.home(); this.setHold(null); this.setPick(null); this.hint = -1; this.autoSpin = 0; this.edgeHold = 0;
+    const to = this.viewT = { yaw: this.viewT!.yaw + Math.round((this.yaw - this.viewT!.yaw) / q) * q, pitch: this.viewT!.pitch };
+    this.tween = { to, yaw: this.yaw, pitch: this.pitch, t: 0, sec, still: true, lift: 0 };
+    if (this.outT < 0) this.outT = 0; this.outSec = sec;
+    // 舊箭維持舊色，新關才換
+    if (this.fade) { const own = new Set<Dye>(this.items.map(it => it.color)); this.fade.list = this.fade.list.filter(x => { if (!own.has(x.d)) return true; (x.d as Color).copy(x.a as Color); return false; }); }
+    this.poke(1);
+  }
+
+  /** turn：換關時方塊翻的方向，1 往右、-1 往左；0 為開場，原地長出箭。pace：箭長出來的快慢 */
+  load(level: Level, gone: Set<number>, intro = true, turn = 0, pace = 1) {
+    // 正方體轉 90 度輪廓不變：記下舊方塊的大小與每面的透明度，新方塊從同樣的樣子接手
+    const old = turn && !this.calm && this.whole ? { size: this.fit * this.zoom * this.morph * this.dims()[0], open: [...this.bMat.uniforms.uOpen.value as number[]], yaw: this.yaw, glow: this.edge } : null;
+    const mid = this.fade && !this.calm ? { was: this.dyes(), t: this.fade.t } : null; if (this.fade) this.setTheme(this.theme, true);
+    this.outT = -1; this.pop = turn && !this.calm ? 0 : 1; this.tween = null; this.lift = 0; this.pace = pace;
     this.level = level;
     for (const m of [...this.boxes, this.dots, this.tiles]) if (m) { this.spin.remove(m); if (!this.boxes.includes(m)) m.geometry.dispose(); if (m instanceof InstancedMesh) m.dispose(); }
     this.boxes = []; this.mats.slice(1).forEach(m => m.dispose()); this.mats = [this.bMat]; this.broken.clear(); this.panels?.clear(); if (level.spec.nest) this.bossParts(); this.stopT = this.hitV = this.guardT = this.guardV = 0; this.gem?.reset(!!level.spec.nest); this.crackT = this.crackV = 0; this.bMat.uniforms.uCrack.value = 0; this.edge = this.edgeT = 0; this.tiles = undefined; this.guide.count = 0; this.guide.visible = false; this.hold = null; this.hint = -1; this.picking = false; this.heat = 0;
@@ -676,18 +729,27 @@ export class Stage {
     this.zoom = this.zoomT = 1; this.panX = this.panY = this.panTX = this.panTY = 0;
     this.tiltX = this.tiltY = this.tiltTX = this.tiltTY = 0; this.velX = this.velY = 0; this.viewT = null;
     this.off.set(0, 0, 0); this.offV.set(0, 0, 0); this.punch = this.punchV = this.quake = 0;
-    this.home(false);
+    this.home(false); this.morph = 1; this.morphV = 0; if (!old) this.settle(); this.refit();
     if (intro && !this.calm) {
       const R = Math.max(...topo.pos.map(p => Math.hypot(...p)));
       this.items.forEach((it, i) => {
         if (it.mode === 'gone') return;
         const p = topo.pos[level.arrows[i].cells[0]];
-        it.mode = 'intro'; it.t = 0; it.delay = (Math.hypot(...p) / R) * 0.35 + (i % 5) * 0.02;
+        it.mode = 'intro'; it.t = 0; it.delay = ((Math.hypot(...p) / R) * 0.35 + (i % 5) * 0.02 - (turn && this.isBox ? 0.12 : 0)) / pace;
       });
-      if (this.isBox) { this.viewT = { yaw: this.yaw, pitch: this.pitch }; this.turn(-1.9, 0.25); this.punch = -0.5; }
+      if (this.isBox && turn) {
+        this.viewT = { yaw: this.yaw, pitch: this.pitch }; this.turn(-turn * Math.PI / 2, 0);
+        this.tween = { to: this.viewT, yaw: this.yaw, pitch: this.pitch, t: 0, sec: (topo.lay ? 0.72 : 0.62) / pace, still: false, lift: topo.lay ? 0.13 : 0 };
+        if (old) {
+          this.morph = old.size / (this.fit * this.dims()[0]); for (const m of this.mats) m.uniforms.uEdge.value = this.edge = old.glow;
+          const q = Math.round((old.yaw - this.yaw) / (Math.PI / 2)) & 3, o = this.bMat.uniforms.uOpen.value as number[];
+          DIRS.forEach(([x, y, z], f) => { let a = x, c = z; for (let k = 0; k < (4 - q & 3); k++) [a, c] = [c, -a]; o[f] = old.open[DIRS.findIndex(d => d[0] === a && d[1] === y && d[2] === c)]; });
+        }
+      }
     }
     this.items.forEach((it, i) => this.paint(it, i));
-    this.refit(); this.poke(1.5);
+    if (mid) this.glideDye(mid.was, mid.t);
+    this.poke(1.5);
     if (!this.warmed) void this.warm();
   }
 
@@ -1061,7 +1123,7 @@ export class Stage {
   }
 
   private sync() {
-    const f = this.fit * this.zoom;
+    const f = this.fit * this.zoom * this.morph * (1 + this.lift);
     this.root.position.set(this.panX + this.baseX(), this.panY + this.baseY(), 0).add(this.off);
     if (this.quake > 0) this.root.position.x += Math.sin(this.clock * 95) * this.quake * this.fit * 0.16;
     this.root.scale.setScalar(f * (1 + this.punch * 0.05));
@@ -1074,7 +1136,7 @@ export class Stage {
   /** 有實際畫出一幀才回傳 true；靜止時不耗電 */
   frame(dt: number): boolean {
     if (!this.level || !this.theme || this.cold) return false;
-    dt = Math.min(dt, 0.05);
+    const real = dt; dt = Math.min(dt, 0.05);
     if (this.stopT > 0) { this.stopT -= dt; dt *= 0.04; } // 定格：重擊的瞬間整個場景停一下
     this.clock += dt; this.wake -= dt;
 
@@ -1084,7 +1146,13 @@ export class Stage {
     const lerp = (a: number, b: number) => (Math.abs(b - a) < 1e-4 ? b : a + (b - a) * ease);
     if (this.zoom !== this.zoomT || this.panX !== this.panTX || this.panY !== this.panTY) { this.zoom = lerp(this.zoom, this.zoomT); this.panX = lerp(this.panX, this.panTX); this.panY = lerp(this.panY, this.panTY); busy = true; }
     if (this.tiltX !== this.tiltTX || this.tiltY !== this.tiltTY) { this.tiltX = lerp(this.tiltX, this.tiltTX); this.tiltY = lerp(this.tiltY, this.tiltTY); busy = true; }
-    if (this.viewT) {
+    if (this.tween && this.tween.to !== this.viewT) { this.tween = null; this.lift = 0; }
+    if (this.tween) {
+      // 歸位：快起慢停；翻面：從靜止起步，載入那一下的卡頓才不會看到跳格
+      const w = this.tween, u = Math.min(1, (w.t += w.still ? real : dt) / w.sec), e = 1 - (1 - u) ** 3 * (w.still ? 1 : 1 + 3 * u);
+      this.yaw = w.yaw + (w.to.yaw - w.yaw) * e; this.pitch = w.pitch + (w.to.pitch - w.pitch) * e; this.lift = w.lift * 4 * u * (1 - u); this.orient(); busy = true;
+      if (u >= 1) { this.tween = this.viewT = null; if (w.lift) this.land(); }
+    } else if (this.viewT) {
       const e = 1 - Math.exp(-dt * 6), v = this.viewT;
       this.yaw += (v.yaw - this.yaw) * e; this.pitch += (v.pitch - this.pitch) * e;
       if (Math.abs(v.yaw - this.yaw) + Math.abs(v.pitch - this.pitch) < 0.002) { this.yaw = v.yaw; this.pitch = v.pitch; this.viewT = null; }
@@ -1092,7 +1160,12 @@ export class Stage {
     }
     busy = this.springs(dt) || busy;
     if (Math.abs(this.velX) + Math.abs(this.velY) > 0.02) { this.turn(this.velX * dt, this.velY * dt); const k = Math.exp(-dt * 3.6); this.velX *= k; this.velY *= k; busy = true; }
-    if (this.autoSpin && this.isBox) { this.turn(this.autoSpin * dt, 0); busy = true; }
+    if (this.autoSpin && this.isBox && !this.viewT) { this.spinV += (this.autoSpin - this.spinV) * (1 - Math.exp(-dt * 3)); this.turn(this.spinV * dt, 0); busy = true; } else this.spinV = 0;
+    if (this.fade) { this.fade.t += dt; this.dye(); busy = true; }
+    let shrink = 1;
+    if (this.outT >= 0) { this.outT += real; const u = Math.min(1, this.outT / this.outSec); shrink = (1 - u) ** 1.5; this.pop = shrink; busy = true; }
+    else if (this.pop < 1) { this.pop = Math.min(1, this.pop + dt * 3 * this.pace); busy = true; }
+    this.dMat.uniforms.uPop.value = this.pop; if (this.tiles) (this.tiles.material as ShaderMaterial).uniforms.uPop.value = this.pop;
 
     // 箭
     this.trails.n = 0; this.arrows.begin();
@@ -1113,7 +1186,7 @@ export class Stage {
         // 還沒輪到的只在一開始縮起來一次，不必每幀重算
         if (it.t === 0 || it.t + dt > it.delay) it.dirty = true;
         it.t += dt;
-        const u = Math.min(1, Math.max(0, (it.t - it.delay) / 0.42)), e = 1 - (1 - u) ** 3;
+        const u = Math.min(1, Math.max(0, (it.t - it.delay) * this.pace / 0.42)), e = 1 - (1 - u) ** 3;
         scale = Math.max(0.001, e * (1 + 0.18 * Math.sin(u * Math.PI)));
         if (u >= 1) it.mode = 'rest';
       } else if (it.mode === 'wait') {
@@ -1147,14 +1220,16 @@ export class Stage {
           if (u >= 1) { it.mode = 'rest'; shift = 0; }
         }
       }
+      if (this.outT >= 0 && it.mode !== 'fly') { scale = Math.max(0.001, scale * shrink); it.dirty = true; }
       const g = it.jolt > 0 ? -Math.min(1, it.jolt * 2.2) : it.flash > Math.abs(it.glow) ? it.flash : it.glow;
       if (it.dirty) { this.arrows.pose(i, it, g, scale * (1 + Math.max(0, it.glow) * 0.1), shift, side, it.push, 0.15 * it.jolt ** 2 * Math.sin((1 - it.jolt) * 19)); it.dirty = false; busy = true; }
     }
     this.trails.end();
 
     if (this.hold && this.clock - this.hold.t > 0.07) { this.drawGuide(); busy = true; }
-    if (this.bits.busy) { this.bits.step(dt); busy = true; }
-    if (this.rings.busy) { this.rings.step(dt); busy = true; }
+    const hurry = this.outT >= 0 ? 5 : 1; // 換關時碎片與光圈快點散掉，不會被硬切
+    if (this.bits.busy) { this.bits.step(dt * hurry); busy = true; }
+    if (this.rings.busy) { this.rings.step(dt * hurry); busy = true; }
     if (this.gem?.busy) { this.gem.step(dt, this.calm); busy = true; }
     if (this.panels?.busy) { this.panels.step(dt); busy = true; }
 
@@ -1166,13 +1241,21 @@ export class Stage {
     return true;
   }
 
+  /** Boss 落定：一沉、一震，盪開一圈細光 */
+  private land() { this.punchV = -3.2; this.quake = Math.max(this.quake, 0.3); this.halo(this.spanT * 1.15); this.onLand(); }
+  /** 臨界阻尼：靜止起步、約 0.4 秒到位、不過頭 */
+  private damp(x: number, v: number, to: number, dt: number): [number, number] { const w = 14, y = x - to, k = Math.exp(-w * dt), q = (v + w * y) * dt; return [to + (y + q) * k, (v - w * q) * k]; }
+
   /** 後座力、縮放彈跳、震動、核心光、面光的衰減；全部靜止時回傳 false */
   private springs(dt: number): boolean {
     const st = 260, dp = 20;
     this.offV.addScaledVector(this.off, -st * dt).multiplyScalar(Math.exp(-dp * dt)); this.off.addScaledVector(this.offV, dt);
     this.punchV = (this.punchV - this.punch * 200 * dt) * Math.exp(-13 * dt); this.punch += this.punchV * dt * 4;
     this.quake = Math.max(0, this.quake - dt * 3.2); this.heat *= Math.exp(-dt * 2.5);
-    let on = this.quake > 0;
+    let on = this.quake > 0, slid = false;
+    for (const k of SIDES) if (this.insets[k] !== this.insT[k]) { [this.insets[k], this.insV[k]] = this.damp(this.insets[k], this.insV[k], this.insT[k], dt); if (Math.abs(this.insets[k] - this.insT[k]) < 0.25 && Math.abs(this.insV[k]) < 8) { this.insets[k] = this.insT[k]; this.insV[k] = 0; } slid = true; }
+    if (slid) { this.refit(); on = true; }
+    if (this.morph !== 1) { [this.morph, this.morphV] = this.damp(this.morph, this.morphV, 1, dt); if (Math.abs(this.morph - 1) < 0.001 && Math.abs(this.morphV) < 0.02) { this.morph = 1; this.morphV = 0; } on = true; }
     if (this.off.length() + this.offV.length() * 0.02 > this.fit * 0.003) on = true; else { this.off.set(0, 0, 0); this.offV.set(0, 0, 0); }
     if (Math.abs(this.punch) + Math.abs(this.punchV) * 0.05 > 0.004) on = true; else this.punch = this.punchV = 0;
     if (Math.abs(this.coreT - this.coreLv) > 0.003) { this.coreLv += (this.coreT - this.coreLv) * Math.min(1, dt * 5); on = true; }
@@ -1187,7 +1270,7 @@ export class Stage {
     if (this.edge !== this.edgeT) { this.edge += (this.edgeT - this.edge) * (1 - Math.exp(-dt * (this.edgeT > this.edge ? 14 : 4))); if (Math.abs(this.edge - this.edgeT) < 0.005) this.edge = this.edgeT; for (const m of this.mats) m.uniforms.uEdge.value = this.edge; on = true; }
     for (let k = 0; k < this.sweep.length; k++) {
       const u = this.mats[(k / 6) | 0].uniforms, sw = u.uSweep.value as number[], op = u.uOpen.value as number[], i = k % 6;
-      if (this.sweep[k]) { this.sweep[k] += dt * (this.sweep[k] < 0 ? 0.6 : 1.35); if (this.sweep[k] >= 1) this.sweep[k] = 0; sw[i] = Math.max(0, this.sweep[k]); on = true; }
+      if (this.sweep[k]) { this.sweep[k] += dt * (this.outT >= 0 ? 6 : 1) * (this.sweep[k] < 0 ? 0.6 : 1.35); if (this.sweep[k] >= 1) this.sweep[k] = 0; sw[i] = Math.max(0, this.sweep[k]); on = true; }
       if (op[i] !== this.openT[k]) { op[i] += Math.sign(this.openT[k] - op[i]) * Math.min(Math.abs(this.openT[k] - op[i]), dt * 1.4); on = true; }
     }
     (this.core.material as ShaderMaterial).uniforms.uA.value = (this.theme.dark ? 0.3 : 0.2) * this.coreLv;

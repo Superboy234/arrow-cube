@@ -46,6 +46,10 @@ const clock = (ms: number) => { const s = Math.floor(ms / 1000); return `${Math.
 
 // ── 主題 ──
 let theme = THEMES[0];
+/** 下次開場 HTML 一出來就套用的樣子 */
+function keepLook() {
+  try { localStorage.setItem('arrow-cube-look', JSON.stringify({ t: t('tagline'), v: Object.fromEntries(['--bg0', '--bg1', '--ink', '--soft', '--accent', '--boot', 'color-scheme'].map(k => [k, document.documentElement.style.getPropertyValue(k)])) })); } catch { /* 下次開場用預設色 */ }
+}
 function applyTheme(chapter: number, lair = !!g && !g.demo && g.ref.mods === MOD.boss) {
   const base = lair ? LAIR : THEMES.find(x => x.id === S.theme) ?? THEMES[chapter % THEMES.length];
   const th = theme = g && !g.demo && g.ref.mods === MOD.volley ? { ...base, arrows: base.vivid } : base;
@@ -55,7 +59,7 @@ function applyTheme(chapter: number, lair = !!g && !g.demo && g.ref.mods === MOD
   r.colorScheme = th.dark ? 'dark' : 'light';
   $<HTMLMetaElement>('meta[name=theme-color]').content = th.bg[0];
   stage.setTheme(th); back.setTheme(th.id, th); geo.set(S.bg, th);
-  try { localStorage.setItem('arrow-cube-look', JSON.stringify({ t: t('tagline'), v: Object.fromEntries(['--bg0', '--bg1', '--ink', '--soft', '--accent', 'color-scheme'].map(k => [k, r.getPropertyValue(k)])) })); } catch { /* 下次開場用預設色 */ }
+  keepLook();
 }
 const chapterOf = (r: Ref) => (r.mode === 'journey' ? Math.floor((r.n - 1) / CHAPTER) : r.mode === 'daily' || r.mode === 'rush' ? r.n % 5 : KINDS.indexOf(r.kind));
 /** 遊玩時不讓螢幕自動關掉 */
@@ -71,7 +75,7 @@ function applySettings() {
   for (const [c, on] of [['no-np', !S.np], ['no-cb', !S.combo]] as const) document.body.classList.toggle(c, on);
   sound.volumes(S.music, S.sfx); haptics.on = S.haptic; stage.calm = S.calm; stage.setSkin(S.skin);
   back.ease(S.quality === 'save'); back.setCalm(S.calm); back.setPaused(S.bg !== 'scene'); $('#b').style.display = S.bg === 'scene' ? '' : 'none';
-  document.body.classList.toggle('calm', S.calm);
+  document.body.classList.toggle('calm', S.calm); document.documentElement.style.setProperty('--boot', S.calm ? 'none' : 'boot'); keepLook();
   document.documentElement.lang = S.lang === 'zh' ? 'zh-Hant' : 'en';
   if (S.haptic && hapticKind === 'tick') field.htmlFor = 'sw'; else field.htmlFor = 'none';
 }
@@ -178,16 +182,38 @@ function store() {
   persist();
 }
 
-/** 換場的淡出期間，畫面上還是上一關，這時不能出手也不能要提示 */
+/** 換場的收尾期間，畫面上還是上一關，這時不能出手也不能要提示 */
 const ready = () => stage.level === g.level;
-async function swap(fn: () => void) {
+/** 換場。方塊到方塊：箭縮回去、轉到定位，再翻到新的那一面；換到平面、從平面來或 Boss 破了殼才淡出淡入。fn 收到方塊要翻的方向，0 為開場 */
+async function swap(fn: (turn: number) => void, box = true, turn = 1, sec = 0.15) {
   const me = ++busySwap;
-  canvas.classList.add('dim'); badges.innerHTML = ''; badgeEls = []; chains = [];
-  // 第一次沒有東西要淡出，讓首頁先畫出來就好
-  await (stage.level ? wait(S.calm ? 0 : 170) : new Promise(r => requestAnimationFrame(() => setTimeout(r))));
+  badges.innerHTML = ''; badgeEls = []; chains = [];
+  // 第一次沒有東西要收，讓首頁先畫出來就好；線框淡掉時方塊才現身
+  if (!stage.level) { await new Promise(r => requestAnimationFrame(() => setTimeout(r))); if (me === busySwap) fn(0); return; }
+  const flip = !S.calm && box && stage.whole;
+  if (flip) stage.leave(sec); else canvas.classList.add('dim');
+  await wait(S.calm ? 0 : flip ? sec * 1000 + 15 : 170);
   if (me !== busySwap) return;
-  fn();
-  canvas.classList.remove('dim');
+  fn(turn);
+  if (!splash) canvas.classList.remove('dim');
+}
+
+// ── 退場 ──
+/** 要離開的元素搬到介面外的圖層播完再刪；流程與焦點當下就算離開了 */
+function bye(...els: (Element | null)[]) {
+  const l = els.filter(e => !!e) as HTMLElement[]; if (S.calm) for (const e of l) e.remove(); if (S.calm || !l.length) return;
+  const at = l.flatMap(e => [e, ...e.querySelectorAll('.scroll')]).map(e => [e, e.scrollTop] as const), box = document.createElement('div');
+  box.className = 'bye'; box.inert = true; box.setAttribute('aria-hidden', 'true'); box.append(...l);
+  l.forEach(e => { e.style.animation = ''; e.classList.remove('in', 're'); }); box.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+  document.body.append(box); at.forEach(([e, y]) => (e.scrollTop = y)); setTimeout(() => box.remove(), 220);
+}
+/** 按鈕上的箭真的飛出去：往後縮一點，再往右衝出畫面，方塊接著往同一邊翻 */
+function shoot(a: string) {
+  const s = ui.querySelector<SVGElement>(`[data-a="${a}"] .ic`); if (!s || S.calm) return;
+  const q = s.getBoundingClientRect(), e = s.cloneNode(true) as SVGElement, box = document.createElement('div'), c = getComputedStyle(document.documentElement).getPropertyValue('--accent'), x = innerWidth - q.left + 20;
+  box.className = 'bye shot'; box.setAttribute('aria-hidden', 'true'); e.style.cssText = `position:absolute;left:${q.left}px;top:${q.top}px;width:${q.width}px;height:${q.height}px;color:${getComputedStyle(s).color}`; box.append(e); document.body.append(box); s.style.visibility = 'hidden';
+  e.animate([{ transform: 'none', easing: 'ease-out' }, { transform: 'translateX(-9px)', offset: 0.2, easing: 'cubic-bezier(.5,0,.9,.6)' }, { offset: 0.35 }, { color: c, offset: 0.55 }, { transform: `translateX(${x}px) scaleX(1.7)`, color: c }], { duration: 360, fill: 'forwards' });
+  sound.fly(1, 4, 0.5); setTimeout(() => box.remove(), 380);
 }
 
 function insets() {
@@ -219,9 +245,9 @@ function streak() {
 }
 const demoSpec = (): Spec => ({ shape: { kind: 'box', a: 5, b: 5, c: 5 }, wrap: 0, len: [3, 8], bend: 0.5, hard: 0.3, locks: 0, links: 0, turns: 0, seed: (Math.random() * 1e9) | 0 });
 let demo = demoSpec(); prepare(demo);
-function loadDemo() {
+function loadDemo(turn = 0) {
   g = setup(freeRef('cube', 0), take(demo), true); prepare(demo = demoSpec());
-  insets(); stage.load(g.level, g.gone); stage.autoSpin = S.calm ? 0 : 0.28; demoAt = performance.now() + 1800;
+  insets(); stage.load(g.level, g.gone, true, turn); stage.autoSpin = S.calm ? 0 : 0.28; demoAt = performance.now() + 1800;
 }
 /** 新版已經就緒，等回首頁時換上 */
 let stale = false;
@@ -231,7 +257,8 @@ function goHome() {
   const s = saved(), r = s && parseRef(s.key), today = data.daily[dayKey()], k = streak();
   const mainRef = r ?? journeyRef(data.next);
   const label = mainRef.mode === 'journey' ? t('level', { n: mainRef.n }) : mainRef.mode === 'daily' ? t('daily') : t(mainRef.kind);
-  ui.innerHTML = `<main class="home"><header><div><h1 class="logo">箭頭方塊${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t('tagline')}</p><button class="ver" data-a="log" aria-label="${t('log')} v${VERSION}">v${VERSION}${data.ver === VERSION ? '' : '<i></i>'}</button></div>
+  const from = $('.hud', ui); bye(from);
+  ui.innerHTML = `<main class="home ${from ? 'in' : ''}"><header><div><h1 class="logo">箭頭方塊${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t('tagline')}</p><button class="ver" data-a="log" aria-label="${t('log')} v${VERSION}">v${VERSION}${data.ver === VERSION ? '' : '<i></i>'}</button></div>
     <div class="acts"><button class="round" data-a="music" aria-label="${t('musicMenu')}">${ic(Music.icon)}</button><button class="round" data-a="settings" aria-label="${t('settings')}">${ic(I.gear)}</button></div></header>
     <nav><button class="go" data-a="play"><span>${label}<small>${s ? t('resume') : t(mainRef.mods ? modKey(mainRef.mods) : mainRef.kind)}</small></span>${ic(I.go)}</button>
     <div class="tri"><button data-a="daily">${t('daily')}<small>${today ? t('done') : k ? t('streak', { n: k }) : t(dailyRef().kind)}</small></button>
@@ -239,7 +266,7 @@ function goHome() {
     <button data-a="levels">${t('levels')}<small>★ ${starSum()}</small></button><button data-a="look">${t('look')}<small>${t(S.skin as Key)}</small></button>
     <button data-a="medals">${t('career')}<small>${t('medals')} ${MEDALS.filter(m => data.medals[m.id]).length}/${MEDALS.length}</small></button></div></nav></main>`;
   applyTheme(Math.floor((data.next - 1) / CHAPTER), false); // 這時 g 還是上一局
-  void swap(loadDemo); for (const r of [mainRef, dailyRef()]) prepare(specFor(r));
+  void swap(loadDemo, true, -1); for (const r of [mainRef, dailyRef()]) prepare(specFor(r));
 }
 
 const modKey = (m: number) => (m ? 'm' + (MODS.find(k => MOD[k] === m) ?? '0') : 'm0') as Key;
@@ -268,22 +295,23 @@ function start(ref: Ref, fresh = false) {
   if (wasHome && history.state !== 'game') history.pushState('game', '');
   const title = ref.mode === 'journey' ? t('level', { n: ref.n }) + (ref.mods ? `・${t(modKey(ref.mods))}` : '') : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}・${t(('d' + ref.diff) as Key)}`;
   const tool = (a: string, i: string, k: Key) => `<button data-a="${a}"><span class="round">${ic(i)}</span>${t(k)}</button>`;
-  ui.innerHTML = `<div class="hud"><div class="top"><button class="round" data-a="home" aria-label="${t('home')}">${ic(I.back)}</button><div class="mid">${title}<small id="left"></small></div><div class="hearts" id="hearts" role="img"></div></div>
+  const from = $('.home', ui); bye(from);
+  ui.innerHTML = `<div class="hud ${from ? 'in' : 're'}"><div class="top"><button class="round" data-a="home" aria-label="${t('home')}">${ic(I.back)}</button><div class="mid">${title}<small id="left"></small></div><div class="hearts" id="hearts" role="img"></div></div>
     ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${level.spec.nest.map(() => '<b><i></i><u></u></b>').join('')}<b class="core"><i></i><u></u></b></div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${t(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
     <div class="tools">${tool('restart', I.redo, 'restart')}${tool('hint', I.bulb, 'hint')}${ref.mods === MOD.volley || ref.mods === MOD.reverse ? `<div class="skills">${ref.mods === MOD.volley ? tool('volley', I.volley, 'volley') : tool('reverse', I.reverse, 'reverse')}<div class="en" id="en" role="img"></div></div>` : tool('view', I.view, 'view')}</div></div>`;
   applyTheme(chapterOf(ref)); dizzy.reset(); guest.leave();
   if (!rush && !level.layer && Math.random() < GUEST_ODDS) guest.invite(theme.id);
   sound.play(songFor(ref)); armed = -1; keepAwake(); paintHud(); paintRun(); paintEnergy();
   const game = g;
-  void swap(() => {
-    insets(); stage.autoSpin = 0; stage.load(level, g.gone);
+  void swap(turn => {
+    insets(); stage.autoSpin = 0; stage.load(level, g.gone, true, turn, rush ? 1.5 : 1);
     g.failed.forEach(i => { if (!g.gone.has(i)) stage.markFailed(i); });
     stage.setProgress(g.gone.size / level.arrows.length);
     if (rush) rush.hold = performance.now() + (S.calm ? 100 : 700);
     makeBadges(); 
     setTimeout(() => { if (g === game) prepare(specFor(nextRef(ref))); }, 1500);
     setTimeout(() => { if (g !== game) return; if (level.layer && g.gone.size === level.arrows.length) showCore(); else intro(); }, S.calm ? 50 : 800);
-  });
+  }, level.topo.shape.kind === 'box', 1, rush ? 0.1 : 0.15);
 }
 let leftShown = '';
 /** 剩幾支；開了計時就接在後面 */
@@ -637,6 +665,7 @@ function endRush() {
     <button class="cta" data-a="rush">${t('again')}</button><button class="cta alt" style="margin-top:10px" data-a="home">${t('home')}</button></div>`, false);
 }
 stage.relief = () => back.ease();
+stage.onLand = () => { sound.thud(0.8); haptics.smash(); };
 stage.ev = {
   onExit() {},
   onHit(i) {
@@ -676,7 +705,8 @@ async function win(extra = 0) {
   sheet(`<div class="res"><div class="stars" role="img" aria-label="${stars}/3">${[0, 1, 2].map(i => star(i < stars, i)).join('')}</div><h2>${t(('win' + stars) as Key)}</h2>
     <div class="nums"><div>${clock(g.ms)}<small>${t('time')}</small></div><div>${g.level.arrows.length}<small>${t('arrows')}</small></div>${ref.mods === MOD.volley ? `<div>×${g.best}<small>${t('combo')}</small></div>` : g.topHits > 1 ? `<div>${g.topHits}<small>${t('topHits')}</small></div>` : ''}</div>
     <button class="cta" data-a="${nextA[0]}">${nextA[1]}</button><div class="pair"><button class="cta alt" data-a="retry">${t('again')}</button><button class="cta alt" data-a="share">${t('share')}</button>${nextA[0] === 'home' ? '' : `<button class="cta alt" data-a="home">${t('home')}</button>`}<button class="cta alt ${nextA[0] === 'home' ? 'wide' : ''}" data-a="medals">${t('career')}</button></div></div>`, false);
-  if (S.autoNext && ref.mode !== 'daily') { const b = $(`.cta[data-a=${nextA[0]}]`, ui); b.classList.add('soon'); setTimeout(() => { if (b.isConnected && g === me) act(nextA[0]); }, 2600); }
+  if (nextA[0] !== 'home') $(`.cta[data-a=${nextA[0]}]`, ui).insertAdjacentHTML('beforeend', ic(I.go)); // 按下去會飛走的那支箭
+  if (S.autoNext && ref.mode !== 'daily') { const b = $(`.cta[data-a=${nextA[0]}]`, ui); b.classList.add('soon'); setTimeout(() => { if (ui.contains(b) && g === me) act(nextA[0]); }, 2600); }
   result = $('.sheet', ui).innerHTML;
   for (let i = 0; i < stars; i++) setTimeout(() => { if (g === me) { sound.star(i); haptics.star(); } }, 330 + i * 220);
 }
@@ -689,12 +719,20 @@ function lose() {
 // ── 面板 ──
 let backTo: HTMLElement | null = null;
 function sheet(html: string, dismiss = true) {
-  closeSheet(false); sheetOpen = true; backTo = document.activeElement as HTMLElement;
-  ui.insertAdjacentHTML('beforeend', `<div class="veil" ${dismiss ? 'data-a="close"' : ''}></div><section class="sheet" role="dialog" aria-modal="true" tabindex="-1">${html}</section>`);
+  const old = sheetOpen ? $('.sheet', ui) : null, look = !!$('[data-k=look]', ui);
+  if (old) {
+    // 面板換面板：外框留著，只換內容，高度滑過去
+    const h = old.offsetHeight; $('.veil', ui).toggleAttribute('data-a', dismiss); if (dismiss) $('.veil', ui).dataset.a = 'close';
+    old.classList.add('swap'); old.innerHTML = html; const k = old.offsetHeight;
+    if (!S.calm && Math.abs(k - h) > 2) queueMicrotask(() => old.animate([{ height: `${h}px` }, { height: `${k}px` }], { duration: 240, easing: 'cubic-bezier(.2,.9,.25,1)' }));
+  } else {
+    sheetOpen = true; backTo = document.activeElement as HTMLElement;
+    ui.insertAdjacentHTML('beforeend', `<div class="veil" ${dismiss ? 'data-a="close"' : ''}></div><section class="sheet" role="dialog" aria-modal="true" tabindex="-1">${html}</section>`);
+  }
   $('.sheet', ui).focus({ preventScroll: true });
-  if (!g.demo) insets();
+  if (!g.demo || look) insets();
 }
-function closeSheet(refocus = true) { if (!sheetOpen) return; const look = !!$('[data-k=look]', ui); ui.querySelectorAll('.veil,.sheet').forEach(e => e.remove()); sheetOpen = false; if (look) insets(); if (refocus) music.closed(); if (refocus && backTo?.isConnected) backTo.focus({ preventScroll: true }); }
+function closeSheet(refocus = true) { if (!sheetOpen) return; const look = !!$('[data-k=look]', ui); bye(...ui.querySelectorAll('.veil,.sheet')); sheetOpen = false; if (look) insets(); if (refocus) music.closed(); if (refocus && backTo?.isConnected) backTo.focus({ preventScroll: true }); }
 const head = (k: Key) => `<header><h2>${t(k)}</h2><button class="round" data-a="close" aria-label="${t('close')}">${ic(I.x)}</button></header>`;
 
 const OPTS = { tune: ['each', 'three', 'random', 'keep'], hold: ['short', 'mid', 'long'], glass: ['dim', 'mid', 'clear'], quality: ['save', 'auto', 'max'], pace: ['slow', 'mid', 'fast'] } as const;
@@ -780,7 +818,7 @@ function levelSheet() {
   $('.now', ui)?.scrollIntoView({ block: 'center' });
 }
 /** 重畫面板但保留捲動位置與焦點 */
-function redraw(fn: () => void) { const y = $('.scroll', ui)?.scrollTop ?? 0, a = (document.activeElement as HTMLElement)?.dataset?.a; fn(); $('.sheet', ui).style.animation = 'none'; $('.veil', ui).style.animation = 'none'; $('.scroll', ui).scrollTop = y; if (a) $(`[data-a="${a}"]`, ui)?.focus({ preventScroll: true }); }
+function redraw(fn: () => void) { const y = $('.scroll', ui)?.scrollTop ?? 0, a = (document.activeElement as HTMLElement)?.dataset?.a; fn(); $('.sheet', ui).classList.remove('swap'); $('.sheet', ui).style.animation = 'none'; $('.veil', ui).style.animation = 'none'; $('.scroll', ui).scrollTop = y; if (a) $(`[data-a="${a}"]`, ui)?.focus({ preventScroll: true }); }
 
 async function share() {
   const url = (OFFLINE ? 'https://superboy234.github.io/arrow-cube/' : location.origin + location.pathname) + '#' + refKey(g.ref);
@@ -802,12 +840,12 @@ function act(a: string) {
   if (k !== 'wipe') wipeArm = false;
   if (!ready() && ['hint', 'volley', 'reverse', 'view'].includes(k)) return;
   switch (k) {
-    case 'play': { const s = saved(), r = s && parseRef(s.key); start(r ?? journeyRef(data.next)); break; }
+    case 'play': { const s = saved(), r = s && parseRef(s.key); shoot(a); start(r ?? journeyRef(data.next)); break; }
     case 'daily': start(dailyRef()); break;
     case 'free': freeSheet(); break;
     case 'levels': levelSheet(); break;
     case 'settings': settingsSheet(); break;
-    case 'close': closeSheet(); if (g.over && !g.demo && result) sheet(result, false); break;
+    case 'close': if (g.over && !g.demo && result) sheet(result, false); else closeSheet(); break;
     case 'log': logSheet(); break;
     case 'home': if (history.state === 'game') history.back(); else goHome(); break;
     case 'fk': fk = v as Kind; redraw(freeSheet); break;
@@ -825,8 +863,8 @@ function act(a: string) {
     case 'fd': fd = +v; redraw(freeSheet); break;
     case 'fgo': start(deal(fm === MOD.boss ? 'cube' : fk, fd, fm), true); break;
     case 'lv': start(journeyRef(+v)); break;
-    case 'next': start(journeyRef(g.ref.n + 1)); break;
-    case 'another': start(nextRef(g.ref), true); break;
+    case 'next': shoot(a); start(journeyRef(g.ref.n + 1)); break;
+    case 'another': shoot(a); start(nextRef(g.ref), true); break;
     case 'restart':
       // 已經走了一段才再確認一次，免得誤觸
       if (S.askRestart && !rush && !g.over && g.gone.size > 4 && performance.now() - askT > 2600) { askT = performance.now(); toast(t('askAgain')); break; }
@@ -851,7 +889,7 @@ function act(a: string) {
     case 'restore': if (restore($<HTMLTextAreaElement>('.code', ui).value)) location.reload(); else toast(t('codeBad'), true); break;
     case 'defaults': if (!resetArm) { resetArm = true; $('[data-a=defaults]', ui).textContent = t('defaultsQ'); } else { Object.assign(S, PREFS, { music: 0.7, sfx: 0.8, haptic: true, zen: false }); persist(); applySettings(); settingsSheet(); } break;
     case 'theme': S.theme = v; persist(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); paintRun(); redraw(lookSheet); break;
-    case 'lang': S.lang = v as 'zh' | 'en'; persist(); applySettings(); goHome(); settingsSheet(); break;
+    case 'lang': S.lang = v as 'zh' | 'en'; persist(); applySettings(); redraw(() => { goHome(); settingsSheet(); }); document.querySelectorAll('.bye').forEach(e => e.remove()); break;
     case 'wipe': if (!wipeArm) { wipeArm = true; $('[data-a=wipe]', ui).textContent = t('wipeQ'); } else { wipeArm = false; wipe(); goHome(); } break;
   }
 }
@@ -972,7 +1010,7 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).tagName === 'INPUT') return;
-  if (e.key === 'Escape') { if (sheetOpen) { if ($('.veil[data-a]', ui)) closeSheet(); } else if (!g.demo) act('home'); return; }
+  if (e.key === 'Escape') { if (sheetOpen) { if ($('.veil[data-a]', ui)) act('close'); } else if (!g.demo) act('home'); return; }
   if (sheetOpen || g.demo) return;
   const a = actionOf(e.code);
   if (!a || (e.repeat && !['left', 'right', 'up', 'down', 'in', 'out', 'prev', 'next'].includes(a))) return;
@@ -996,10 +1034,10 @@ function paintBars() {
   npShown = key; bands.forEach((b, i) => { kids[i].style.transform = `scaleY(${(0.12 + 0.88 * b).toFixed(3)})`; });
 }
 
-/** 開場圖案：第一格畫面出來就淡掉，接著才啟動背景、下載音色，不跟方塊搶 */
+/** 開場的線框草稿：真的方塊畫出第一格就淡掉，接著才啟動背景、下載音色，不跟方塊搶 */
 let splash: HTMLElement | null = $('#boot');
 function unveil() {
-  const e = splash!; splash = null; e.classList.add('off'); setTimeout(() => e.remove(), 500); demoAt = performance.now() + 1800;
+  const e = splash!; splash = null; canvas.classList.remove('dim'); e.classList.add('off'); setTimeout(() => e.remove(), 500); demoAt = performance.now() + 1800;
   document.fonts.forEach(f => void f.load().catch(() => {}));
   setTimeout(() => back.start(), 30);
   setTimeout(() => void Promise.race([sound.preload(), wait(9000)]).then(install), 500);
@@ -1012,7 +1050,7 @@ function loop(now: number) {
   if (g.demo && !sheetOpen && now > demoAt && !down) {
     const f = g.level.arrows.map((_, i) => i).filter(isFree);
     if (f.length) { const i = f[(Math.random() * f.length) | 0]; const cs = g.level.arrows[i].cells; g.gone.add(i); cs.forEach(c => (g.occ[c] = -1)); stage.launch(i); { const p = stage.project(cs[cs.length - 1]); back.pulse('launch', 0.4, p.x, p.y); } demoAt = now + 950; }
-    else if (g.gone.size === g.level.arrows.length) { demoAt = now + 1e6; void swap(() => { if (g.demo) loadDemo(); }); }
+    else if (g.gone.size === g.level.arrows.length) { demoAt = now + 1e6; void swap(turn => { if (g.demo) loadDemo(turn); }); }
   }
   if (rush && !g.over && !sheetOpen && !document.hidden && now > rush.hold) {
     rush.left -= Math.min(dt, 0.25) * 1000; paintClock();

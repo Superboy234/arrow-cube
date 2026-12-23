@@ -4,6 +4,12 @@
   --out: cubic-bezier(.2,.9,.25,1); }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; position: fixed; inset: 0; width: 100%; }
+/* 換主題時介面的顏色跟方塊一起滑過去；不支援的瀏覽器就直接換 */
+@property --bg0 { syntax: '<color>'; inherits: true; initial-value: #17414d; } @property --bg1 { syntax: '<color>'; inherits: true; initial-value: #0b252e; }
+@property --face { syntax: '<color>'; inherits: true; initial-value: #1f5361; } @property --dot { syntax: '<color>'; inherits: true; initial-value: #4d8997; }
+@property --ink { syntax: '<color>'; inherits: true; initial-value: #eef7f5; } @property --soft { syntax: '<color>'; inherits: true; initial-value: #9cc3c8; }
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #ffd267; } @property --on { syntax: '<color>'; inherits: true; initial-value: #17323a; }
+body:not(.boot, .calm) { transition: --bg0 .4s, --bg1 .4s, --face .4s, --dot .4s, --ink .4s, --soft .4s, --accent .4s, --on .4s; }
 body { font-family: "Huninn", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; font-synthesis: none; color: var(--ink); background: var(--bg1);
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; line-height: 1.4; }
 #bg { position: fixed; inset: 0; background: radial-gradient(120% 80% at 50% 38%, var(--bg0), var(--bg1)); transition: opacity .5s; }
@@ -118,6 +124,18 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; bord
 .nums { display: flex; justify-content: center; gap: 34px; margin: 12px 0 22px; font-size: 22px; font-variant-numeric: tabular-nums; } .nums small { display: block; font-size: 14px; color: var(--soft); }
 .note { color: var(--soft); font-size: 15px; margin-bottom: 14px; }
 .danger { color: var(--bad); }
+
+/* ── 進場與退場 ── 退場的元素搬到 .bye 播完就刪，不擋點擊 */
+.bye { position: fixed; inset: 0; } .bye, .bye * { pointer-events: none !important; } .shot { z-index: 9; }
+.bye .veil, .bye .home, .bye .hud { animation: off .18s ease-in both; } .bye .sheet { animation: down .18s cubic-bezier(.4,0,.9,.6) both; }
+.bye :is(.home > header, .top) { animation: off-up .18s ease-in both; } .bye :is(.home > nav, .tools) { animation: off-down .18s ease-in both; }
+.bye .sheet *, .bye .sheet *::after { animation: none !important; }
+@keyframes off { to { opacity: 0; } } @keyframes down { to { opacity: 0; transform: translateY(64px); } } @keyframes off-up { to { transform: translateY(-14px); } } @keyframes off-down { to { transform: translateY(18px); } }
+.home.in > header, .hud.in .top { animation: in-top .32s var(--out) backwards; } .home.in > nav, .hud.in .tools { animation: in-bot .32s var(--out) backwards; } .hud.in .bar, .hud.in .np, .hud.re .mid { animation: fade .3s backwards; }
+@keyframes in-top { from { opacity: 0; transform: translateY(-14px); } } @keyframes in-bot { from { opacity: 0; transform: translateY(18px); } }
+.sheet.swap { animation: none; } .sheet.swap > * { animation: swap .18s; } @keyframes swap { from { opacity: .3; } }
+#badges i, #chains { animation: fade .25s .15s backwards; }
+.cta .ic { display: inline-block; width: 1.15em; height: 1.15em; margin-left: .35em; vertical-align: -.2em; stroke-width: 2.8; }
 
 /* 橫向手機：工具列移到右側，面板走捲動 */
 @media (max-height: 480px) and (orientation: landscape) {
