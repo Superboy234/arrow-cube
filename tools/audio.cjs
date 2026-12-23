@@ -63,7 +63,7 @@ async function theory() {
 
 (async () => {
   const only = process.env.ONLY, set = process.env.SET, wav = process.env.WAV;
-  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), olds = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit'], fresh = ['soda', 'plane', 'wheat', 'shore'], edm = ['prism', 'skyline'], bosses = ['boss', 'whitenight', 'overload', 'lantern', 'abyss', 'masquerade'].flatMap(x => [x, x + '_r']), ids = [...olds, ...[...olds, ...fresh, ...edm].map(x => x + '_r'), ...fresh, ...edm, ...bosses];
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), olds = ['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit'], fresh = ['soda', 'plane', 'wheat', 'shore'], edm = ['prism', 'skyline'], bosses = ['boss', 'whitenight', 'overload', 'lantern', 'abyss', 'masquerade', 'stampede', 'circuit', 'comet'].flatMap(x => [x, x + '_r']), ids = [...olds, ...[...olds, ...fresh, ...edm].map(x => x + '_r'), ...fresh, ...edm, ...bosses];
   const T = +(process.env.T ?? 24), jobs = [{ id: 'home', lv: 0, T }];
   // Boss 曲：每個階段各量一次，再量一次由外層一路打到核心
   for (const id of bosses) { for (const ph of [0, 1, 2]) jobs.push({ id, lv: 0.7, T: 16, ph }, { id, lv: 1, T: 16, ph, spam: 1 }); jobs.push({ id, lv: 0.7, T: 36, climb: [12, 24] }); }

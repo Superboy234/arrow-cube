@@ -52,16 +52,19 @@ export function arrange({ bpm, steps, form, phases }: Tune, layers: number): { l
   const barS = steps * 15 / bpm, all: { e: Entry; ph: 1 | 2 }[] = phases ? [...phases[1].map(e => ({ e, ph: 1 as const })), ...phases[2].map(e => ({ e, ph: 2 as const }))] : form.map(e => ({ e, ph: 2 as const }));
   const sung = all.filter(x => x.e[1] !== 2), first = sung[0], top = all.length ? sung[sung.length - 1] : first;
   const others = sung.filter(x => x.e[0] !== first.e[0] && x !== top), clash = others.find(x => x.e[1] === 1 && !x.e[2]) ?? others[0] ?? first;
-  const press = sung.find(x => x.e[0] === first.e[0] && x !== first && x !== top) ?? first, rest = all.find(x => x.e[1] === 2) ?? { e: [first.e[0], 2] as Entry, ph: first.ph };
+  // 曲子備有還沒出場的段落就用它，同一句才不會聽兩次
+  const unused = sung.find(x => ![first, clash, top].some(y => y.e[0] === x.e[0])), press = unused ?? sung.find(x => x.e[0] === first.e[0] && x !== first && x !== top) ?? first, rest = all.find(x => x.e[1] === 2) ?? { e: [first.e[0], 2] as Entry, ph: first.ph };
   const take = ({ e, ph }: { e: Entry; ph: 1 | 2 }, a: number, n: number): Play[] => Array.from({ length: n }, (_, i) => ({ part: e[0], mode: e[1], up: e[2] ?? 0, bar: a + i, ph }));
   // 目標 45 到 65 秒：主題、衝突、加壓、休息、高潮；歌短或 Boss 有三層就再推一段終曲，歌太長就少一段
   const tight = 38 * barS > 66, more = !tight && (layers > 2 || 38 * barS < 50);
+  // 有終曲的時候，高潮先用倒數第二段，最高的留到最後
+  const eve = sung[sung.length - 2], peak = unused && more && eve.e[0] !== top.e[0] ? eve : top;
   const raw: Omit<Block, 'from'>[] = [{ id: 'probe', bars: take(first, 0, 8), pat: 'QEQASEGA' }, { id: 'clash', bars: take(clash, 0, 8), pat: 'SGSBRGRA' }];
   // 小節特別短的歌（快三拍）多一段衝突，才撐得到 45 秒
   if (46 * barS < 45) raw.push({ id: 'press', bars: take(clash, 0, 8), pat: 'GRSBGSRG' });
   if (!tight) raw.push({ id: 'press', bars: take(press, 0, 8), pat: 'GSRBSGRK' });
   else raw[1].pat = 'SGSBRGRK';
-  raw.push({ id: 'break', bars: take(rest, 2, 6), pat: 'VCLLXD' }, { id: 'climax', bars: take(top, 0, 8), pat: more ? 'WRSGWBRR' : 'WRSGWBRF' });
+  raw.push({ id: 'break', bars: take(rest, 2, 6), pat: 'VCLLXD' }, { id: 'climax', bars: take(peak, 0, 8), pat: more ? 'WRSGWBRR' : 'WRSGWBRF' });
   if (more) raw.push({ id: 'finale', bars: take(top, 0, 8), pat: 'WGRSWRRF' });
   let from = 0; const blocks = raw.map(b => { const o = { ...b, from }; from += b.bars.length; return o; });
   const n = 2 * barS >= 2.3 ? 2 : 4; return { lead: take(rest, 8 - n, n), blocks, barS };

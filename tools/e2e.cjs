@@ -103,13 +103,13 @@ for (const [was, want] of [[['canon'], 13], [['joy', 'gymno'], 6], [['noon', 'ed
   ok('舊歌單 ' + was.join(), await p.evaluate(([w, n]) => { const s = game.data.settings.songs; return s.length === n && !s.some(x => ['joy', 'canon', 'gymno', 'minuet'].includes(x)) && w.every(x => !['noon', 'edge'].includes(x) || s.includes(x)); }, [was, want]));
 }
 await p.tap('[data-a=music]'); await p.waitForTimeout(400); await p.locator('[data-a="music:try:overload"]').tap(); await p.waitForTimeout(200);
-ok('Boss 曲可以試聽，不進輪播', await p.evaluate(() => game.sound.track === 'overload' && document.querySelector('.now span').textContent === '過載' && !document.querySelector('[data-a="music:use:overload"]') && document.querySelectorAll('[data-a^="music:try:"]').length === 38));
+ok('Boss 曲可以試聽，不進輪播', await p.evaluate(() => game.sound.track === 'overload' && document.querySelector('.now span').textContent === '過載' && !document.querySelector('[data-a="music:use:overload"]') && document.querySelectorAll('[data-a^="music:try:"]').length === 44));
 await p.evaluate(() => { game.sound.volumes(0.7, 0.8); }); await p.locator('[data-a="music:phase:2"]').tap(); await p.waitForTimeout(1900);
 ok('Boss 曲的階段可以分開試聽，換版本時留在同一階段', await p.evaluate(() => { const on = () => document.querySelector('[data-a^="music:phase"][aria-pressed=true]').dataset.a, a = on() === 'music:phase:2' && game.sound.stage === 2; game.act('music:try:overload_r'); return a && on() === 'music:phase:2' && game.sound.track === 'overload_r'; })); await p.evaluate(() => game.act('music:try:overload'));
 await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('[data-a="music:all"]').tap(); await p.waitForTimeout(200);
 ok('試聽 Boss 曲時換包、只留一首都不會出錯', await p.evaluate(() => { const s = game.data.settings; return game.sound.track === 'overload' && s.songs.length === 1 && s.songs[0] === 'noon'; })); await p.evaluate(() => game.act('close'));
 ok('Boss 曲版本跟著音樂包', await p.evaluate(() => { const S = game.data.settings, is = pack => { S.pack = pack; game.start(game.freeRef('cube', 0, 32, 5), true); return game.sound.track; }; const r = is('remix'), o = is('orig'); return r === o + '_r'; }));
-ok('Boss 曲六首都會出現，同一局固定', await p.evaluate(() => { const seen = new Set(); for (const n of [5, 6, 7, 8, 9, 10]) { const t = () => { game.start(game.freeRef('cube', 0, 32, n), true); return game.sound.track; }; const a = t(); if (a !== t()) return false; seen.add(a); } return seen.size === 6; }));
+ok('Boss 曲九首都會出現，同一局固定', await p.evaluate(() => { const seen = new Set(); for (const n of [5, 6, 7, 8, 9, 10, 11, 12, 13]) { const t = () => { game.start(game.freeRef('cube', 0, 32, n), true); return game.sound.track; }; const a = t(); if (a !== t()) return false; seen.add(a); } return seen.size === 9; }));
 await p.evaluate(() => game.act('look')); ok('外觀面板不再有配樂', await p.locator('.sheet [data-a^="song"]').count() === 0);
 { // 開場圖案會收掉；著色器開場後就全部編好，之後玩什麼都不該再編新的
   const q = require('./pace.cjs')(await c.newPage()); q.on('pageerror', e => errs.push(e.stack)); await q.goto(U); await q.waitForFunction(() => window.game?.stage.level); await q.waitForTimeout(3500);
