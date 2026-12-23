@@ -1,7 +1,7 @@
 # 重拍影片、動圖與主視覺
 
 ```sh
-node tools/film.cjs                # 全部重拍，成品直接寫進 docs/ 與 public/og.png
+node tools/film.cjs                # 全部重拍，成品直接寫進 docs/ 與 public/og.png（四核心約 17 分鐘）
 node tools/film.cjs wide           # 只拍橫式影片，連同封面
 node tools/film.cjs tall loops     # 只拍直式影片與動圖
 node tools/film.cjs art            # 只做主視覺與分享圖
