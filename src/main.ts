@@ -291,7 +291,7 @@ let demo = demoSpec(); prepare(demo);
 let mine = 0, doll = 0, alone = 0;
 const DOLLS = [0, 3, 2];
 function loadDemo(turn = 0, inner = 0) {
-  const r = inner ? null : homeRef(); if (r) { loadHeld(r, turn); return; }
+  const r = inner || titled ? null : homeRef(); if (r) { loadHeld(r, turn); return; }
   held = false;
   doll = inner; mine = 0; leaving = false; const n = DOLLS[inner];
   g = setup(freeRef('cube', 0), n ? generate({ ...demoSpec(), shape: { kind: 'box', a: n, b: n, c: n }, len: [2, n + 1], hard: 0.2 }) : take(demo), true); if (!n) prepare(demo = demoSpec());
@@ -319,6 +319,8 @@ function unpack(save: NonNullable<ReturnType<typeof saved>>) {
 }
 /** 首頁擺的是玩家沒解完的那一顆：不自己放箭，點它就接著玩 */
 let held = false;
+/** 標題的箭被點飛了：這次停在首頁期間改擺標題方塊，裡面那兩顆才有機會被發現；離開首頁再回來又是沒解完的那顆 */
+let titled = false;
 /** 首頁要擺哪一題：有沒解完的正方體就擺它；Boss、平面與圖形照舊用標題方塊 */
 const homeRef = () => { const r = resumable(); return r && (r.kind === 'cube' || r.kind === 'fold') && r.mods !== MOD.boss ? r : null; };
 const homeChapter = () => { const r = homeRef(); return r ? chapterOf(r) : Math.floor((data.next - 1) / CHAPTER); };
@@ -339,7 +341,7 @@ let stale = false;
 function goHome() {
   if (stale) { location.reload(); return; }
   const kept = homeRef(), stay = !!g && !!kept && onStage(kept, saved(kept.mode as SaveMode)!.gone);
-  leaving = true;
+  leaving = true; titled = false;
   homeDay = dayKey(); closeSheet(); setCoach(null); sound.clear(); bankRush(); rush = null; guest.leave(); snow($('#bg'), !S.calm); award(); fx.innerHTML = ''; calls.reset(); music.home(); back.setProgress(0.6); geo.setProgress(0.6);
   const r = resumable(), today = data.daily[dayKey()], k = streak();
   const mainRef = r ?? journeyRef(data.next);
@@ -1197,6 +1199,7 @@ ui.addEventListener('click', e => {
   sound.fly(++logoN, 4); a.classList.remove('nudge'); void a.getBoundingClientRect(); a.classList.add(logoN < 7 ? 'nudge' : 'away');
   if (logoN < 7) return;
   logoN = 0; data.stats.logo++; haptics.fly(6); award(); persist(); setTimeout(() => a.classList.remove('away'), 2600);
+  if (held && g.demo && ready()) { titled = true; void swap(loadDemo); }
 });
 ui.addEventListener('change', e => { if ((e.target as HTMLElement).dataset.r === 'sfx') sound.fly(1, 4); persist(); });
 addEventListener('popstate', () => {
