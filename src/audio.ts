@@ -11,14 +11,17 @@ import { SCORE } from './tracks/critical.ts';
 export const SONG_IDS = ['noon', 'soda', 'prism', 'edge', 'pixel', 'plane', 'skyline', 'drive', 'rain', 'shore', 'bazaar', 'wheat', 'orbit'] as const;
 export type SongId = (typeof SONG_IDS)[number];
 /** 只在 Boss 戰播，不進輪播 */
-export const BOSS_IDS = ['boss', 'whitenight', 'overload', 'lantern', 'abyss', 'masquerade', 'stampede', 'circuit', 'comet', 'critical'] as const;
+export const BOSS_IDS = ['boss', 'whitenight', 'overload', 'lantern', 'abyss', 'circuit', 'comet', 'critical'] as const;
 export type BossId = (typeof BOSS_IDS)[number];
+/** 封存的 Boss 曲：樂譜與 remix 都留著，但不播也不列在選單。放回 BOSS_IDS 就會回來 */
+export type ShelvedId = 'masquerade' | 'stampede';
 /** 只有原版的歌：離線做好的成品音檔，沒有 remix */
 export type TapeId = 'critical';
 export const hasRemix = <T extends string>(id: T): id is Exclude<T, TapeId> => id !== 'critical';
 /** Boss 戰的三個階段：外層、最後一層、核心 */
 export type Phase = 0 | 1 | 2;
-export type TrackId = SongId | BossId | `${Exclude<SongId | BossId, TapeId>}_r`; // remix 的代號是原曲加 _r
+type AnyId = SongId | BossId | ShelvedId;
+export type TrackId = AnyId | `${Exclude<AnyId, TapeId>}_r`; // remix 的代號是原曲加 _r
 /** 每小節：和弦、低音、旋律 [十六分音符位置, MIDI 音高] */
 interface Bar { c: number[]; b: number; m: [number, number][]; /** 後半小節換的和弦與低音 */ half?: { c: number[]; b: number } }
 /** 旋律處理：0 原樣、1 加和聲、2 休息（分散和弦接手）、3 低八度 */
@@ -749,7 +752,7 @@ export class Sound {
   /** Boss 曲目前要進的階段 */
   get stage() { return this.want; }
   // ── 核心戰：照譜面給的小節表播，不走 form ──
-  private script: { lead: Play[]; body: Play[]; from: number; at: number; /** 沒有聲音可對時，自己數 */ own: number } | null = null;
+  private script: { lead: Play[]; body: Play[]; from: number; at: number; /** 沒有聲音可對時，自己數 */ own: number; /** 上次看到音訊走到第幾格、那時的時刻、上次來問的時刻 */ seen?: number; moved?: number; asked?: number } | null = null;
   /** 從下一個小節線起重複播 lead；go 之後才進 body。body 播完又回到 lead */
   duel(lead: Play[], body: Play[]) {
     const S = this.song.steps, live = !!this.ctx && this.opened && (this.ctx as AudioContext).state === 'running';
@@ -761,11 +764,18 @@ export class Sound {
   /** 現在聽到第幾格：lead 從預備拍開頭算，body 從譜面開頭算（還沒 go 是負無限大） */
   place() {
     const q = this.script; if (!q) return { lead: 0, body: -Infinity };
-    const s = q.own ? (performance.now() - q.own) / 15000 * this.song.bpm : this.beats() * 4; return { lead: s - q.from, body: s - q.at };
+    const now = performance.now(); let s = q.own ? (now - q.own) / 15000 * this.song.bpm : this.beats() * 4;
+    if (!q.own) { // 聲音被系統打斷（切耳機、來電）時鐘就停在原地，譜面會永遠開不了頭：停超過四分之一秒就接過來自己數，pump 等聲音回來再接回去
+      if (s !== q.seen || now - q.asked! > 200) { q.seen = s; q.moved = now; } else if (now - q.moved! > 250) q.own = now - s * 15000 / this.song.bpm;
+      q.asked = now; if (q.own) s = (now - q.own) / 15000 * this.song.bpm;
+    }
+    return { lead: s - q.from, body: s - q.at };
   }
   /** 旋律是玩家打出來的：打中開到滿，漏掉就悶下去，直到下一次打中 */
   leadTo(v: number) { if (!this.ctx) return; const g = this.deck.lead.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(v, t, 0.012); }
   get tune(): Tune { return this.song; }
+  /** 正在照小節表播；換了歌就沒有了 */
+  get scripted() { return !!this.script; }
   private baths: [GainNode, GainNode][] = [];
   /** 沉到水裡、浮上來：愛心用完時配樂變悶，續玩時一下子變亮 */
   sink(on: boolean) {
@@ -828,6 +838,8 @@ export class Sound {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     if (until === undefined) { if (!this.opened || (this.ctx as AudioContext).state !== 'running') return; if (this.next < now - 0.3) this.next = now + 0.05; }
+    const q = this.script; if (q?.own && until === undefined) { // 聲音回來了：排程接到譜面現在的位置
+      const six = 15 / this.song.bpm, s = (performance.now() - q.own) / 1000 / six; this.step = Math.ceil(s + 0.05 / six); this.base = 0; this.next = now + (this.step - s) * six; q.own = 0; q.seen = undefined; }
     if (now < this.waitUntil) { this.next = Math.max(this.next, now + 0.08); return; }
     this.dying = this.dying.filter(d => { if (d.end > now) return true; d.out.disconnect(); d.rev.disconnect(); d.echo.disconnect(); return false; });
     while (this.chords.length > 1 && this.chords[1].t <= now) this.chords.shift();
@@ -854,7 +866,7 @@ export class Sound {
       const v = vols ? vols[ph] * (0.9 + this.intensity * 0.1) : vol[0] + (vol[1] - vol[0]) * x;
       for (const g of [d.out.gain, d.rev.gain]) g.setTargetAtTime(v * arc, t, s && !fresh ? 0.7 : 0.08);
     }
-    if (this.musicVol <= 0.001) { this.rewind(t); return; }
+    if (this.musicVol <= 0.001) { this.unreel(t); return; }
     if (!k && this.song.tape) this.roll(part * 8 + bar, t, six * steps);
     if (d.reel) return;
     const now = b.half && k >= steps / 2 ? { ...b, ...b.half } : b;
@@ -866,7 +878,7 @@ export class Sound {
     if (phases) {
       if (up2 && !fresh && !plan && k >= steps - 4) { this.bridge(q); return; }
       if (fresh && ph) this.land(q);
-      this[this.id.replace('_r', '') as BossId](q); return;
+      this[this.id.replace('_r', '') as BossId | ShelvedId](q); return;
     }
     if (this.id === 'home') this.noon(q, true); else this[this.id as SongId | `${SongId}_r`](q);
   }
@@ -883,11 +895,11 @@ export class Sound {
     } catch { /* 下載不到就一直用合成器 */ }
     this.threading = '';
   }
-  private rewind(t: number) { const r = this.deck.reel; if (!r) return; r.vol.forEach(g => { g.gain.setValueAtTime(1, t - 0.004); g.gain.linearRampToValueAtTime(0, t + 0.008); }); r.src.forEach(n => n.stop(t + 0.02)); this.deck.reel = undefined; }
+  private unreel(t: number) { const r = this.deck.reel; if (!r) return; r.vol.forEach(g => { g.gain.setValueAtTime(1, t - 0.004); g.gain.linearRampToValueAtTime(0, t + 0.008); }); r.src.forEach(n => n.stop(t + 0.02)); this.deck.reel = undefined; }
   private roll(bar: number, t: number, len: number) {
     const d = this.deck, r = d.reel, c = this.ctx!; if (!this.tape) return;
     if (r && r.bar === bar && Math.abs(r.at - t) < 0.01) { r.bar++; r.at = t + len; return; }
-    this.rewind(t); const at = Math.max(c.currentTime, bar ? t - 0.004 : t), vol = [this.gain(0, d.out), this.gain(0, d.lead)];
+    this.unreel(t); const at = Math.max(c.currentTime, bar ? t - 0.004 : t), vol = [this.gain(0, d.out), this.gain(0, d.lead)];
     const src = this.tape.map((b, i) => { const n = c.createBufferSource(); n.buffer = b; n.connect(vol[i]); vol[i].gain.setValueAtTime(0, at); vol[i].gain.linearRampToValueAtTime(1, at + 0.003); n.start(at, bar * len + at - t); return n; });
     d.reel = { src, vol, bar: bar + 1, at: t + len };
   }
@@ -1938,6 +1950,11 @@ export class Sound {
     this.run(t, kind === 'close' ? 0.08 : 0.12, seq);
   }
   private lastFly = -1;
+  /** 重來：放走的 n 支箭飛回來，撥音由高往低 */
+  rewind(n: number) {
+    if (!this.ok) return; const t = this.now, m = Math.min(n, 6), top = this.climb(n);
+    this.whoosh(t, 0.42, 0, 0.05); this.run(t + 0.04, 0.2, Array.from({ length: m }, (_, k): [number, number] => [Math.max(0, top - k), k * 0.05]), 0.6);
+  }
   /** 放箭：卡榫彈開、箭身「咚」一下、帶風飛走，再加上跟著連放往上爬的那個音。hot 是連擊層級 0..4，越高越亮、越厚 */
   fly(combo: number, long: number, pan = 0, t = this.ok ? this.now : 0, hot = 0) {
     if (!this.ok) return;

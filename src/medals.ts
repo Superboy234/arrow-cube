@@ -4,6 +4,7 @@ export interface Medal { id: string; icon: 'go' | 'star' | 'volley' | 'reverse' 
 const bits = (n: number) => { let k = 0; for (; n; n &= n - 1) k++; return k; };
 /** 名稱與說明在 i18n：a_<id>、a_<id>D */
 export const MEDALS: Medal[] = [
+  { id: 'free', icon: 'gold', goal: 1, now: d => d.seen.free ?? 0 }, // 放置遊戲的老梗：第一個升級不用錢，打開成就頁就送
   { id: 'first', icon: 'go', goal: 1, now: d => d.total }, { id: 'k1', icon: 'go', goal: 100, now: d => d.total }, { id: 'k2', icon: 'go', goal: 1000, now: d => d.total },
   { id: 'clean', icon: 'star', goal: 1, now: d => d.stats.flawless }, { id: 'clean10', icon: 'star', goal: 10, now: d => d.stats.flawless },
   { id: 'chain', icon: 'volley', goal: 8, now: d => d.stats.chain }, { id: 'chain2', icon: 'volley', goal: 15, now: d => d.stats.chain, tier: 2 },

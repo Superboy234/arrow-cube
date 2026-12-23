@@ -306,6 +306,8 @@ const rgb = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 
 const lum = (h: string) => { const [r, g, b] = rgb(h).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
 const CONTRAST = 4.75, FADE = .5, FRAME = 1000 / 30;
 
+/** 分兩格畫時，第一格畫下面多少：山、沙地、攤棚都在下半，比較花 */
+const CUT = .45;
 /** 解析度的檔位，從中間那檔起跳 */
 const STEPS = [.25, .35, .5, .75, 1];
 export class Backdrop {
@@ -366,10 +368,15 @@ export class Backdrop {
   }
 
   private init() {
-    const gl = this.gl!; this.ext = gl.getExtension('KHR_parallel_shader_compile');
+    const gl = this.gl!; this.job = null; this.ext = gl.getExtension('KHR_parallel_shader_compile');
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(0, 0, 0, 0);
+    // 拆兩格畫時暫存的那張，和把它貼上畫布的程式
+    const copy = gl.createProgram()!; for (const [type, src] of [[gl.VERTEX_SHADER, 'attribute vec2 a; varying vec2 v; void main(){ v = a * .5 + .5; gl_Position = vec4(a, 0., 1.); }'], [gl.FRAGMENT_SHADER, 'precision highp float; varying vec2 v; uniform sampler2D t; void main(){ gl_FragColor = vec4(texture2D(t, v).rgb, 1.); }']] as const) { const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(copy, s); }
+    gl.bindAttribLocation(copy, 0, 'a'); gl.linkProgram(copy); const tex = gl.createTexture()!, fb = gl.createFramebuffer()!; gl.bindTexture(gl.TEXTURE_2D, tex);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    this.pad = { fb, tex, copy, w: 0, h: 0 };
   }
   /** 第一次用到才編譯；支援平行編譯時不卡主執行緒 */
   private ready(id: string): Prog | null {
@@ -390,6 +397,21 @@ export class Backdrop {
     q.ok = true; return q;
   }
 
+  /** 畫到一半的那一張用到的程式。uniform 留在各自的程式裡，兩半看到的是同一瞬間 */
+  private job: WebGLProgram[] | null = null;
+  private pad: { fb: WebGLFramebuffer; tex: WebGLTexture; copy: WebGLProgram; w: number; h: number } | null = null;
+  /** 動起來時，一張背景拆成上下兩半分在兩格算，忙的那格才不會特別重；湊齊了才一次換上去，不會看到接縫 */
+  private half(q: Prog) {
+    const gl = this.gl!, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, y = Math.round(h * CUT), first = !this.job;
+    const d = this.pad!; if (d.w !== w || d.h !== h) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); d.w = w; d.h = h; }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, d.fb); if (first) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, d.tex, 0);
+    gl.viewport(0, 0, w, h); if (first) gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, first ? 0 : y, w, first ? y : h - y);
+    if (first) this.job = this.layers(q); else for (const p of this.job!) { gl.useProgram(p); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+    gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (first) { gl.flush(); return; } // 現在就送出去，不然瀏覽器會把兩半湊在一起算
+    this.job = null; gl.useProgram(d.copy); gl.drawArrays(gl.TRIANGLES, 0, 3); this.canvas.style.opacity = '';
+  }
+
   private get still() { return this.calm || this.paused || this.stuck; }
   private touch() { this.dirty = true; if (this.gl && !this.raf) { this.prev = 0; this.raf = 1; } }
   /** 由主迴圈呼叫，同一格只送一次畫面；idle 是靜止時一秒三十格 */
@@ -398,18 +420,19 @@ export class Backdrop {
     if (this.still && !this.dirty) return;
     this.raf = 1;
     if (this.prev && !this.still) { const d = now - this.prev; if (!idle || d >= 40) this.measure(d, now); } this.prev = now;
+    if (this.job && !this.still) { this.half(this.progs.get(this.cur!.id)!); return; } // 上一格畫了一半，補完
     if (now - this.last < FRAME - 5 || !this.cur) return;
     const q = this.ready(this.cur.id); if (!q) return;
-    const dt = Math.min(.1, (now - this.last) / 1000); this.last = now; this.step(dt); this.dirty = false; this.draw(q);
+    const dt = Math.min(.1, (now - this.last) / 1000); this.last = now; this.step(dt); this.dirty = false; if (idle || this.still) this.draw(q); else this.half(q);
   };
-  private best = 99; private was = 0; private free = 0; private hold = 0; private up = 0; private wait = 2e4; private eco = false; private stuck = false;
+  private best = 99; private was = 0; private free = 0; private hold = 0; private vain = 0; private up = 0; private wait = 2e4; private eco = false; private stuck = false;
   /** 剛換關的三秒在準備盤面，掉格不算背景的 */
   fresh() { this.free = performance.now() + 3000; this.slow = this.count = this.was = 0; }
   /** 每 50 格看一次平均：跑得順就升一檔，變慢就退一檔、過一陣子再試；降了沒有變快代表不是背景的錯，還回去。降到底還是慢就停成靜止畫面，半分鐘後再試 */
   private measure(d: number, now: number) {
     if (d > 500 || now < this.free) return; this.slow += Math.min(d, 90); if (++this.count < 50) return; // 夾住單次的大卡頓，免得一格就拖垮平均
     const avg = this.slow / this.count, was = this.was, base = this.at <= 2; this.slow = this.count = this.was = 0; this.best = Math.min(this.best, avg);
-    if (was && avg > was * .85) { this.hold = this.up = now + 6e4; this.go(this.at + 1); return; }
+    if (was && avg > was * .85) { this.hold = this.up = now + 6e4 * 4 ** Math.min(2, this.vain++); this.go(this.at + 1); return; }
     if (base ? avg >= 25 : avg > Math.min(18.5, this.best * 1.35 + 2) && avg > this.best * 1.1 + .4) { // 底線是 60 fps；跟這台裝置最順的時候比，才不會怪到只有 30 Hz 的螢幕
       if (base && now < this.hold) return;
       if (!this.at) { if (avg > 70) { this.stuck = true; setTimeout(() => { this.stuck = false; this.fresh(); this.touch(); }, 3e4); } return; }
@@ -429,10 +452,12 @@ export class Backdrop {
     this.hit *= Math.exp(-dt * 4.5); if (this.hit < .004) this.hit = 0; this.face = Math.min(1, this.face + dt / .95); this.winT += dt;
     for (const r of this.rings) r.t += dt; this.rings = this.rings.filter(r => r.t < 2.2);
   }
-  private draw(q: Prog) {
-    const gl = this.gl!; gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  private draw(q: Prog) { const gl = this.gl!; this.job = null; gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.clear(gl.COLOR_BUFFER_BIT); this.layers(q); this.canvas.style.opacity = ''; }
+  /** 換主題時兩張疊著淡過去；回傳用到的程式 */
+  private layers(q: Prog) {
     const f = this.fade * this.fade * (3 - 2 * this.fade), o = this.old && this.ready(this.old.id);
-    if (o && f < 1) this.pass(o, this.old!, 1); this.pass(q, this.cur!, o ? f : 1); this.canvas.style.opacity = '';
+    if (o && f < 1) { this.pass(o, this.old!, 1); this.pass(q, this.cur!, f); return [o.p, q.p]; }
+    this.pass(q, this.cur!, 1); return [q.p];
   }
   private pass({ p, u }: Prog, l: Look, a: number) {
     const gl = this.gl!, w = this.winT, s = this.h; gl.useProgram(p);

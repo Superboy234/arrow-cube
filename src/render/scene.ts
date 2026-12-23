@@ -12,6 +12,8 @@ import { SKINS, type Skin } from '../skins.ts';
 import { Track, EDGE, TURN, type Frame } from './track.ts';
 import { Arrows, COLOR_OUT, TIP, TAIL } from './arrows.ts';
 
+/** 重來時箭飛回來：每支 T_BACK 秒，全部 REWIND 秒內到齊 */
+const T_BACK = 0.34, REWIND = 0.6;
 const PULL = 0.16, T_PULL = 0.06, V0 = 12, ACC = 150, VMAX = 50; // 起飛：先往後縮，再加速到上限（格/秒）
 const GLIDE = 3.6, SLOW = 0.7; // 放手滑行的衰減率；打爆核心後慢動作幾秒
 const T_FLIP = 0.26, T_LOCK = 0.55, T_BLOCK = 0.62;
@@ -30,7 +32,7 @@ function when(d: number) {
   return b;
 }
 
-type Mode = 'rest' | 'wait' | 'flip' | 'fly' | 'bump' | 'gone' | 'intro';
+type Mode = 'rest' | 'wait' | 'flip' | 'fly' | 'bump' | 'gone' | 'intro' | 'back';
 interface Item {
   track: Track; mode: Mode; t: number; delay: number;
   hitAt: number; hitDone: boolean; by: number; exited: boolean; streak: number; back?: { dir: number; ray: number[] };
@@ -40,6 +42,8 @@ interface Item {
   jolt: number; push: V3; wall?: V3;
   /** 後座力給過了 */
   kicked?: boolean;
+  /** 掉過頭才飛走的；重來時從多遠的地方飛回來 */
+  turned?: boolean; from?: number;
 }
 
 // 半透明外殼：箭先畫，外殼再蓋上去，所以背面的箭會隔著一層透出來；
@@ -51,17 +55,22 @@ const DITHER = 'gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.x
 /** 場景的燈；內外層外殼、底板與格片共用同一份，換主題只改這裡 */
 const rig = { uLight: { value: new Vector3() }, uLit: { value: new Vector3() }, uShade: { value: new Vector3() }, uSky: { value: new Color() }, uGround: { value: new Color() }, uLine: { value: new Color() }, uLineK: { value: 0 }, uTube: { value: new Color() } };
 const RIG = 'uniform vec3 uLight; uniform vec3 uLit; uniform vec3 uShade; uniform vec3 uSky; uniform vec3 uGround; uniform vec3 uLine; uniform float uLineK; uniform vec3 uTube;';
+/** 外殼的圓角分幾段；一面有幾個頂點 */
+const SHELL = 6, SIDE_N = (SHELL * 2 + 1) ** 2 * 6;
 const boxMat = () => new ShaderMaterial({
   transparent: true, depthWrite: true,
   uniforms: { ...rig, uCol: { value: new Color() }, uAlpha: { value: 0.86 }, uGone: { value: [0, 0, 0, 0, 0, 0] }, uEdge: { value: 0 }, uCrack: { value: 0 }, uHit: { value: 0 }, uGuard: { value: 0 }, uBad: { value: new Color() }, uSweep: { value: [0, 0, 0, 0, 0, 0] }, uOpen: { value: [0, 0, 0, 0, 0, 0] }, uHot: { value: new Color() }, uHalf: { value: 1 } },
+  // 每面的三角形連號，所以頂點的編號就知道是哪一面；打掉的面在這裡整面收掉，片段不用再判斷
   vertexShader: /* glsl */`
-    uniform float uHalf; varying vec3 vN; varying vec3 vO; varying vec3 vP; varying vec3 vM; varying vec3 vB; varying vec3 vD; varying vec2 vQ;
+    uniform float uHalf; uniform float uGone[6]; uniform float uSweep[6]; uniform float uOpen[6]; flat varying int vF; flat varying vec2 vW;
+    varying vec3 vO; varying vec3 vP; varying vec3 vN; varying vec3 vM; varying vec3 vB; varying vec3 vD; varying vec2 vQ;
     void main(){
+      int f = gl_VertexID / ${SIDE_N}; vF = f; vW = vec2(uSweep[f], uOpen[f]);
       vO = normal; vP = position; vN = normalize(normalMatrix * normal);
       vec3 q = position / uHalf; vB = normalMatrix * (normal + 0.20 * (q - normal * dot(q, normal))); // 當作面微微鼓起，明暗才會在面內走動
       vec4 mv = modelViewMatrix * vec4(position, 1.0); vM = mv.xyz; float k = length(modelViewMatrix[0].xyz);
       vD = position + transpose(mat3(modelViewMatrix)) * modelViewMatrix[3].xyz / (k * k);           // 物件座標裡從鏡頭看過來的方向
-      vQ = (mv.xy - modelViewMatrix[3].xy) / (k * uHalf); gl_Position = projectionMatrix * mv;
+      vQ = (mv.xy - modelViewMatrix[3].xy) / (k * uHalf); gl_Position = uGone[f] > 0.5 ? vec4(0.0, 0.0, 9.0, 1.0) : projectionMatrix * mv;
     }`,
   fragmentShader: /* glsl */`
     // 裂痕：三維的細胞邊界，跨過稜線也接得起來；uCrack 越大露出越多、越寬
@@ -69,16 +78,15 @@ const boxMat = () => new ShaderMaterial({
     float crack(vec3 p, float k){ vec3 i = floor(p), f = fract(p); float a = 9.0, b = 9.0; vec3 id = vec3(0.0);
       for (int x = -1; x < 2; x++) for (int y = -1; y < 2; y++) for (int z = -1; z < 2; z++) { vec3 g = vec3(float(x), float(y), float(z)), h = h3(i + g); vec3 r = g + h - f; float d = dot(r, r); if (d < a) { b = a; a = d; id = h; } else if (d < b) b = d; }
       float e = sqrt(b) - sqrt(a), w = 0.012 + 0.05 * k * k; return smoothstep(w + fwidth(e), w * 0.4, e) * smoothstep(id.x - 0.02, id.x + 0.1, k * 1.12); }
-    ${RIG} uniform vec3 uCol; uniform float uAlpha; uniform float uEdge; uniform float uCrack; uniform float uHit; uniform float uGuard; uniform vec3 uBad; uniform float uGone[6]; uniform float uSweep[6]; uniform float uOpen[6]; uniform vec3 uHot; uniform float uHalf;
+    ${RIG} uniform vec3 uCol; uniform float uAlpha; uniform float uEdge; uniform float uCrack; uniform float uHit; uniform float uGuard; uniform vec3 uBad; flat varying int vF; flat varying vec2 vW; uniform vec3 uHot; uniform float uHalf;
     varying vec3 vN; varying vec3 vO; varying vec3 vP; varying vec3 vM; varying vec3 vB; varying vec3 vD; varying vec2 vQ;
     void main(){
-      vec3 w = abs(vO); int f = w.x > w.y && w.x > w.z ? (vO.x > 0. ? 0 : 1) : w.y > w.z ? (vO.y > 0. ? 2 : 3) : (vO.z > 0. ? 4 : 5);
-      float t = 0.0, open = 0.0; for (int i = 0; i < 6; i++) if (i == f) { if (uGone[i] > 0.5) discard; t = uSweep[i]; open = uOpen[i]; }
+      vec3 w = abs(vO); int f = vF; float t = vW.x, open = vW.y;
       if (!gl_FrontFacing) { gl_FragColor = vec4(uCol * 0.55 + uHot * uEdge * 0.05, 0.62);${COLOR_OUT} return; } // 外殼內壁
       vec3 p = vP / uHalf; vec2 q = f < 2 ? p.zy : f < 4 ? vec2(p.x, -p.z) : p.xy;
       float m = max(abs(q.x), abs(q.y));
       vec3 n = normalize(vN), b = normalize(vB), V = normalize(-vM); float d = dot(n, uLight), nv = clamp(dot(n, V), 0.0, 1.0);
-      float fres = pow(1.0 - nv, 3.0), rimE = smoothstep(0.86, 1.0, m), flat_ = max(w.x, max(w.y, w.z)); // flat_：1 是平面、0.707 是圓角正中央
+      float fres = (1.0 - nv) * (1.0 - nv) * (1.0 - nv), rimE = smoothstep(0.86, 1.0, m), flat_ = max(w.x, max(w.y, w.z)); // flat_：1 是平面、0.707 是圓角正中央
       // 玻璃磚：三階明暗、上下環境光、斜向的反光，再加上看得到的背後稜線
       vec3 c = uCol * mix(uShade, uLit, smoothstep(-0.62, 0.95, dot(b, uLight)));
       c += mix(uGround, uSky, smoothstep(-0.75, 0.75, reflect(-V, b).y)) * (0.055 + 0.30 * fres);
@@ -89,12 +97,15 @@ const boxMat = () => new ShaderMaterial({
       c += uCol * rimE * 0.14;
       c = mix(c, uLine, smoothstep(0.90, 0.735, flat_) * mix(0.18, 1.0, smoothstep(-0.5, 0.95, d)) * uLineK);
       // 清空一面：光從中心往外盪開，稜線跟著亮一下，之後這面留得更透
-      float band = t > 0.0 ? exp(-pow((length(q) - t * 1.9) * 3.4, 2.0)) * (1.0 - t * 0.5) + (1.0 - t) * (1.0 - t) * 0.25 : 0.0;
-      // 連擊：稜線中央一條白熱的芯，往面內漸淡
-      float ek = max(uEdge, t > 0.0 ? sin(t * 3.14159) * 0.6 : 0.0);
-      float add = clamp(band * 0.62 + ek * (pow(smoothstep(0.52, 1.0, m), 2.6) * 0.50 + smoothstep(0.96, 0.74, flat_) * 0.55), 0.0, 0.92);
-      if (uCrack > 0.0) add = max(add, crack(vP * 1.05 + 5.3, uCrack) * 0.95);
-      c = mix(mix(c, uHot, add), uTube, smoothstep(0.86, 0.72, flat_) * ek * 0.85);
+      float add = 0.0;
+      if (t > 0.0 || uEdge > 0.0 || uCrack > 0.0) {
+        float band = t > 0.0 ? exp(-pow((length(q) - t * 1.9) * 3.4, 2.0)) * (1.0 - t * 0.5) + (1.0 - t) * (1.0 - t) * 0.25 : 0.0;
+        // 連擊：稜線中央一條白熱的芯，往面內漸淡
+        float ek = max(uEdge, t > 0.0 ? sin(t * 3.14159) * 0.6 : 0.0);
+        add = clamp(band * 0.62 + ek * (pow(smoothstep(0.52, 1.0, m), 2.6) * 0.50 + smoothstep(0.96, 0.74, flat_) * 0.55), 0.0, 0.92);
+        if (uCrack > 0.0) add = max(add, crack(vP * 1.05 + 5.3, uCrack) * 0.95);
+        c = mix(mix(c, uHot, add), uTube, smoothstep(0.86, 0.72, flat_) * ek * 0.85);
+      }
       // 護盾：整顆罩上警戒色，邊緣最亮；挨打：閃一下白
       float gd = uGuard * clamp(0.15 + fres * 0.45 + smoothstep(0.62, 0.98, m) * 0.85, 0.0, 1.0);
       gl_FragColor = vec4(mix(mix(c, uBad, gd), vec3(1.0), uHit * 0.62), min(1.0, uAlpha - open * 0.13 + rimE * open * 0.12 + fres * 0.1 + add * 0.2 + uHit * 0.2));${COLOR_OUT}
@@ -146,6 +157,9 @@ const plateMat = () => new ShaderMaterial({
 });
 
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Q = new Quaternion(), MAXP = 1.35, WHITE = new Color('#ffffff');
+
+/** 只上傳前 n 個數字；後面的這一格不會畫到 */
+const send = (n: number, ...l: BufferAttribute[]) => { for (const a of l) { a.clearUpdateRanges(); a.addUpdateRange(0, n); a.needsUpdate = true; } };
 
 /** 翻稜磚的長（跨稜方向）與寬 */
 const FOLD_L = 1, FOLD_W = 0.8;
@@ -222,7 +236,7 @@ function tileMesh(t: Topo, folds: Fold[], bends: Map<number, Set<number>>, sizes
 }
 const tileMat = () => new ShaderMaterial({
     side: DoubleSide, transparent: true, depthWrite: false, uniforms: { uLo: { value: new Color() }, uHi: { value: new Color() }, uOn: { value: new Color() }, uSel: { value: -9 }, uTime: { value: 0 }, uInk: { value: new Color() }, uBorn: { value: -9 }, uPop: { value: 1 } },
-    vertexShader: 'attribute vec4 aCut; varying vec4 vC; attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; uniform float uBorn; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vC = aCut; vK = step(-0.5, aId); float q = uTime - uBorn - 0.5 - fract(aId * 0.618) * 0.4; vS = max(1.0 - step(0.5, abs(aId - uSel)), smoothstep(0.0, 0.1, q) * (1.0 - smoothstep(0.14, 0.55, q))); vA = 1.0 - smoothstep(0.0, 0.35, uTime - aOut); gl_Position = projectionMatrix * mv; }',
+    vertexShader: 'attribute vec4 aCut; varying vec4 vC; attribute vec2 aOut; attribute float aId; uniform float uTime; uniform float uSel; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS; varying float vF; uniform float uBorn; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = dot(normalize(mat3(modelViewMatrix) * normal), normalize(-mv.xyz)); vU = uv; vC = aCut; vK = step(-0.5, aId); float q = uTime - uBorn - 0.5 - fract(aId * 0.618) * 0.4; vS = max(1.0 - step(0.5, abs(aId - uSel)), smoothstep(0.0, 0.1, q) * (1.0 - smoothstep(0.14, 0.55, q))); vA = mix(1.0 - smoothstep(0.0, 0.35, uTime - aOut), smoothstep(0.0, 0.35, uTime + aOut + 100.0), step(aOut, vec2(-50.0))); gl_Position = projectionMatrix * mv; }',
     fragmentShader: /* glsl */`varying vec4 vC; varying float vF; uniform float uPop; uniform vec3 uLo; uniform vec3 uHi; uniform vec3 uOn; uniform vec3 uInk; varying vec2 vU; varying vec2 vA; varying float vK; varying float vS;
       float cov(float d){ float w = fwidth(d) * 0.75 + 0.002; return 1.0 - smoothstep(-w, w, d); }
       float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
@@ -250,7 +264,7 @@ const tileMat = () => new ShaderMaterial({
 
 /** 外殼的幾何依邊長共用，換關不必重建 */
 const shells = new Map<string, BufferGeometry>();
-const shell = (a: number, b = a, c = a) => { const k = `${a},${b},${c}`; let g = shells.get(k); if (!g) shells.set(k, g = new RoundedBoxGeometry(a, b, c, 6, EDGE)); return g; };
+const shell = (a: number, b = a, c = a) => { const k = `${a},${b},${c}`; let g = shells.get(k); if (!g) shells.set(k, g = new RoundedBoxGeometry(a, b, c, SHELL, EDGE)); return g; };
 
 // ── 粒子：柔邊光點與拉長的火花，兩種共用一批 ──
 const PMAX = 360;
@@ -296,7 +310,7 @@ class Bits {
       this.aC.setXYZW(i, b.c.r, b.c.g, b.c.b, b.t < 0 ? 0 : b.shard ? 1 : b.a * (1 - u) ** 1.4 * Math.min(1, u * 12 + 0.3));
     });
     this.g.instanceCount = this.list.length; this.mesh.visible = this.list.length > 0;
-    this.aP.needsUpdate = this.aV.needsUpdate = this.aC.needsUpdate = true;
+    if (this.list.length) send(this.list.length * 4, this.aP, this.aV, this.aC);
   }
 }
 
@@ -447,7 +461,7 @@ class Core {
       return;
     }
     const u = this.u, goal = 1.25 * (1 - 0.62 * this.squeeze); if (this.squeeze) this.t = 0;
-    this.sizeV += ((goal - this.size) * 90 - this.sizeV * (calm ? 19 : 9)) * dt; this.size += this.sizeV * dt;
+    this.sizeV += ((goal - this.size) * 90 - this.sizeV * (calm ? 19 : 9)) * dt; if (this.awake && !this.squeeze && this.size < 0.9 && this.sizeV < 0) this.sizeV = 0; this.size += this.sizeV * dt; // 連續挨打又掉幀時，不能一路縮成一點
     this.group.scale.setScalar(this.size * (calm ? 1 : 1 + Math.sin(this.t * 3.2) * 0.025));
     if (!calm) { this.group.rotation.y += dt * (0.7 + this.gapT * 3 + this.squeeze * 16); this.group.rotation.x += dt * 0.35; }
     u.uGap.value += (this.gapT - u.uGap.value) * (1 - Math.exp(-dt * 12)); u.uFlash.value *= Math.exp(-dt * 5); u.uAwake.value += (1 - u.uAwake.value) * (1 - Math.exp(-dt * 4));
@@ -520,7 +534,7 @@ class Trails {
   }
   end() {
     this.g.setDrawRange(0, this.n * (TN - 1) * 6); this.mesh.visible = this.n > 0;
-    if (this.n) this.aP.needsUpdate = this.aC.needsUpdate = true;
+    if (this.n) { send(this.n * TN * 6, this.aP); send(this.n * TN * 8, this.aC); }
   }
 }
 
@@ -528,7 +542,7 @@ export interface SceneEvents { onExit(i: number, at: V3, heat: number): void; on
 export interface LaunchOpts { back?: { dir: number; ray: number[] }; delay?: number; streak?: number }
 
 /** 還留在盤面上、可以點選的箭 */
-const onBoard = (it: Item) => it.mode === 'rest' || it.mode === 'bump' || it.mode === 'intro';
+const onBoard = (it: Item) => it.mode === 'rest' || it.mode === 'bump' || it.mode === 'intro' || it.mode === 'back';
 
 const GOLD = '#ffb81f';
 const SIDES = ['top', 'bottom', 'left', 'right'] as const;
@@ -894,6 +908,25 @@ export class Stage {
     grown.forEach((i, k) => { const it = this.items[i]; it.mode = 'intro'; it.t = 0; it.delay = 0.05 + k * 0.045; });
     this.hitV = 0.5; this.edge = 0.8; this.punchV += 2.4; this.poke(2);
   }
+  /** 同一題重來：放走的箭沿原路滑回來，order 裡排前面的先到，REWIND 秒內全部歸位。視角與取景留在原地；square 時順便轉回正面 */
+  rewind(level: Level, order: number[], square: boolean) {
+    const { yaw, pitch, viewT, zoom, panX, panY, side, edge } = this, was = this.items, open = [...this.bMat.uniforms.uOpen.value as number[]];
+    this.load(level, new Set(), false);
+    Object.assign(this, { yaw, pitch, viewT, zoom, panX, panY, side }); this.orient(); this.bMat.uniforms.uOpen.value = open; this.bMat.uniforms.uEdge.value = this.edge = edge;
+    if (square) this.home();
+    order.forEach((i, k) => {
+      const it = this.items[i], o = was[i], far = it.track.exit + 12, back = o.turned || !!o.back, air = o.mode === 'fly' || o.mode === 'wait';
+      // 還在飛的從當下的位置折回來；掉頭走的不是從箭頭那邊離開，就在原地長回來
+      it.mode = back ? 'intro' : 'back'; it.t = 0; it.delay = air ? 0 : k / order.length * (REWIND - T_BACK); it.from = air ? o.mode === 'fly' ? Math.min(far, Math.max(0, travel(o.t))) : 0 : far;
+      if (!back) for (const c of level.arrows[i].cells) this.show.setX(this.dotOf.get(c)!, -9);
+    });
+    // 收掉的路標跟著浮回來
+    if (this.tiles) {
+      const all = new Set(order), at = this.tiles.geometry.getAttribute('aOut') as BufferAttribute, ids = this.tiles.geometry.getAttribute('aId'), born = -100 - this.clock, lost = (u: Set<number>) => u.size > 0 && [...u].every(i => all.has(i));
+      for (let v = 0; v < ids.count; v++) { const k = ids.getX(v); if (k > BEND) this.folds[k]?.users.forEach((u, n) => { if (lost(u)) at.setComponent(v, n, born); }); else if (lost(this.bends.get(BEND - k) ?? new Set())) at.setXY(v, born, born); }
+    }
+    this.poke(1.5);
+  }
   /** 這幾支箭的路變了：抖一下、亮一下 */
   stir(ids: number[]) { for (const i of ids) { this.items[i].shake = 1; this.items[i].flash = 1; this.items[i].dirty = true; } this.poke(1.2); }
 
@@ -938,7 +971,7 @@ export class Stage {
   sense = 1; glide = true;
   private quality: 'auto' | 'save' | 'max' = 'auto';
   setGlass(a: number) { this.glass = a; this.haze(); this.poke(); }
-  setQuality(q: 'auto' | 'save' | 'max') { if (q === this.quality) return; this.quality = q; this.until = 0; this.need = 8; this.trial = 0; this.slow = this.good = 0; if (this.W) this.resize(); }
+  setQuality(q: 'auto' | 'save' | 'max') { if (q === this.quality) return; this.quality = q; this.until = this.fails = 0; this.need = 8; this.trial = 0; this.slow = this.good = 0; if (this.W) this.resize(); }
   /** first：剛超過拖曳門檻的那一段，分幾格補上，才不會突然跳一下 */
   drag(dx: number, dy: number, first = false) {
     this.viewT = null; this.autoSpin = 0; this.velX = this.velY = 0;
@@ -1401,13 +1434,18 @@ export class Stage {
         const u = Math.min(1, Math.max(0, (it.t - it.delay) * this.pace / 0.42)), e = 1 - (1 - u) ** 3;
         scale = Math.max(0.001, e * (1 + 0.18 * Math.sin(u * Math.PI)));
         if (u >= 1) it.mode = 'rest';
+      } else if (it.mode === 'back') {
+        busy = true; it.t += dt; if (it.t < it.delay) continue; // 還沒輪到的在畫面外
+        const u = Math.min(1, (it.t - it.delay) / T_BACK); it.dirty = true;
+        shift = it.from! * (1 - u) ** 3 - (u > 0.8 ? PULL * Math.sin((u - 0.8) * 5 * Math.PI) : 0);
+        if (u >= 1) { it.mode = 'rest'; shift = 0; for (const c of this.level.arrows[i].cells) this.show.setX(this.dotOf.get(c)!, 1e9); this.show.needsUpdate = true; }
       } else if (it.mode === 'wait') {
         busy = true; it.t += dt;
         if (it.t >= it.delay) { it.t -= it.delay; if (it.back) it.mode = 'flip'; else this.liftoff(i); }
       } else if (it.mode === 'flip') {
         it.t += dt; it.dirty = true;
         const u = Math.min(1, it.t / T_FLIP);
-        if (u >= 0.5 && it.back) { it.track = new Track(this.level!.topo, [...this.level!.arrows[i].cells].reverse(), it.back.dir, it.back.ray); this.arrows.lay(i, it.track); it.back = undefined; }
+        if (u >= 0.5 && it.back) { it.track = new Track(this.level!.topo, [...this.level!.arrows[i].cells].reverse(), it.back.dir, it.back.ray); this.arrows.lay(i, it.track); it.back = undefined; it.turned = true; }
         const v = Math.abs(u * 2 - 1); it.head = Math.max(0.001, u < 0.5 ? v * v : v * (1 + 0.5 * (1 - v)));
         if (u >= 1) { it.head = 1; it.t = 0; this.liftoff(i); }
       }
@@ -1495,7 +1533,7 @@ export class Stage {
     return on;
   }
 
-  private settle = 0; private until = 0; private good = 0; private need = 8;
+  private settle = 0; private until = 0; private good = 0; private need = 8; /** 連續幾次降了也沒變快 */ private fails = 0;
   /** 現在的解析度倍率，給 FPS 顯示用 */
   get res() { return this.dpr; }
   /** 底線是 60 fps。slow 累計比 57 fps 多花掉的時間：背景先讓，還不夠才分兩段降到七成；順了 need 秒升一段，撐不住就隔三倍久再試。wall 是真實經過的秒數 */
@@ -1505,14 +1543,14 @@ export class Stage {
     const full = this.fullDpr(), step = [full, full * 0.84, full * 0.7].map((v, i) => (i && v < 1.1 ? 1 : v)), at = step.findIndex(v => v <= this.dpr + 0.01), set = (i: number) => { this.dpr = step[i]; this.slow = this.good = 0; this.applySize(); };
     const next = step.findIndex(v => v < this.dpr - 0.01);
     if (this.trial > 0) {
-      // 降一段沒變快可能只是還跨不過螢幕更新的門檻，再降一段看看；到底了還是沒用（省電模式、30 Hz），就把畫質還回去，一分鐘內不再試
-      if (--this.trial === 0 && this.dtAvg > this.dtWas * 0.93) { if (next > 0) { this.trial = 90; set(next); } else { this.until = now + 6e4; set(0); } }
+      // 降一段沒變快可能只是還跨不過螢幕更新的門檻，再降一段看看；到底了還是沒用（省電模式、30 Hz），就把畫質還回去；先隔一分鐘再試，還是沒用就隔四分鐘、十六分鐘，免得一直來回跳
+      if (--this.trial === 0 && this.dtAvg > this.dtWas * 0.93) { if (next > 0) { this.trial = 90; set(next); } else { this.until = now + 6e4 * 4 ** Math.min(2, this.fails++); set(0); } }
       return;
     }
     const lost = Math.min(0.05, Math.max(0, wall - 1 / 57)); this.slow = Math.max(0, this.slow + lost - wall * 0.05);
     this.good = lost > 0.004 ? Math.max(0, this.good - wall * 4) : this.good + wall;
-    if (at > 0 && this.good > this.need) { this.need = Math.min(120, this.need * 3); set(at - 1); return; }
-    if (at <= 0 && this.good > 60) this.need = 8;
+    if (at > 0 && this.good > this.need) { this.need = Math.min(600, this.need * 3); set(at - 1); return; }
+    if (at <= 0 && this.good > 60) { this.need = 8; this.fails = 0; }
     if (now < this.until) { this.slow = 0; return; }
     if (this.slow > 0.15 && this.relief()) this.slow = 0;
     if (this.slow > 0.4 && next > 0) { this.dtWas = this.dtAvg; this.trial = 90; set(next); }

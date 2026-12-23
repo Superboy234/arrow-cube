@@ -24,9 +24,10 @@ export class Callouts {
   /** 大字：短暫出現，次數在 keep 之內會一直往上疊；給 n 就用外面算好的次數 */
   big(key: string, text: string, { ms = 1100, keep = 15000, steps }: Say = {}, n?: number) {
     const now = performance.now(), b = this.bigs.get(key); n ??= b && now - b.at < keep ? b.n + 1 : 1; this.bigs.set(key, { n, at: now }); const k = heat(n, steps);
-    let e = this.stage.querySelector<HTMLElement>(`.big[data-k="${key}"]`); const more = !!e; if (!e) { this.stage.querySelectorAll('.big').forEach(x => x.remove()); e = document.createElement('div'); e.className = 'big'; e.dataset.k = key; this.stage.append(e); }
+    // 每次換一個新元素，動畫自然從頭播；以前靠讀 offsetWidth 重播，每打中一個音就逼瀏覽器當場排版一次
+    const old = this.stage.querySelector<HTMLElement>(`.big[data-k="${key}"]`), e = document.createElement('div'); e.className = old ? 'big more' : 'big'; e.dataset.k = key; e.style.animationDuration = `${ms}ms`;
     e.innerHTML = `<span class="fx${k}" data-t=""></span>${n > 1 ? `<b class="fx${k}">×${n}</b>` : ''}`; const s = e.querySelector('span')!; s.textContent = s.dataset.t = text;
-    e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; e.classList.toggle('more', more); e.style.animationDuration = `${ms}ms`; clearTimeout(+(e.dataset.x ?? 0)); e.dataset.x = String(setTimeout(() => e!.remove(), ms)); return n;
+    this.stage.querySelectorAll('.big').forEach(x => x.remove()); this.stage.append(e); setTimeout(() => e.remove(), ms); return n;
   }
   reset(key?: string) { if (key) { this.bigs.delete(key); return; } this.bigs.clear(); for (const k of [...this.notes.keys()]) this.drop(k); this.stage.querySelectorAll('.big').forEach(x => x.remove()); }
 }
