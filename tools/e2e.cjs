@@ -26,6 +26,10 @@ ok('提示指向可走的箭', await p.evaluate(() => game.isFree(game.stage.hin
 // 換關瞬間的碰撞不得扣到新關
 await p.evaluate(() => { const g = game.g; for (let i = 0; i < g.level.arrows.length; i++) if (!g.gone.has(i) && !g.failed.has(i) && !game.locked(i) && g.level.arrows[i].link < 0 && game.blocker(i)) { game.tap(i); break; } game.start(game.journeyRef(3), true); }); await p.waitForTimeout(1500);
 ok('換關不連坐', await p.evaluate(() => game.g.hearts === 3 && game.g.failed.size === 0));
+// 淡出期間畫面上還是上一關，按提示或選箭都不能出錯
+ok('換關淡出時按提示沒事', await p.evaluate(async () => { game.start(game.freeRef('cube', 0, 0, 5), true); if (game.ready()) return false; game.act('hint'); for (const code of ['KeyD', 'Space']) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', code, bubbles: true })); const quiet = game.g.hints === 0; await new Promise(r => setTimeout(r, 900)); return quiet && game.ready(); }));
+// 背景備好的題目要跟當場出的一模一樣
+ok('下一題在背景備好', await p.evaluate(async () => { const s = game.specFor(game.freeRef('fold', 3, 0, 4242)), wait = ms => new Promise(r => setTimeout(r, ms)); if (game.isReady(s)) return false; game.prepare(s); for (let n = 0; n < 120 && !game.isReady(s); n++) await wait(50); if (!game.isReady(s)) return false; game.start(game.freeRef('fold', 3, 0, 4242), true); const pick = l => JSON.stringify([l.arrows, l.rays, [...l.topo.next], l.stats]); const same = pick(game.g.level) === pick(game.generate(s)); game.start(game.journeyRef(3), true); await wait(1500); return same; }));
 await p.waitForTimeout(800); const f0 = await p.evaluate(() => game.stage.renderer.info.render.frame); await p.waitForTimeout(1500);
 ok('靜止時停止繪製', await p.evaluate(f => game.stage.renderer.info.render.frame - f, f0) <= 2);
 await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(500); await c.setOffline(true); await p.reload(); await p.waitForTimeout(1500);

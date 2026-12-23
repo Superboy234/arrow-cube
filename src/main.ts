@@ -1,6 +1,6 @@
 import './style.css';
 import { Stage } from './render/scene.ts';
-import { generate, type Level } from './core/gen.ts';
+import { generate, type Level, type Spec } from './core/gen.ts';
 import { backRay, tailDir } from './core/topo.ts';
 import { CHAPTER, genOf, KINDS, MOD, MODS, dailyRef, dayKey, freeRef, journeyKind, journeyRef, parseRef, refKey, rushRef, specFor, type Kind, type Ref } from './core/levels.ts';
 import { LAIR, THEMES } from './themes.ts';
@@ -16,6 +16,7 @@ import { Dizzy, GOLD_ODDS, GUEST_ODDS, Guest, snow } from './eggs.ts';
 import { haptics, hapticKind } from './haptics.ts';
 import { data, persist, wipe, backup, restore, PREFS } from './store.ts';
 import { t, type Key } from './i18n.ts';
+import { isReady, prepare, take } from './maker.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
 const ui = $('#ui'), canvas = $<HTMLCanvasElement>('#c'), field = $<HTMLLabelElement>('#field'), badges = $('#badges'), live = $('#live');
@@ -176,6 +177,8 @@ function store() {
   persist();
 }
 
+/** 換場的淡出期間，畫面上還是上一關，這時不能出手也不能要提示 */
+const ready = () => stage.level === g.level;
 async function swap(fn: () => void) {
   const me = ++busySwap;
   canvas.classList.add('dim'); badges.innerHTML = ''; badgeEls = []; chains = [];
@@ -212,8 +215,10 @@ function streak() {
   while (data.daily[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
+const demoSpec = (): Spec => ({ shape: { kind: 'box', a: 5, b: 5, c: 5 }, wrap: 0, len: [3, 8], bend: 0.5, hard: 0.3, locks: 0, links: 0, turns: 0, seed: (Math.random() * 1e9) | 0 });
+let demo = demoSpec(); prepare(demo);
 function loadDemo() {
-  g = setup(freeRef('cube', 0), generate({ shape: { kind: 'box', a: 5, b: 5, c: 5 }, wrap: 0, len: [3, 8], bend: 0.5, hard: 0.3, locks: 0, links: 0, turns: 0, seed: (Math.random() * 1e9) | 0 }), true);
+  g = setup(freeRef('cube', 0), take(demo), true); prepare(demo = demoSpec());
   insets(); stage.load(g.level, g.gone); stage.autoSpin = S.calm ? 0 : 0.28; demoAt = performance.now() + 1800;
 }
 /** 新版已經就緒，等回首頁時換上 */
@@ -232,16 +237,21 @@ function goHome() {
     <button data-a="levels">${t('levels')}<small>★ ${starSum()}</small></button><button data-a="look">${t('look')}<small>${t(S.skin as Key)}</small></button>
     <button data-a="medals">${t('career')}<small>${t('medals')} ${MEDALS.filter(m => data.medals[m.id]).length}/${MEDALS.length}</small></button></div></nav></main>`;
   applyTheme(Math.floor((data.next - 1) / CHAPTER), false); // 這時 g 還是上一局
-  void swap(loadDemo);
+  void swap(loadDemo); for (const r of [mainRef, dailyRef()]) prepare(specFor(r));
 }
 
 const modKey = (m: number) => (m ? 'm' + (MODS.find(k => MOD[k] === m) ?? '0') : 'm0') as Key;
 
 // ── 開局 ──
+/** 自選的下一題：先抽好種子才能先備題；用掉就換新的 */
+let dealt: Ref | null = null;
+const deal = (kind: Kind, diff: number, mods: number) => { if (dealt?.kind !== kind || dealt.diff !== diff || dealt.mods !== mods) dealt = freeRef(kind, diff, mods); return dealt; };
+const nextRef = (r: Ref) => (r.mode === 'journey' ? journeyRef(r.n + 1) : r.mode === 'rush' ? rushRef(r.seed, r.n + 1) : r.mode === 'free' ? deal(r.kind, r.diff, r.mods) : journeyRef(data.next));
 function start(ref: Ref, fresh = false) {
   closeSheet(); setCoach(null); fx.innerHTML = '';
   if (ref.mode !== 'rush') rush = null;
-  result = ''; const level = generate(specFor(ref)), save = saved();
+  if (dealt?.seed === ref.seed) dealt = null;
+  result = ''; const level = take(specFor(ref)), save = saved();
   const wasHome = !g || g.demo;
   g = setup(ref, level, false); g.energy = ref.mods === MOD.reverse ? MAX_EN : ref.mods === MOD.volley ? 1 : 0; sel = -1;
   if (!fresh && save && save.key === refKey(ref)) {
@@ -269,6 +279,7 @@ function start(ref: Ref, fresh = false) {
     stage.setProgress(g.gone.size / level.arrows.length);
     if (rush) rush.hold = performance.now() + (S.calm ? 100 : 700);
     makeBadges(); 
+    setTimeout(() => { if (g === game) prepare(specFor(nextRef(ref))); }, 1500);
     setTimeout(() => { if (g !== game) return; if (level.layer && g.gone.size === level.arrows.length) showCore(); else intro(); }, S.calm ? 50 : 800);
   });
 }
@@ -736,6 +747,7 @@ function choose(d: number) {
   stage.setHold({ i: sel, blocked: blocker(sel)?.by ?? -1, k: blocker(sel)?.k }); haptics.peek(); sound.press();
 }
 function hotkey(a: Action) {
+  if (!ready() && ['prev', 'next', 'fire'].includes(a)) return;
   switch (a) {
     case 'left': stage.nudge(-1, 0); break; case 'right': stage.nudge(1, 0); break;
     case 'up': stage.nudge(0, -1); break; case 'down': stage.nudge(0, 1); break;
@@ -748,6 +760,7 @@ function hotkey(a: Action) {
 }
 let fk: Kind = 'cube', fd = 1, fm = 0;
 function freeSheet() {
+  prepare(specFor(deal(fm === MOD.boss ? 'cube' : fk, fd, fm)));
   sheet(`${head('free')}<div class="scroll"><h3>${t('mods')}</h3><div class="chips" style="margin-bottom:4px">${[0, ...MODS.map(m => MOD[m])].map(m => `<button class="chip" aria-pressed="${fm === m}" data-a="fm:${m}">${t(modKey(m))}</button>`).join('')}</div><p class="note">${t((modKey(fm) + 'D') as Key)}</p>
     <div class="kinds" ${fm === MOD.boss ? 'hidden' : ''}>${KINDS.map(k => `<button class="kind" aria-pressed="${k === fk}" data-a="fk:${k}">${ic(I[k])}<span>${t(k)}<small>${t((k + 'D') as Key)}</small></span></button>`).join('')}</div>
     <div class="chips">${[0, 1, 2, 3].map(d => `<button class="chip" aria-pressed="${d === fd}" data-a="fd:${d}">${t(('d' + d) as Key)}</button>`).join('')}</div></div><button class="cta" data-a="fgo">${t('play')}</button>`);
@@ -784,6 +797,7 @@ function act(a: string) {
   if (k !== 'close') sound.ui();
   haptics.peek();
   if (k !== 'wipe') wipeArm = false;
+  if (!ready() && ['hint', 'volley', 'reverse', 'view'].includes(k)) return;
   switch (k) {
     case 'play': { const s = saved(), r = s && parseRef(s.key); start(r ?? journeyRef(data.next)); break; }
     case 'daily': start(dailyRef()); break;
@@ -806,10 +820,10 @@ function act(a: string) {
     case 'music': music.act(a.slice(6)); break;
     case 'volley': case 'reverse': if (!g.over && !g.demo && g.ref.mods === MOD[k]) arm(g.skill === k ? null : k); break;
     case 'fd': fd = +v; redraw(freeSheet); break;
-    case 'fgo': start(freeRef(fm === MOD.boss ? 'cube' : fk, fd, fm), true); break;
+    case 'fgo': start(deal(fm === MOD.boss ? 'cube' : fk, fd, fm), true); break;
     case 'lv': start(journeyRef(+v)); break;
     case 'next': start(journeyRef(g.ref.n + 1)); break;
-    case 'another': start(freeRef(g.ref.kind, g.ref.diff, g.ref.mods), true); break;
+    case 'another': start(nextRef(g.ref), true); break;
     case 'restart':
       // 已經走了一段才再確認一次，免得誤觸
       if (S.askRestart && !rush && !g.over && g.gone.size > 4 && performance.now() - askT > 2600) { askT = performance.now(); toast(t('askAgain')); break; }
@@ -876,7 +890,7 @@ canvas.addEventListener('pointerdown', e => {
   try { canvas.setPointerCapture(e.pointerId); } catch { /* 合成事件沒有真實 pointer */ }
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 1) {
-    const i = g.over || stage.level !== g.level ? -1 : stage.pick(e.clientX, e.clientY);
+    const i = g.over || !ready() ? -1 : stage.pick(e.clientX, e.clientY);
     down = { x: e.clientX, y: e.clientY, t: performance.now(), i, moved: false, peek: 0, multi: false };
     sel = -1; hist = []; hitTap = false; stage.release(0, 0);
     if (i >= 0) { chainMark(i, 'on'); stage.setHold({ i, blocked: locked(i) ? -1 : blocker(i)?.by ?? -1, k: blocker(i)?.k }); down.peek = window.setTimeout(() => { if (down && !down.moved) haptics.peek(); }, holdMs()); }
@@ -1014,7 +1028,7 @@ goHome();
 if (link) { history.replaceState(null, '', location.pathname + location.search); start(link); }
 requestAnimationFrame(loop);
 
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { game: { get g() { return g; }, stage, tap, blocker, isFree, bestFree, canReverse, locked, start, journeyRef, freeRef, dailyRef, data, sound, act, get rush() { return rush; }, fire, back, guest, snow, get chains() { return chains; }, get sel() { return sel; } } });
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { game: { get g() { return g; }, stage, tap, blocker, isFree, bestFree, canReverse, locked, start, journeyRef, freeRef, dailyRef, data, sound, act, get rush() { return rush; }, fire, back, guest, snow, get chains() { return chains; }, get sel() { return sel; }, ready, prepare, isReady, specFor, generate } });
 // 更新：新版下載好就換上。在首頁直接重新整理，遊玩中等回到首頁再換，不打斷這一局
 if (import.meta.env.PROD && !OFFLINE && 'serviceWorker' in navigator) {
   const sw = navigator.serviceWorker, mine = import.meta.url.split('/').pop()!;
