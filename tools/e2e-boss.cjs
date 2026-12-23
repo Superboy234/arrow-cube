@@ -9,7 +9,7 @@ await p.evaluate(() => { game.data.seen.mboss = 1; game.start(game.freeRef('cube
 ok('連擊累加，撞到歸零', await p.evaluate(() => { const g = game.g; for (let k = 0; k < 6; k++) game.tap(game.bestFree()); const n = g.hits, shown = document.querySelector('#cb b')?.textContent; const i = g.level.arrows.findIndex((a, i) => !g.gone.has(i) && !game.isFree(i)); game.tap(i); return n === 6 && shown === '6' && g.hits === 0 && g.topHits === 6 && game.data.stats.hits >= 6; }));
 await p.evaluate(() => game.start(game.freeRef('cube', 2, 32, 5), true)); await p.waitForTimeout(2200);
 ok('Boss：內層蓋著點不到，血條分層', await p.evaluate(() => { const L = game.g.level, i = L.layer.indexOf(1); return document.querySelectorAll('.hp b').length === 3 && game.stage.covered(i) && !game.isFree(i) && L.arrows.every((a, k) => { const q = game.stage.project(a.cells.at(-1)), h = q.front ? game.stage.pick(q.x, q.y) : -1; return h < 0 || L.layer[h] === 0; }); }));
-ok('Boss：專屬配樂與場景', await p.evaluate(() => { const lair = () => getComputedStyle(document.documentElement).getPropertyValue('--bg0').trim() === '#2a0d12'; return game.sound.track === 'boss' && lair(); }));
+ok('Boss：專屬配樂與場景', await p.evaluate(() => { const lair = () => getComputedStyle(document.documentElement).getPropertyValue('--bg0').trim() === '#2a0d12'; return ['boss', 'whitenight', 'overload'].includes(game.sound.track) && lair(); }));
 const cross = await p.evaluate(() => { const g = game.g, L = g.level, out = i => L.layer[i] === 0;
   // 一支一支放外層的箭，直到出現「露出來、但被外層擋住」的內層箭
   for (let k = 0; k < 99; k++) { const c = L.arrows.findIndex((a, i) => L.layer[i] === 1 && !L.need[i].some(x => !g.gone.has(x)) && (game.blocker(i)?.k ?? -1) >= L.own[i]); if (c >= 0) return [c, game.blocker(c).by, L.layer[game.blocker(c).by]]; const f = L.arrows.findIndex((a, i) => out(i) && game.isFree(i)); if (f < 0) return null; game.tap(f); } });
@@ -27,5 +27,5 @@ for (let k = 0; k < 3; k++) { const c = await p.evaluate(() => game.stage.worldT
 await p.waitForTimeout(3500);
 ok('Boss：點三下打爆核心過關', await p.evaluate(() => game.data.stats.boss === 1 && !!document.querySelector('.sheet .res')));
 await p.evaluate(() => { game.act('retry'); }); await p.waitForTimeout(600); await p.evaluate(() => game.act('home')); await p.waitForTimeout(900);
-ok('離開 Boss 戰換回平常的配樂與場景', await p.evaluate(() => game.sound.track !== 'boss' && getComputedStyle(document.documentElement).getPropertyValue('--bg0').trim() !== '#2a0d12'));
+ok('離開 Boss 戰換回平常的配樂與場景', await p.evaluate(() => !['boss', 'whitenight', 'overload'].includes(game.sound.track) && getComputedStyle(document.documentElement).getPropertyValue('--bg0').trim() !== '#2a0d12'));
 ok('沒有例外 ' + errs.join('\n'), !errs.length); await b.close(); process.exit(bad ? 1 : 0); })();

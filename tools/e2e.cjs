@@ -68,7 +68,7 @@ await p.waitForTimeout(400); ok('轉暈', await p.evaluate(() => game.data.stats
 ok('只有平安夜與聖誕節下雪', await p.evaluate(() => { const b = document.querySelector('#bg'), f = d => (game.snow(b, true, new Date(2026, 11, d)), !!b.querySelector('.snow')); return f(24) && f(25) && !f(26) && !f(23); }));
 await p.evaluate(() => game.act('home')); await p.waitForTimeout(900); const lb = await p.locator('.logo').boundingBox(); for (let k = 0; k < 7; k++) { await p.touchscreen.tap(lb.x + 40, lb.y + lb.height / 2); await p.waitForTimeout(60); } ok('標題的箭', await p.evaluate(() => game.data.stats.logo === 1));
 // 曲名與長條圖
-await p.evaluate(() => { game.data.settings.song = 'joy'; game.start(game.freeRef('cube', 0, 0, 3), true); }); await p.waitForTimeout(3500);
+await p.evaluate(() => { game.data.settings.song = 'plane'; game.start(game.freeRef('cube', 0, 0, 3), true); }); await p.waitForTimeout(3500);
 ok('曲名與長條圖', await p.evaluate(async () => { const h = () => [...document.querySelectorAll('.np i')].map(e => +e.style.transform.slice(7, -1)), seen = new Set(); let top = 0; for (let k = 0; k < 12; k++) { const b = h(); seen.add(b.join()); top = Math.max(top, ...b); await new Promise(r => setTimeout(r, 120)); } return document.querySelector('.np span').textContent.length > 0 && seen.size > 3 && top > 0.4; }));
 await p.evaluate(() => { game.data.settings.song = 'auto'; game.act('home'); }); await p.waitForTimeout(900);
 // 版本號與更新紀錄
@@ -86,12 +86,22 @@ await p.locator('[data-a="music:try:rain_r"]').tap(); await p.waitForTimeout(300
 await p.locator('[data-a="music:pack:orig"]').tap(); await p.waitForTimeout(200); m = await M(); ok('換回原版包', m.track === 'rain' && m.pack === 'orig');
 await p.locator('[data-a="music:all"]').tap(); await p.waitForTimeout(200); m = await M(); ok('只留一首', m.songs === 'rain' && m.checked === 1);
 await p.locator('[data-a="music:use:rain"]').tap(); await p.waitForTimeout(200); m = await M(); ok('最後一首取消不掉', m.songs === 'rain' && m.checked === 1);
-await p.locator('[data-a="music:use:joy"]').tap(); await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('.sheet [data-a=close]').tap(); await p.waitForTimeout(300);
-ok('關閉後回到歌單', await p.evaluate(() => game.sound.track === 'rain_r'));
+await p.locator('[data-a="music:use:plane"]').tap(); await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('.sheet [data-a=close]').tap(); await p.waitForTimeout(300);
+ok('關閉後回到歌單', await p.evaluate(() => game.sound.track === 'plane'));
 const names = await p.evaluate(async () => { const out = []; for (const pack of ['remix', 'orig', 'mix']) { game.data.settings.pack = pack; for (const n of [1, 4, 7, 10]) { game.start(game.journeyRef(n), true); out.push(document.querySelector('.np span').textContent); } } return out.join(); });
-ok('輪播只播勾選的歌，曲名標出 remix ' + names, names === '雨窗 Remix,快樂頌 Remix,雨窗 Remix,快樂頌 Remix,雨窗,快樂頌,雨窗,快樂頌,雨窗,快樂頌 Remix,雨窗 Remix,快樂頌');
+ok('輪播只播勾選的歌，曲名標出 remix ' + names, names === '紙飛機,雨窗 Remix,紙飛機,雨窗 Remix,紙飛機,雨窗,紙飛機,雨窗,紙飛機,雨窗 Remix,紙飛機,雨窗');
 // 1.6.0 的存檔固定播某一首，而且沒有歌單欄位
-await p.evaluate(() => { const d = JSON.parse(localStorage['arrow-cube']); delete d.settings.songs; delete d.settings.pack; d.settings.song = 'canon'; d.save = null; Storage.prototype.setItem = () => {}; localStorage['arrow-cube'] = JSON.stringify(d); });
-await p.reload(); await p.waitForTimeout(1200); ok('舊存檔的固定單曲', await p.evaluate(() => { const s = game.data.settings; return s.songs.join() === 'canon' && s.pack === 'orig' && game.sound.track === 'canon'; }));
+await p.evaluate(() => { const d = JSON.parse(localStorage['arrow-cube']); delete d.settings.songs; delete d.settings.pack; delete d.settings.set; d.settings.song = 'rain'; d.save = null; Storage.prototype.setItem = () => {}; localStorage['arrow-cube'] = JSON.stringify(d); });
+await p.reload(); await p.waitForTimeout(1200); ok('舊存檔的固定單曲', await p.evaluate(() => { const s = game.data.settings; return s.songs.join() === 'rain' && s.pack === 'orig' && game.sound.track === 'rain'; }));
+// 換過曲目：被拿掉的歌要清掉，歌單變空就回全部，原本勾好幾首的補上新歌
+for (const [was, want] of [[['canon'], 11], [['joy', 'gymno'], 4], [['noon', 'edge', 'joy'], 6], [['noon', 'edge', 'pixel', 'drive', 'rain', 'bazaar', 'orbit', 'joy', 'canon', 'gymno', 'minuet'], 11]]) {
+  await p.evaluate(w => { const d = JSON.parse(localStorage['arrow-cube']); delete d.settings.set; d.settings.song = 'auto'; d.settings.songs = w; Storage.prototype.setItem = () => {}; localStorage['arrow-cube'] = JSON.stringify(d); }, was); await p.reload(); await p.waitForTimeout(900);
+  ok('舊歌單 ' + was.join(), await p.evaluate(([w, n]) => { const s = game.data.settings.songs; return s.length === n && !s.some(x => ['joy', 'canon', 'gymno', 'minuet'].includes(x)) && w.every(x => !['noon', 'edge'].includes(x) || s.includes(x)); }, [was, want]));
+}
+await p.tap('[data-a=music]'); await p.waitForTimeout(400); await p.locator('[data-a="music:try:overload"]').tap(); await p.waitForTimeout(200);
+ok('Boss 曲可以試聽，沒有 remix 的歌只有一顆鈕', await p.evaluate(() => game.sound.track === 'overload' && document.querySelector('.now span').textContent === '過載' && !document.querySelector('[data-a="music:try:plane_r"],[data-a="music:use:overload"]') && document.querySelectorAll('[data-a^="music:try:"]').length === 21));
+await p.locator('[data-a="music:pack:remix"]').tap(); await p.locator('[data-a="music:all"]').tap(); await p.waitForTimeout(200);
+ok('試聽 Boss 曲時換包、只留一首都不會出錯', await p.evaluate(() => { const s = game.data.settings; return game.sound.track === 'overload' && s.songs.length === 1 && s.songs[0] === 'noon'; })); await p.evaluate(() => game.act('close'));
+ok('Boss 曲三首都會出現，同一局固定', await p.evaluate(() => { const seen = new Set(); for (const n of [5, 6, 7]) { const t = () => { game.start(game.freeRef('cube', 0, 32, n), true); return game.sound.track; }; const a = t(); if (a !== t()) return false; seen.add(a); } return seen.size === 3; }));
 await p.evaluate(() => game.act('look')); ok('外觀面板不再有配樂', await p.locator('.sheet [data-a^="song"]').count() === 0);
 ok('沒有例外 ' + errs.join('\n'), !errs.length); await b.close(); process.exit(bad ? 1 : 0); })();

@@ -11,4 +11,4 @@ guitar.mp3
 kalimba.mp3, rhodes.mp3, vibes.mp3, bass.mp3
   由本專案的 tools/samples.cjs 以泛音模型產生，與程式碼同為 MIT。
 
-remix 版沒有新增取樣：沿用以上音色，其餘（低音、風琴、合成器、鼓、破音）由 src/audio.ts 即時合成。
+remix、原創新曲與 Boss 曲都沒有新增取樣：沿用以上音色，其餘（低音、風琴、合成器、鼓、破音）由 src/audio.ts 即時合成。

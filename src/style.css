@@ -226,6 +226,7 @@ body.calm .cb b { animation: none; }
 .bar.hp { display: flex; gap: 4px; background: none; border-radius: 0; height: 7px; margin-top: -1px; } .hp b { flex: 1; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--dot) 45%, transparent); } .hp b i { background: var(--bad); }
 .kinds[hidden] { display: none; }
 /* 配樂選單 */
+.bossh { margin-top: 14px; }
 .acts { display: flex; flex-direction: column; gap: 8px; }
 .now.np { position: static; justify-content: space-between; margin-bottom: 10px; padding: 9px 16px; border-radius: 16px; background: color-mix(in srgb, var(--dot) 22%, transparent); font-size: 17px; color: var(--ink); }
 .now.np > div { flex: none; height: 22px; gap: 3px; } .now.np i { width: 4px; border-radius: 2px; }
