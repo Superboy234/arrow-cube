@@ -5,7 +5,8 @@ import { backRay, tailDir } from './core/topo.ts';
 import { CHAPTER, genOf, KINDS, MOD, MODS, dailyRef, dayKey, freeRef, journeyKind, journeyRef, parseRef, refKey, rushRef, specFor, type Kind, type Ref } from './core/levels.ts';
 import { THEMES } from './themes.ts';
 import { LOG, VERSION } from './changelog.ts';
-import { SONG_IDS, Sound, type SongId } from './audio.ts';
+import { Sound, type TrackId } from './audio.ts';
+import { Music } from './music.ts';
 import { Backdrop } from './render/backdrop.ts';
 import { Geo, WALLS } from './render/geo.ts';
 import { SKINS } from './skins.ts';
@@ -88,12 +89,8 @@ let g: Game;
 /** 限時衝刺：跨多顆方塊的狀態 */
 let rush: { seed: number; left: number; score: number; cubes: number; hold: number; tick: number } | null = null;
 const starSum = () => Object.values(data.stars).reduce((a, b) => a + b, 0);
-/** 配樂：自動時每三關換一首；翻稜有自己的調性 */
-function songFor(r: Ref): SongId {
-  if ((SONG_IDS as readonly string[]).includes(S.song)) return S.song as SongId;
-  if (r.mode !== 'journey') return SONG_IDS[Math.abs(r.mode === 'free' ? r.seed : r.n) % SONG_IDS.length];
-  return SONG_IDS[Math.floor((r.n - 1) / 3) % SONG_IDS.length];
-}
+/** 配樂：旅程每三關換一首 */
+const songFor = (r: Ref): TrackId => music.pick(r.mode === 'free' ? r.seed : r.mode === 'journey' ? Math.floor((r.n - 1) / 3) : r.n);
 function floater(text: string, x: number, y: number, cls = '') {
   const e = document.createElement('b'); e.textContent = text; e.className = cls; e.style.left = Math.max(50, Math.min(innerWidth - 50, x)) + 'px'; e.style.top = Math.max(110, y) + 'px';
   fx.append(e); setTimeout(() => e.remove(), 1000);
@@ -186,12 +183,12 @@ function loadDemo() {
 let stale = false;
 function goHome() {
   if (stale) { location.reload(); return; }
-  closeSheet(); setCoach(null); rush = null; guest.leave(); snow($('#bg'), !S.calm); award(); fx.innerHTML = ''; sound.play(S.song === 'auto' ? 'home' : S.song as SongId); sound.setIntensity(0); back.setProgress(0.6); geo.setProgress(0.6);
+  closeSheet(); setCoach(null); rush = null; guest.leave(); snow($('#bg'), !S.calm); award(); fx.innerHTML = ''; music.home(); back.setProgress(0.6); geo.setProgress(0.6);
   const s = saved(), r = s && parseRef(s.key), today = data.daily[dayKey()], k = streak();
   const mainRef = r ?? journeyRef(data.next);
   const label = mainRef.mode === 'journey' ? t('level', { n: mainRef.n }) : mainRef.mode === 'daily' ? t('daily') : t(mainRef.kind);
   ui.innerHTML = `<main class="home"><header><div><h1 class="logo">箭頭方塊${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t('tagline')}</p><button class="ver" data-a="log" aria-label="${t('log')} v${VERSION}">v${VERSION}${data.ver === VERSION ? '' : '<i></i>'}</button></div>
-    <button class="round" data-a="settings" aria-label="${t('settings')}">${ic(I.gear)}</button></header>
+    <div class="acts"><button class="round" data-a="music" aria-label="${t('musicMenu')}">${ic(Music.icon)}</button><button class="round" data-a="settings" aria-label="${t('settings')}">${ic(I.gear)}</button></div></header>
     <nav><button class="go" data-a="play"><span>${label}<small>${s ? t('resume') : t(mainRef.kind)}</small></span>${ic(I.go)}</button>
     <div class="tri"><button data-a="daily">${t('daily')}<small>${today ? t('done') : k ? t('streak', { n: k }) : t(dailyRef().kind)}</small></button>
     <button data-a="rush">${t('rush')}<small>${data.stats.rush ? t('rushD', { n: data.stats.rush }) : t('rush0')}</small></button><button data-a="free">${t('free')}<small>${t('freeD')}</small></button>
@@ -547,7 +544,7 @@ function sheet(html: string, dismiss = true) {
   $('.sheet', ui).focus({ preventScroll: true });
   if (!g.demo) insets();
 }
-function closeSheet(refocus = true) { if (!sheetOpen) return; const look = !!$('[data-k=look]', ui); ui.querySelectorAll('.veil,.sheet').forEach(e => e.remove()); sheetOpen = false; if (look) { insets(); if (S.song !== 'auto') sound.setIntensity(0.1); } if (refocus && backTo?.isConnected) backTo.focus({ preventScroll: true }); }
+function closeSheet(refocus = true) { if (!sheetOpen) return; const look = !!$('[data-k=look]', ui); ui.querySelectorAll('.veil,.sheet').forEach(e => e.remove()); sheetOpen = false; if (look) insets(); if (refocus) music.closed(); if (refocus && backTo?.isConnected) backTo.focus({ preventScroll: true }); }
 const head = (k: Key) => `<header><h2>${t(k)}</h2><button class="round" data-a="close" aria-label="${t('close')}">${ic(I.x)}</button></header>`;
 
 function settingsSheet() {
@@ -566,13 +563,14 @@ function logSheet() {
 function lookSheet() {
   const n = starSum(), th = ['auto', ...THEMES.map(x => x.id)].map(id => { const x = THEMES.find(y => y.id === id); return `<button class="chip" aria-pressed="${S.theme === id}" data-a="theme:${id}">${x ? `<b style="background:${x.arrows[0]};border-color:${x.bg[0]}"></b>` : ''}${t(id as Key)}</button>`; }).join('');
   sheet(`${head('look')}<div class="scroll" data-k="look"><h3>${t('skin')}</h3><div class="chips">${SKINS.map(k => `<button class="chip ${n < k.need ? 'lockd' : ''}" aria-pressed="${S.skin === k.id}" data-a="skin:${k.id}">${t(k.id as Key)}${n < k.need ? `<small>★${k.need}</small>` : ''}</button>`).join('')}</div>
-    <h3>${t('theme')}</h3><div class="chips">${th}</div><h3>${t('bg')}</h3><div class="chips">${WALLS.map(b => `<button class="chip" aria-pressed="${S.bg === b}" data-a="bg:${b}">${t(('bg_' + b) as Key)}</button>`).join('')}</div><h3>${t('song')}</h3><div class="chips">${['auto', ...SONG_IDS].map(id => `<button class="chip" aria-pressed="${S.song === id}" data-a="song:${id}">${t(id === 'auto' ? 'songAuto' : id as Key)}</button>`).join('')}</div></div>`);
+    <h3>${t('theme')}</h3><div class="chips">${th}</div><h3>${t('bg')}</h3><div class="chips">${WALLS.map(b => `<button class="chip" aria-pressed="${S.bg === b}" data-a="bg:${b}">${t(('bg_' + b) as Key)}</button>`).join('')}</div></div>`);
   insets();
 }
 function medalSheet() {
   const d = { ...data, streak: streak() };
   sheet(`${head('medals')}<div class="scroll">${MEDALS.map(m => { const v = Math.min(m.goal, m.now(d)), ok = data.medals[m.id]; if (m.secret && !ok) return `<div class="md"><span class="round">${ic(I.cup)}</span><div>？？？<small>${t('secretD')}</small></div><em></em></div>`; return `<div class="md ${ok ? 'got' : ''}"><span class="round">${ic(I.cup)}</span><div>${t(('a_' + m.id) as Key)}<small>${t(('a_' + m.id + 'D') as Key)}</small>${ok ? '' : `<div class="mb"><i style="width:${(v / m.goal) * 100}%"></i></div>`}</div><em>${ok ? '' : `${v}/${m.goal}`}</em></div>`; }).join('')}</div>`);
 }
+const music = new Music(sound, { ic, head, sheet, redraw, toast, bars: () => BARS });
 let waiting: Action | null = null;
 function keySheet() {
   sheet(`${head('keys')}<div class="scroll"><p class="note">${t('keysD')}</p>${ACTIONS.map(a => `<div class="row"><span>${t(('k_' + a) as Key)}</span><button class="kb ${waiting === a ? 'wait' : ''}" data-a="bind:${a}">${waiting === a ? t('press') : label(keyOf(a))}</button></div>`).join('')}<button class="cta alt" style="margin-top:10px" data-a="keyreset">${t('keyReset')}</button></div>`);
@@ -651,7 +649,7 @@ function act(a: string) {
     case 'medals': medalSheet(); break;
     case 'skin': { const k = SKINS.find(x => x.id === v)!, need = k.need - starSum(); if (need > 0) { toast(t('needStar', { n: need })); break; } S.skin = v; persist(); stage.setSkin(v); redraw(lookSheet); break; }
     case 'bg': S.bg = v as typeof S.bg; persist(); applySettings(); applyTheme(g.demo ? Math.floor((data.next - 1) / CHAPTER) : chapterOf(g.ref)); redraw(lookSheet); break;
-    case 'song': S.song = v; persist(); sound.play(v === 'auto' ? 'home' : v as SongId); sound.setIntensity(v === 'auto' ? 0 : 0.7); redraw(lookSheet); break;
+    case 'music': music.act(a.slice(6)); break;
     case 'volley': case 'reverse': if (!g.over && !g.demo && g.ref.mods === MOD[k]) arm(g.skill === k ? null : k); break;
     case 'fd': fd = +v; redraw(freeSheet); break;
     case 'fgo': start(freeRef(fm === MOD.boss ? 'cube' : fk, fd, fm), true); break;
@@ -837,7 +835,6 @@ function loop(now: number) {
 }
 
 if (!SKINS.some(k => k.id === S.skin)) S.skin = SKINS[0].id;
-if (!(SONG_IDS as readonly string[]).includes(S.song)) S.song = 'auto';
 applySettings();
 if (history.state === 'game') history.replaceState(null, '');
 const link = parseRef(location.hash.slice(1));
