@@ -7,6 +7,7 @@ import { before, crosses, MOST, plan, ROWS, type Kind } from '../src/core/assaul
 import { clears } from '../src/core/twist.ts';
 import { rng } from '../src/core/rng.ts';
 import { chart, endOf, fit, LEVELS, mirror, type Tune } from '../src/core/chart.ts';
+import { duelChart, help, rate, regrown, SAFE, spans } from '../src/core/duel.ts';
 import { BOSS_IDS, SONGS, Sound, hasRemix, type TrackId } from '../src/audio.ts';
 
 test('出招：鎖定的箭照順序放得完，補箭與改路之後都還解得完', () => {
@@ -68,4 +69,22 @@ test('自動對時：晚多少就補多少，亂點不會被帶跑', () => {
   const c = chart('boss', SONGS.boss as unknown as Tune, Sound.prototype, 2, 2), r = rng(5), on = c.notes.filter(n => n.kind !== 'swipe').map(n => n.s * c.six);
   for (const L of [0, 0.08, 0.12, 0.2, 0.3]) { let lag = 0; const taps: number[] = []; for (const t of on) { taps.push(t + L + (r() - 0.5) * 0.05); if (taps.length > 14) taps.shift(); if (taps.length >= 8) { const near = on.filter(x => x > taps[0] - 1 && x < taps[taps.length - 1] + 1); lag += Math.max(-0.06, Math.min(0.06, fit(taps, near, lag) - lag)); } } assert.ok(Math.abs(lag - L) < 0.03, `${L} → ${lag}`); }
   let lag = 0, far = 0; const taps: number[] = []; for (let k = 0; k < 220; k++) { const t = k * 0.22 + r() * 0.1; taps.push(t); if (taps.length > 14) taps.shift(); if (taps.length >= 8) { const near = on.filter(x => x > taps[0] - 1 && x < t + 1); if (near.length) lag = fit(taps, near, lag); far = Math.max(far, Math.abs(lag)); } } assert.ok(far <= 0.13, `亂點帶跑 ${far}`);
+});
+
+const ALL = (BOSS_IDS.flatMap(x => [x, `${x}_r`]) as (keyof typeof SONGS)[]).filter(k => k in SONGS);
+test('核心戰後段：輕鬆與普通不會比開頭密太多，音樂與段落不動', () => {
+  for (const id of ALL) for (const lv of [1, 2]) {
+    const raw = chart(id, SONGS[id] as unknown as Tune, Sound.prototype, lv, 2), c = duelChart(id, SONGS[id] as unknown as Tune, Sound.prototype, lv, 2), all = spans(c), base = rate(c, all[0].a, all[0].z);
+    assert.deepEqual(c.blocks, raw.blocks); assert.deepEqual(c.lead, raw.lead); assert.equal(c.len, raw.len); assert.ok(c.notes.every(n => raw.notes.some(x => x.s === n.s && x.lane === n.lane)), '只抽音，不多放'); assert.ok(c.notes.at(-1)!.last);
+    for (const { id: b, a, z } of all) { const q = rate(c, a, z) / base; assert.ok(q <= 1.32, `${id} ${lv} ${b} 是開頭的 ${q.toFixed(2)} 倍`); if (b !== 'break') assert.ok(q > 0.75, `${id} ${lv} ${b} 太空 ${q.toFixed(2)}`); }
+  }
+});
+
+test('核心戰：每失敗一次只會更容易，最後一定過得去', () => {
+  for (const id of ALL) for (let lv = 0; lv < LEVELS.length; lv++) {
+    const L = lv > 3 ? 3 : 2, make = (f: number) => duelChart(id, SONGS[id] as unknown as Tune, Sound.prototype, lv, L, f); let was = make(0);
+    for (let f = 1; f <= 2 * SAFE; f++) { const c = make(f), a = was.level, b = c.level; assert.ok(b.ok >= a.ok && b.fine >= a.fine && b.ring >= a.ring && b.heal >= a.heal && b.fall >= a.fall, `${id} ${lv} 第 ${f} 次`); assert.ok(c.notes.length <= was.notes.length, `${id} ${lv} 第 ${f} 次變多`); assert.ok(help(lv, f) >= help(lv, f - 1)); was = c; }
+    assert.ok(was.level.safe, '幫到滿級不會再被震開'); assert.ok(!make(0).level.safe); if (lv === 1 || lv === 2) assert.ok(make(1).level.ok > make(0).level.ok, '第一次失敗就變寬');
+  }
+  for (const heal of [2, 5]) for (let k = 1; k < 9; k++) assert.ok(regrown(heal, k) <= regrown(heal, k - 1) && regrown(heal, k) >= 3);
 });

@@ -40,7 +40,7 @@ export interface Level {
   /** 旋律以外的重音：0 只在正拍補、1 補到八分、2 也補弱拍 */ fill: 0 | 1 | 2; /** 雙押：0 沒有、1 句首、2 每半小節、3 再加陪音 */ pairs: 0 | 1 | 2 | 3;
   /** 每種句型一小節最多幾個音 */ most: Record<string, number>; /** 連續幾個點就要換成滑 */ row: number;
   /** 音符看得到幾秒 */ fall: number; /** 完美、不錯：前後幾秒 */ fine: number; ok: number;
-  /** 漏幾個就挨打；一個完美退回幾個（不錯退一半） */ ring: number; heal: number; /** 太早按、滑錯邊都不罰 */ lax?: boolean;
+  /** 漏幾個就挨打；一個完美退回幾個（不錯退一半） */ ring: number; heal: number; /** 太早按、滑錯邊都不罰 */ lax?: boolean; /** 不會再被震開（core/duel.ts 幫到滿級時） */ safe?: boolean;
 }
 /** 依序：輕鬆配慢、輕鬆、普通、困難、極限、極限配快。設定的「慢」用前一級，「快」用後一級 */
 export const LEVELS: Level[] = [

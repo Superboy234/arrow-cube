@@ -1,6 +1,7 @@
 import './style.css';
 import { Stage } from './render/scene.ts';
-import { chart, mirror, type Chart } from './core/chart.ts';
+import { mirror, type Chart } from './core/chart.ts';
+import { duelChart, regrown } from './core/duel.ts';
 import { Duel } from './rhythm.ts';
 import { before, ORBIT, plan, ROWS, type Attack } from './core/assault.ts';
 import { burst, Callouts } from './callout.ts';
@@ -113,8 +114,8 @@ interface Game {
   /** tone：目前連發的顏色；combo：同色連發數 */
   /** 這一局的金箭，-1 為沒有 */
   gold: number;
-  /** 核心戰：打到第幾段、完美的比例、同一段續了幾次、悄悄降了幾級 */
-  block: number; perfect: number; tries: number; eased: number;
+  /** 核心戰：打到第幾段、完美的比例、核心戰失敗幾次（越多越寬鬆，core/duel.ts） */
+  block: number; perfect: number; eased: number;
   /** 原本的盤面（Boss 會改路）、被核心震回來幾次、這一局擊破幾面 */
   base: Level; knocks: number; broke: number;
   /** 極限 Boss 復活後是 1；掉過幾顆心、反擊幾次 */
@@ -173,7 +174,7 @@ function setup(ref: Ref, level: Level, demo: boolean): Game {
   level.arrows.forEach((a, i) => a.cells.forEach(c => (occ[c] = i)));
   const faces: number[] = new Array(6 * (level.spec.nest?.length ?? 1)).fill(0);
   if (level.topo.shape.kind === 'box') level.arrows.forEach((_, i) => facesOf(level, i).forEach(n => faces[n]++));
-  return { ref, level, demo, occ, faces, gold: -1, energy: 0, quick: 0, lastFly: -9e9, hits: 0, topHits: 0, core: 0, charge: -1, stun: 0, atk: null, turn: 0, told: {}, block: 0, perfect: 0, tries: 0, eased: 0, base: level, knocks: 0, broke: 0, round: 0, hurt: 0, met: 0, won: 0, limbo: false, extra: 0, skill: null, pick: [], tone: -1,
+  return { ref, level, demo, occ, faces, gold: -1, energy: 0, quick: 0, lastFly: -9e9, hits: 0, topHits: 0, core: 0, charge: -1, stun: 0, atk: null, turn: 0, told: {}, block: 0, perfect: 0, eased: 0, base: level, knocks: 0, broke: 0, round: 0, hurt: 0, met: 0, won: 0, limbo: false, extra: 0, skill: null, pick: [], tone: -1,
     backs: level.arrows.map(a => ({ dir: tailDir(level.topo, a.cells), ray: backRay(level.topo, a.cells, level.spec.wrap) })), gone: new Set(), failed: new Set(), hearts: 3, ms: 0, hints: 0, revived: false, combo: 0, best: 0, over: false };
 }
 /** 箭壓著哪些面；巢狀方塊以 層*6+面 編號 */
@@ -210,7 +211,7 @@ function store() {
   const m = g.ref.mode as SaveMode, key = refKey(g.ref);
   const out = g.over && g.hearts <= 0; // 沒心時關掉頁面，回來就當作選了補滿愛心
   if ((g.over && !out) || (!g.gone.size && g.hearts === 3 && !g.round)) putSave(m, key, null);
-  else putSave(m, key, { key, at: Date.now(), gone: [...g.gone], failed: [...g.failed], hearts: out ? 3 : g.hearts, ms: g.ms, hints: g.hints, revived: g.revived || out, gen: genOf(g.ref), gold: g.gold, energy: g.energy, tone: g.tone, combo: g.combo, ...(g.block && { block: g.block }), ...(g.knocks && { knocks: g.knocks }), ...(g.round && { round: g.round }), ...(g.hurt && { hurt: g.hurt }), ...(g.topHits && { top: g.topHits }), ...(g.met && { met: g.met, won: g.won }) });
+  else putSave(m, key, { key, at: Date.now(), gone: [...g.gone], failed: [...g.failed], hearts: out ? 3 : g.hearts, ms: g.ms, hints: g.hints, revived: g.revived || out, gen: genOf(g.ref), gold: g.gold, energy: g.energy, tone: g.tone, combo: g.combo, ...(g.block && { block: g.block }), ...(g.knocks && { knocks: g.knocks }), ...(g.round && { round: g.round }), ...(g.hurt && { hurt: g.hurt }), ...(g.eased && { eased: g.eased }), ...(g.topHits && { top: g.topHits }), ...(g.met && { met: g.met, won: g.won }) });
   persist();
   if (homeSize() !== lookN) keepLook();
 }
@@ -320,7 +321,7 @@ function unpack(save: NonNullable<ReturnType<typeof saved>>) {
   g.gold = save.gold ?? -1; g.energy = save.energy ?? g.energy; g.tone = save.tone ?? -1; g.combo = save.combo ?? 0;
   save.gone.forEach(i => { if (level.arrows[i]) { g.gone.add(i); facesOf(level, i).forEach(n => g.faces[n]--); level.arrows[i].cells.forEach(c => (g.occ[c] = -1)); } });
   save.failed.forEach(i => g.failed.add(i));
-  g.hearts = save.hearts > 0 ? save.hearts : 3; g.ms = save.ms; g.hints = save.hints; g.revived = save.revived; g.block = save.block ?? 0; g.knocks = save.knocks ?? 0; g.round = save.round ?? 0; if (g.round) g.extra = take(specFor(ref)).arrows.length; g.hurt = save.hurt ?? 0; g.topHits = save.top ?? 0; g.met = save.met ?? 0; g.won = save.won ?? 0;
+  g.hearts = save.hearts > 0 ? save.hearts : 3; g.ms = save.ms; g.hints = save.hints; g.revived = save.revived; g.block = save.block ?? 0; g.knocks = save.knocks ?? 0; g.round = save.round ?? 0; if (g.round) g.extra = take(specFor(ref)).arrows.length; g.hurt = save.hurt ?? 0; g.eased = save.eased ?? save.knocks ?? 0; g.topHits = save.top ?? 0; g.met = save.met ?? 0; g.won = save.won ?? 0;
 }
 /** 首頁擺的是玩家沒解完的那一顆：不自己放箭，點它就接著玩 */
 let held = false;
@@ -760,7 +761,7 @@ function regrow(ids: number[]) {
 function reroute(a: Attack) { g.level = a.level!; endAttack(0.6); stage.remake(g.level, g.gone); stage.stir(a.moved!.filter(i => !g.gone.has(i))); stage.counterless(); sound.reroute(); haptics.unlock(); back.pulse('hit', 0.6); }
 /** 核心戰漏太多：Boss 把人震開，外殼長回一部分，要再打破一次；打過的段落不用重來 */
 function repelled() {
-  const L = g.base.layer!, top = g.base.spec.nest!.length - 1, all = L.map((_, i) => i).filter(i => L[i] === top), n = Math.min(all.length, 5 + row().heal + 2 * g.knocks), me = g; g.knocks++; g.core = 0; g.level = g.base; if (++g.tries > 1) { g.tries = 0; g.eased++; }
+  const L = g.base.layer!, top = g.base.spec.nest!.length - 1, all = L.map((_, i) => i).filter(i => L[i] === top), n = Math.min(all.length, regrown(row().heal, g.knocks)), me = g; g.knocks++; g.eased++; g.core = 0; g.level = g.base;
   // 每一面都長一些回來，不會全擠在同一面
   const by = [0, 1, 2, 3, 4, 5].map(f => all.filter(i => g.base.topo.nor[g.base.arrows[i].cells[0]] === f).sort(() => Math.random() - 0.5)), ids: number[] = []; for (let k = 0; ids.length < n && k < 99; k++) { const q = by[k % 6].pop(); if (q !== undefined) ids.push(q); }
   stopDuel(); stage.lash(); stage.quakeBy(1); sound.repel(); haptics.smash(); back.pulse('hit', 1); breakCombo(); calls.big('knock', t('knock'), { ms: 1400 }); insets(true);
@@ -809,11 +810,11 @@ function bossLoop(dt: number) {
 /** 血條上核心那一格算幾份 */
 const CORE = 3;
 /** 難度跟著外殼大小走，設定的出招節奏再往上或往下一級 */
-const duelLevel = () => { const n = shells(); return Math.max(0, Math.min(5, (n.length > 2 ? 4 : n[0] - 3) + (S.pace === 'slow' ? -1 : S.pace === 'fast' ? 1 : 0) - (S.calm || S.zen ? 1 : 0) - g.eased)); };
+const duelLevel = () => { const n = shells(); return Math.max(0, Math.min(5, (n.length > 2 ? 4 : n[0] - 3) + (S.pace === 'slow' ? -1 : S.pace === 'fast' ? 1 : 0) - (S.calm || S.zen ? 1 : 0))); };
 let score: { key: string; c: Chart } | null = null;
 function chartNow() {
-  const id = sound.track, lv = duelLevel(), key = [id, lv, shells().length, g.ref.seed % 2].join(); if (score?.key === key) return score.c;
-  const c = chart(id, sound.tune, Sound.prototype, lv, shells().length); score = { key, c: g.ref.seed % 2 ? mirror(c) : c }; return score.c;
+  const id = sound.track, lv = duelLevel(), key = [id, lv, g.eased, shells().length, g.ref.seed % 2].join(); if (score?.key === key) return score.c;
+  const c = duelChart(id, sound.tune, Sound.prototype, lv, shells().length, g.eased); score = { key, c: g.ref.seed % 2 ? mirror(c) : c }; return score.c;
 }
 /** 連續幾個完美 */
 let fine = 0;
@@ -830,7 +831,7 @@ const duel = new Duel($('#duel'), {
     document.body.classList.toggle('cine', on && !S.calm); if (!on) { stage.morphEnd(); if (skip) haptics.unlock(); return; }
     const wait = Math.max(0.05, secs / 2), me = g; stage.morph(formNow()[1], wait); sound.shield(); setTimeout(() => { if (!here(me) || !duel.on || !stage.filming) return; sound.ignite(); sound.thud(1); sound.pierce(); haptics.smash(); back.pulse('win', 1); }, wait * 1000);
   },
-  block(k) { g.block = k; g.tries = 0; store(); const n = duelBlocks(); stage.crackCore(Math.min(2.6, k * 3 / n), false); sound.pierce(); sound.thud(0.8); haptics.smash(); back.pulse('win', 0.6); },
+  block(k) { g.block = k; store(); const n = duelBlocks(); stage.crackCore(Math.min(2.6, k * 3 / n), false); sound.pierce(); sound.thud(0.8); haptics.smash(); back.pulse('win', 0.6); },
   beat(k) { stage.thump(k < 0 ? 1.4 : 1); if (k < 0 && k >= -4) { sound.fuse(-k); haptics.count(); } },
   taught() { data.seen.duel = 1; persist(); sound.unlockChime(); haptics.unlock(); },
   finish() {
@@ -861,7 +862,7 @@ function revive() {
   [1700, 2450].forEach(ms => setTimeout(() => { if (!here(me)) return; sound.heart(); haptics.smash(); back.pulse('hit', 0.8); stage.quakeBy(0.3); }, ms));
   setTimeout(() => {
     if (!here(me)) return; const level = take(roundSpec(g.ref)), n = setup(g.ref, level, false);
-    Object.assign(g, { extra: g.level.arrows.length, level, base: level, occ: n.occ, faces: n.faces, backs: n.backs, gone: n.gone, failed: n.failed, round: 1, block: 0, core: 0, over: false, limbo: false, tries: 0, charge: 0, stun: 2, atk: null, turn: 0, broke: 0, hearts: S.zen ? g.hearts : Math.min(3, g.hearts + 1) });
+    Object.assign(g, { extra: g.level.arrows.length, level, base: level, occ: n.occ, faces: n.faces, backs: n.backs, gone: n.gone, failed: n.failed, round: 1, block: 0, core: 0, over: false, limbo: false, charge: 0, stun: 2, atk: null, turn: 0, broke: 0, hearts: S.zen ? g.hearts : Math.min(3, g.hearts + 1) });
     const hp = $('#hp', ui); hp.innerHTML = hpBar(level); insets(); stage.form = formNow()[0]; stage.load(level, g.gone); makeBadges(); calls.big('revive', t('again2'), { ms: 1700 }); sound.repel(); sound.regrow(7); haptics.smash(); back.pulse('win', 1); live.textContent = t('again2'); paintHud(true); store();
   }, 3200);
 }
@@ -1177,7 +1178,7 @@ function act(a: string) {
       askT = -9e9;
     // eslint-disable-next-line no-fallthrough
     case 'retry': if (rush) startRush(); else start(g.ref, true); break;
-    case 'revive': if (g.core && ++g.tries > 1) { g.tries = 0; g.eased++; } g.over = false; g.hearts = 3; g.revived = true; if (g.atk || g.charge >= 0) endAttack(1.6); /* 倒數到一半的招作廢，不然補完心馬上又中 */ closeSheet(); insets(); paintHud(); refill(); refreshBadges(); store(); break;
+    case 'revive': if (g.core) g.eased++; g.over = false; g.hearts = 3; g.revived = true; if (g.atk || g.charge >= 0) endAttack(1.6); /* 倒數到一半的招作廢，不然補完心馬上又中 */ closeSheet(); insets(); paintHud(); refill(); refreshBadges(); store(); break;
     case 'share': void share(); break;
     case 'view': stage.home(); break;
     case 'hint': {
