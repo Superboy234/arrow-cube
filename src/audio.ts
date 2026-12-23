@@ -484,9 +484,11 @@ export class Sound {
     clip.curve = cv; lim.connect(clip); clip.connect(ctx.destination);
     this.master = this.gain(0.9, lim);
     this.duck = this.gain(1, this.master);
-    this.music = this.gain(this.musicVol * 0.62, this.duck);
+    // 平常走 air 直通；沒心時換成 sea 低通那一路，聲音像沉到水裡
+    const bath = (to: AudioNode) => { const out = this.gain(1, to), lp = ctx.createBiquadFilter(), air = this.gain(1, out), sea = this.gain(0, out); lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = 0.5; lp.connect(sea); this.baths.push([air, sea]); return { out, air, lp }; };
+    const dry = bath(this.duck); this.music = this.gain(this.musicVol * 0.62, dry.air, dry.lp);
     this.sfx = this.gain(this.sfxVol, this.master);
-    this.scope = ctx.createAnalyser(); this.scope.fftSize = 2048; this.scope.smoothingTimeConstant = 0.52; /* 一秒取樣三十次，餘韻長度跟原本六十次 0.72 一樣 */ this.music.connect(this.scope);
+    this.scope = ctx.createAnalyser(); this.scope.fftSize = 2048; this.scope.smoothingTimeConstant = 0.52; /* 一秒取樣三十次，餘韻長度跟原本六十次 0.72 一樣 */ dry.out.connect(this.scope);
 
     const len = Math.floor(ctx.sampleRate * 2.6), ir = ctx.createBuffer(2, len, ctx.sampleRate), it = this.brewing ?? brew(ctx.sampleRate);
     while (!this.room) { const x = it.next(); if (x.done) this.room = x.value; }
@@ -494,7 +496,7 @@ export class Sound {
     room.ir.forEach((d, c) => ir.copyToChannel(d, c));
     const conv = ctx.createConvolver(); conv.buffer = ir; conv.connect(this.master);
     this.rev = this.gain(0.42, conv);
-    this.musicRev = this.gain(this.musicVol * 0.62, this.rev);
+    const wet = bath(this.rev); this.musicRev = this.gain(this.musicVol * 0.62, wet.air, wet.lp);
     this.sfxDelay = this.echo(0.5, this.sfx, this.gain(0.4, this.rev));
     this.sfxWet = this.gain(1, this.sfx, this.gain(0.35, this.rev), this.gain(0.13, this.sfxDelay));
 
@@ -527,7 +529,7 @@ export class Sound {
     this.musicVol = music; this.sfxVol = sfx;
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.music.gain.setTargetAtTime(music * 0.62, t, 0.08); this.musicRev.gain.setTargetAtTime(music * 0.62, t, 0.08);
+    for (const n of [this.music, this.musicRev]) { n.gain.cancelScheduledValues(t); n.gain.setTargetAtTime(music * 0.62, t, 0.08); }
     this.sfx.gain.setTargetAtTime(sfx, t, 0.03); this.sfxWet.gain.setTargetAtTime(sfx > 0.001 ? 1 : 0, t, 0.03);
   }
   /** 換歌並交叉淡化；soft 為 true 時淡得更慢，且新歌接續目前的層次而不從頭堆疊 */
@@ -541,6 +543,24 @@ export class Sound {
     this.start(t + 0.1);
   }
   setIntensity(v: number) { this.level = v; }
+  private baths: [GainNode, GainNode][] = [];
+  /** 沉到水裡、浮上來：愛心用完時配樂變悶，續玩時一下子變亮 */
+  sink(on: boolean) {
+    if (!this.ctx) return; const t = this.now;
+    for (const [air, sea] of this.baths) for (const [n, v] of [[air, on ? 0 : 1], [sea, on ? 1.35 : 0]] as const) { n.gain.cancelScheduledValues(t); n.gain.setTargetAtTime(v, t, on ? 0.16 : 0.07); }
+  }
+  /** 打爆核心的瞬間配樂全靜，過關旋律在安靜裡響完才從最輕的層次回來。放在總音量上，拍子照走 */
+  hush() {
+    if (!this.ctx) return; const t = this.now; this.level = this.intensity = 0;
+    for (const n of [this.music, this.musicRev]) { n.gain.cancelScheduledValues(t); n.gain.setTargetAtTime(0, t, 0.015); n.gain.setTargetAtTime(this.musicVol * 0.62, t + 1.9, 0.5); }
+  }
+  /** 換關或回首頁：解除上面兩種狀態 */
+  clear() { this.sink(false); this.volumes(this.musicVol, this.sfxVol); }
+  /** 離「至少 min 毫秒後的下一拍」還有幾毫秒，再提早 lead；沒有聲音時回傳 null */
+  toBeat(min: number, lead = 0) {
+    if (!this.ctx || this.musicVol <= 0.001 || (this.ctx as AudioContext).state !== 'running') return null;
+    const T = 60000 / this.song.bpm; let ms = (1 - this.beat()) * T - lead; while (ms < min) ms += T; return ms;
+  }
   /** 正在播的曲子 */
   get track() { return this.id; }
   get bpm() { return this.song.bpm; }
@@ -1426,6 +1446,7 @@ export class Sound {
     [5, 7, 8].forEach((n, i) => this.glass(this.tone(n, t), t + 0.32 + i * 0.06, 0.09, 0.9, (i - 1) * 0.5, this.sfxWet)); this.yield(t, 1);
   }
   win() { if (!this.ok) return; const t = this.now + 0.05; this.run(t, 0.23, [[0, 0], [1, 0.075], [2, 0.15], [3, 0.225], [4, 0.3], [7, 0.375]], 0.8); this.nz(t, 0.9, 0.05, 'highpass', 6000, 0.4, this.sfx, 0.3); this.yield(t, 1); }
-  star(i: number) { if (this.ok) this.kalimba(this.tone(3 + i), this.now, 0.24, (i - 1) * 0.4, this.sfxWet); }
+  /** full：第三顆落下時疊成完整的和弦，三星才聽得到 */
+  star(i: number, full = false) { if (!this.ok) return; this.kalimba(this.tone(3 + i), this.now, 0.24, (i - 1) * 0.4, this.sfxWet); if (full) for (const k of [3, 4]) this.kalimba(this.tone(k), this.now, 0.12, k - 3.5, this.sfxWet); }
   lose() { if (this.ok) this.run(this.now, 0.2, [[5, 0], [3, 0.14], [1, 0.28], [0, 0.42]]); }
 }

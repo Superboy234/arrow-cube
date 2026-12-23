@@ -227,7 +227,7 @@ function loadDemo() {
 let stale = false;
 function goHome() {
   if (stale) { location.reload(); return; }
-  closeSheet(); setCoach(null); rush = null; guest.leave(); snow($('#bg'), !S.calm); award(); fx.innerHTML = ''; music.home(); back.setProgress(0.6); geo.setProgress(0.6);
+  closeSheet(); setCoach(null); sound.clear(); rush = null; guest.leave(); snow($('#bg'), !S.calm); award(); fx.innerHTML = ''; music.home(); back.setProgress(0.6); geo.setProgress(0.6);
   const s = saved(), r = s && parseRef(s.key), today = data.daily[dayKey()], k = streak();
   const mainRef = r ?? journeyRef(data.next);
   const label = mainRef.mode === 'journey' ? t('level', { n: mainRef.n }) : mainRef.mode === 'daily' ? t('daily') : t(mainRef.kind);
@@ -250,7 +250,7 @@ let dealt: Ref | null = null;
 const deal = (kind: Kind, diff: number, mods: number) => { if (dealt?.kind !== kind || dealt.diff !== diff || dealt.mods !== mods) dealt = freeRef(kind, diff, mods); return dealt; };
 const nextRef = (r: Ref) => (r.mode === 'journey' ? journeyRef(r.n + 1) : r.mode === 'rush' ? rushRef(r.seed, r.n + 1) : r.mode === 'free' ? deal(r.kind, r.diff, r.mods) : journeyRef(data.next));
 function start(ref: Ref, fresh = false) {
-  closeSheet(); setCoach(null); fx.innerHTML = '';
+  closeSheet(); setCoach(null); fx.innerHTML = ''; sound.clear();
   if (ref.mode !== 'rush') rush = null;
   if (dealt?.seed === ref.seed) dealt = null;
   result = ''; const level = take(specFor(ref)), save = saved();
@@ -619,7 +619,7 @@ function strike() {
   g.core--; const n = CORE - g.core, last = !g.core;
   g.over = last;
   hitCombo(1); g.lastFly = performance.now(); stage.crackCore(n, last); sound.thud(1); sound.pierce(); sound.star(n * 2); haptics.smash(); paintHud();
-  if (last) { store(); void win(120); }
+  if (last) { sound.hush(); store(); void win(120); } // 一定要在 paintHud 之後，它會把配樂強度設回來
 }
 let medalQ = 0;
 function award() {
@@ -686,10 +686,16 @@ async function win(extra = 0) {
     <button class="cta" data-a="${nextA[0]}">${nextA[1]}</button><div class="pair"><button class="cta alt" data-a="retry">${t('again')}</button><button class="cta alt" data-a="share">${t('share')}</button>${nextA[0] === 'home' ? '' : `<button class="cta alt" data-a="home">${t('home')}</button>`}<button class="cta alt ${nextA[0] === 'home' ? 'wide' : ''}" data-a="medals">${t('career')}</button></div></div>`, false);
   if (S.autoNext && ref.mode !== 'daily') { const b = $(`.cta[data-a=${nextA[0]}]`, ui); b.classList.add('soon'); setTimeout(() => { if (b.isConnected && g === me) act(nextA[0]); }, 2600); }
   result = $('.sheet', ui).innerHTML;
-  for (let i = 0; i < stars; i++) setTimeout(() => { if (g === me) { sound.star(i); haptics.star(); } }, 330 + i * 220);
+  for (let i = 0; i < stars; i++) setTimeout(() => { if (g === me) { sound.star(i, i === 2); haptics.star(); } }, 330 + i * 220);
+}
+/** 續玩：配樂浮上來，三顆心由左到右補滿；箭當下就能點，不用等 */
+function refill() {
+  sound.sink(false); const me = g, h = [...ui.querySelectorAll('#hearts svg')];
+  if (S.calm) { sound.star(2); return; }
+  h.forEach((e, i) => { e.classList.add('off'); setTimeout(() => { if (g !== me) return; e.classList.remove('off'); e.classList.add('pop'); sound.star(i); haptics.star(); }, 40 + i * 120); });
 }
 function lose() {
-  sound.lose(); haptics.lose(); setCoach(null);
+  sound.sink(true); sound.lose(); haptics.lose(); setCoach(null);
   sheet(`<div class="res"><h2>${t('loseT')}</h2><p class="note">${t('loseD', { n: g.level.arrows.length - g.gone.size })}</p>
     <button class="cta" data-a="revive">${t('revive')}</button><div class="pair"><button class="cta alt" data-a="retry">${t('restart')}</button><button class="cta alt" data-a="home">${t('home')}</button></div></div>`, false);
 }
@@ -841,7 +847,7 @@ function act(a: string) {
       askT = -9e9;
     // eslint-disable-next-line no-fallthrough
     case 'retry': if (rush) startRush(); else start(g.ref, true); break;
-    case 'revive': g.over = false; g.hearts = 3; g.revived = true; closeSheet(); insets(); paintHud(); refreshBadges(); store(); break;
+    case 'revive': g.over = false; g.hearts = 3; g.revived = true; closeSheet(); insets(); paintHud(); refill(); refreshBadges(); store(); break;
     case 'share': void share(); break;
     case 'view': stage.home(); break;
     case 'hint': {
@@ -1031,7 +1037,7 @@ function run(now: number): boolean {
   if (!g.demo && !g.over && !sheetOpen && !document.hidden && dt < 1) { g.ms += dt * 1000; data.stats.ms += dt * 1000; }
   if (g.demo && !sheetOpen && now > demoAt && !down) {
     const f = g.level.arrows.map((_, i) => i).filter(isFree);
-    if (f.length) { const i = f[(Math.random() * f.length) | 0]; const cs = g.level.arrows[i].cells; g.gone.add(i); cs.forEach(c => (g.occ[c] = -1)); stage.launch(i); { const p = stage.project(cs[cs.length - 1]); back.pulse('launch', 0.4, p.x, p.y); } demoAt = now + 950; }
+    if (f.length) { const i = f[(Math.random() * f.length) | 0]; const cs = g.level.arrows[i].cells; g.gone.add(i); cs.forEach(c => (g.occ[c] = -1)); stage.launch(i); { const p = stage.project(cs[cs.length - 1]); back.pulse('launch', 0.4, p.x, p.y); } demoAt = now + (sound.toBeat(750, 75) ?? 950); } // 有音樂時踩著拍子放
     else if (g.gone.size === g.level.arrows.length) { demoAt = now + 1e6; void swap(() => { if (g.demo) loadDemo(); }); }
   }
   if (rush && !g.over && !sheetOpen && !document.hidden && now > rush.hold) {
