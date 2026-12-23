@@ -1476,7 +1476,7 @@ try { goHome(); } catch (e) { // 存檔裡有救不回來的東西：別讓人�
 // 字型到了才亮出介面，免得先閃一下別的字型；網路慢就不等
 void Promise.race([document.fonts.load('20px Huninn', '第關').catch(() => {}), wait(300)]).then(() => document.body.classList.remove('boot'));
 if (link) { history.replaceState(null, '', location.pathname + location.search); start(link); }
-requestAnimationFrame(loop);
+wakeUp(); // 套用設定時可能已經排了一格；直接再排會變成兩條迴圈，每格都做兩次
 
 if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { game: { get g() { return g; }, stage, tap, blocker, isFree, bestFree, canReverse, locked, start, journeyRef, freeRef, dailyRef, data, sound, act, duel, lanes, onset, haptics, get rush() { return rush; }, fire, back, guest, snow, get chains() { return chains; }, get sel() { return sel; }, before, clears, parseRef, calls, ready, prepare, isReady, specFor, generate } });
 // 更新：新版下載好就換上。在首頁直接重新整理，遊玩中等回到首頁再換，不打斷這一局

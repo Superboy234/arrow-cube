@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.25.1', date: '2026-12-24',
+    zh: ['修正每一格畫面都算兩次的問題，手機和電腦都會明顯變順、比較省電', 'FPS 顯示之前會多算一倍，現在是正確的數字'],
+    en: ['Fixed every frame being processed twice. The game is noticeably smoother and uses less battery on phones and computers', 'The FPS display used to show double the real number. It is now correct'] },
   { v: '1.25.0', date: '2026-12-24',
     zh: ['第三個音樂包 Rearrange：二十首用真實樂器取樣重新編曲，Boss 曲是三分鐘左右的長版，在配樂選單切換', '重編包輪到才下載，一首約 2 到 4 MB；還沒下載好或沒有網路時先播原版', '音遊可以打 Rearrange 版本，成績分開記', '更新紀錄最下面可以看音色與授權'],
     en: ['A third music pack, Rearrange: twenty songs rearranged with sampled real instruments, with boss songs extended to around three minutes. Switch to it in the Music menu', 'Rearrange songs download when they come up, about 2 to 4 MB each. The original plays until then, or when you are offline', 'The rhythm game can play Rearrange versions, with separate scores', 'Sounds and licences are listed at the bottom of the update log'] },
