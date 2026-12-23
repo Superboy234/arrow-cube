@@ -56,38 +56,29 @@ void main(){
 }`;
 
 const SCENES: Record<string, string> = {
-  // Boss 巢穴：血色天空、日蝕火環、尖岩、熔岩裂縫與往上飄的火星；打得越深火越旺
+  // Boss 巢穴：暗紅天色、繞著方塊的一圈火環、兩層山影、幾點火星；打得越深火環越亮
   lair: `
-vec3 calm(vec2 P){ return mix(vec3(.105,.034,.046), vec3(.058,.026,.044), P.y); }
-float spike(float x, float w, float s){ x = x / w + s; float k = floor(x), u = abs(fract(x) - .5 - (h1(k + 3.) - .5) * .5) * 2.; return (.35 + .65 * h1(k)) * pow(max(0., 1. - u), 1.35); }
+vec3 calm(vec2 P){ return mix(vec3(.098,.032,.044), vec3(.052,.024,.040), P.y); }
+float ridge(float x, float w, float s){ x = x / w + s; float k = floor(x), f = fract(x); return mix(h1(k), h1(k + 1.), f); }
 vec3 scene(vec2 P){
-  float r = max(uP, uW), y = P.y, beat = .85 + .15 * sin(uT * 2.1);
-  vec3 c = mix(vec3(.20,.045,.045), vec3(.040,.018,.036), S(.08, .95, y));
-  // 翻湧的雲，偶爾悶悶地亮一下
-  vec2 p = par(P, .3); float f = fb(p * vec2(2.4, 4.6) + vec2(uT * .045, fb(p * 3. - uT * .03) * 1.6));
-  c += vec3(.27,.050,.042) * S(.42, .82, f) * S(.25, .95, y) * (.6 + .6 * r);
-  float tk = floor(uT / 4.7), fl2 = step(.55, h1(tk + 11.)) * exp(-fract(uT / 4.7) * 9.) * S(0., .02, fract(uT / 4.7));
-  c += vec3(.55,.26,.24) * fl2 * S(.42, .8, f) * S(.4, 1., y) * .5;
-  // 日蝕火環，剛好繞著方塊
-  vec2 o = par(P, .12) - vec2(0., .505); float R = min(H * .98, .36), d = length(o) - R; vec2 dir = o / (length(o) + 1e-4);
-  float fire = fb(dir * 3.2 + vec2(uT * .16, -uT * .11)); d -= (fire - .5) * .055 * (.5 + r);
-  c += vec3(.95,.27,.07) * (d > 0. ? exp(-d * 13.) : exp(d * 48.)) * (.20 + .50 * r) * (.55 + fire) * beat;
-  // 遠近兩層尖岩，兩側高、中間低
-  float side = pow(min(1.4, abs(P.x) / H), 1.7);
-  p = par(P, .5); float t1 = .13 + side * .16 + spike(p.x, .085, 4.) * (.05 + .21 * side);
-  c = mix(c, mix(vec3(.21,.050,.045), vec3(.10,.028,.038), S(.05, .4, y)), S(.004, -.004, y - t1) * .92);
-  p = par(P, .9); float t2 = .06 + side * .10 + spike(p.x, .13, 9.) * (.04 + .30 * side);
-  vec3 rock = vec3(.036,.016,.024) + vec3(.34,.075,.03) * S(.24, .02, y) * (.25 + .5 * r) * n2(p * vec2(26., 11.));
-  c = mix(c, rock, S(.003, -.003, y - t2));
-  // 地面裂縫裡的熔岩
-  p = par(P, 1.2); float g = .085 + .02 * (rd(p.x * 5.) - .5), pz = 1. / (.17 - min(y, .15)), a = abs(fb(vec2(p.x * pz * .9, pz * .8 - uT * .02)) - .5);
-  vec3 ground = vec3(.040,.014,.018) + vec3(1.,.34,.05) * (S(.045, .0, a) * .75 + S(.13, .0, a) * .16) * (.30 + .70 * r) * beat;
-  c = mix(c, ground, S(.004, -.004, y - g)); c += vec3(.55,.13,.03) * exp(-abs(y - g) * 16.) * (.10 + .26 * r) * beat;
+  float r = max(uP, uW), y = P.y;
+  vec3 c = mix(vec3(.225,.050,.046), vec3(.044,.020,.036), S(.10, .92, y));
+  // 火環的柔光；線本身是 main.ts 的反擊計時圈，兩者同一個圓
+  vec2 o = par(P, .12) - vec2(0., .505); float R = min(H * .94, H > .5 ? .455 : .35), a = length(o), d = a - R; vec2 dir = o / (a + 1e-4);
+  d -= (fb(dir * 1.7 + vec2(uT * .10, -uT * .07)) - .5) * .020;
+  float up = .62 + .38 * dir.y, k = (.26 + .74 * r) * up;
+  c += vec3(.85,.20,.06) * (d > 0. ? exp(-d * 9.) : exp(d * 60.)) * .34 * k;
+  // 山影：兩側高、中間低
+  vec2 p = par(P, .5); float t1 = .15 + ridge(p.x, .15, 4.) * .13 + ridge(p.x, .05, 2.) * .025;
+  c = mix(c, mix(vec3(.175,.042,.042), vec3(.100,.028,.038), S(.0, .4, y)), S(.0025, -.0025, y - t1));
+  p = par(P, .9); float t2 = .055 + ridge(p.x, .21, 9.) * .12 + ridge(p.x, .07, 5.) * .02;
+  c = mix(c, vec3(.040,.017,.026), S(.0025, -.0025, y - t2));
+  c += vec3(.42,.10,.03) * exp(-y * 13.) * (.12 + .30 * r);
   // 火星
-  for (int i = 0; i < 3; i++) { float fi = float(i), z = .13 - .032 * fi; vec2 e = par(P, .8 - .2 * fi) / z + fi * 7.3; float bx = floor(e.x);
-    e.y -= uT * (.35 + .5 * h1(bx + fi * 13.)); vec2 bi = floor(e), bf = fract(e) - .5; float bh = h2(bi + fi * 3.);
-    bf.x += sin(uT * 1.3 + bh * 30.) * .16 + (h2(bi + 5.) - .5) * .4; float q = length(bf * vec2(1., .72));
-    c += vec3(1.,.46,.13) * step(.70 - .30 * r, bh) * (S(.05, .01, q) * .75 + exp(-q * 13.) * .20) * S(1.02, .25, y) * (.6 + .4 * sin(uT * 5. + bh * 40.)); }
+  for (int i = 0; i < 2; i++) { float fi = float(i), z = .19 - .05 * fi; vec2 e = par(P, .8 - .2 * fi) / z + fi * 7.3; float bx = floor(e.x);
+    e.y -= uT * (.22 + .25 * h1(bx + fi * 13.)); vec2 bi = floor(e), bf = fract(e) - .5; float bh = h2(bi + fi * 3.);
+    bf += vec2(sin(uT * .9 + bh * 30.) * .12 + (h2(bi + 5.) - .5) * .4, 0.);
+    c += vec3(1.,.48,.16) * step(.72 - .22 * r, bh) * S(.030, .008, length(bf)) * .8 * S(1., .2, y); }
   return c; }`,
 
   // 海港水下：光束、沙地焦散、沉船、棧橋樁、魚群；進度讓珊瑚亮起來

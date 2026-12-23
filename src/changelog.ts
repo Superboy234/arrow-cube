@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.10.0', date: '2026-12-23',
+    zh: ['Boss 會反擊了：外圈的火環燒滿就扣一顆心，放走箭能壓回去，打破一面直接歸零', 'Boss 的核心要對準光圈點，太早太晚都不算', '最後一層改成整顆方塊越裂越多，清光才一起碎開', '旅程第二章起會抽到特殊玩法，每章最後一關有機會遇到 Boss', '結算畫面多了回首頁與生涯紀錄', 'Boss 戰與連擊的特效改得更簡潔'],
+    en: ['Bosses strike back: a full fire ring costs a heart. Sending arrows pushes it back and breaking a side resets it', 'The Boss core must be hit as the ring touches it. Too early or too late does not count', 'The last layer now cracks all over until the whole cube shatters at once', 'From chapter 2, journey levels can roll a special mode, and a chapter finale may be a Boss', 'The results screen now has Home and Career buttons', 'Cleaner effects for Boss fights and combos'] },
   { v: '1.9.1', date: '2026-12-23',
     zh: ['11 首 remix 全部重做：保留原曲的速度與風格，編曲加厚，後段升調'],
     en: ['All 11 remixes redone: same tempo and style as the originals, with fuller arrangements and a key change near the end'] },

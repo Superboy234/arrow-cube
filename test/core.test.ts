@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generate, solve } from '../src/core/gen.ts';
 import { makeTopo, ray, backRay, tailDir, DIRS } from '../src/core/topo.ts';
-import { KINDS, MOD, dailyRef, dayKey, freeRef, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
+import { CHAPTER, KINDS, MOD, dailyRef, dayKey, freeRef, journeyMods, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
 import { MASKS } from '../src/core/masks.ts';
 import { Track } from '../src/render/track.ts';
 import { readFileSync } from 'node:fs';
@@ -29,6 +29,8 @@ test('長方體拓撲：每一步可逆，四次翻稜回到原點', () => {
 
 test('關卡：可解、無重疊、路徑連續、填滿度', () => {
   for (const { r, l } of levels) {
+    // Boss 的路線尾段是外牆，另外測；這裡只看自己那層
+    const own = (i: number) => l.rays[i].slice(0, l.own?.[i]);
     const id = refKey(r), t = l.topo, seen = new Set<number>();
     assert.ok(l.stats.ok, id); assert.ok(l.stats.fill > 0.8, `${id} fill ${l.stats.fill}`); assert.ok(l.arrows.length >= 4, id);
     l.arrows.forEach((a, i) => {
@@ -39,7 +41,7 @@ test('關卡：可解、無重疊、路徑連續、填滿度', () => {
       });
       const h = a.cells.at(-1)!, p = a.cells.at(-2)!;
       assert.equal(t.next[h * 6 + (a.dir ^ 1)] >> 3, p, id + ' 箭頭後第一節要直');
-      assert.deepEqual(l.rays[i], ray(t, h, a.dir, l.spec.wrap));
+      assert.deepEqual(own(i), ray(t, h, a.dir, l.spec.wrap));
       assert.ok(!l.rays[i].some(c => a.cells.includes(c)), id + ' 不會撞到自己');
     });
   }
@@ -69,7 +71,7 @@ test('同一關每次產生都相同；連結可往返', () => {
 
 test('軌道：弧長連續、法線不扭轉、停點落在格中心', () => {
   for (const { r, l } of levels.filter((_, i) => i % 7 === 0)) l.arrows.forEach((a, i) => {
-    const tk = new Track(l.topo, a.cells, a.dir, l.rays[i]), f = () => ({ p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] }) as { p: [number, number, number]; t: [number, number, number]; n: [number, number, number] };
+    const tk = new Track(l.topo, a.cells, a.dir, l.rays[i].slice(0, l.own?.[i])), f = () => ({ p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] }) as { p: [number, number, number]; t: [number, number, number]; n: [number, number, number] };
     let q = tk.at(-0.1, f());
     for (let s = -0.05; s < tk.exit + 2; s += 0.05) {
       const c = tk.at(s, f()), d = Math.hypot(...c.p.map((v, k) => v - q.p[k]));
@@ -107,6 +109,13 @@ test('機關：鑰匙先於鎖，連動成對，彎道會被用到，掉頭的�
     if (l.spec.locks) assert.ok(l.arrows.some(a => a.key >= 0) || l.arrows.length < 8, id + ' 沒鎖');
   }
   assert.ok(used > 20 && link > 8 && lock > 8 && back > 500, [used, link, lock, back].join());
+});
+
+test('旅程抽玩法：第一章經典，之後約四分之一有變化，Boss 只在大關', () => {
+  const m = Array.from({ length: 1000 }, (_, i) => journeyMods(i + 1)), hit = m.slice(CHAPTER).filter(Boolean).length / 990;
+  assert.ok(m.slice(0, CHAPTER).every(x => !x)); assert.ok(hit > 0.2 && hit < 0.36, String(hit));
+  m.forEach((x, i) => { if (x === MOD.boss) assert.equal((i + 1) % CHAPTER, 0); });
+  for (const k of Object.values(MOD)) assert.ok(m.includes(k));
 });
 
 test('版本號：更新紀錄由新到舊，並與 package.json 一致', () => {

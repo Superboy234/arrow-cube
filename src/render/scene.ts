@@ -236,10 +236,15 @@ const outlineMat = () => new ShaderMaterial({
 // 外殼同時寫入深度，正面的影子才不會落到背面。
 const boxMat = () => new ShaderMaterial({
   transparent: true, depthWrite: true,
-  uniforms: { uCol: { value: new Color() }, uLight: { value: new Vector3(-0.45, 0.85, 0.6).normalize() }, uAlpha: { value: 0.86 }, uGone: { value: [0, 0, 0, 0, 0, 0] }, uEdge: { value: 0 }, uSweep: { value: [0, 0, 0, 0, 0, 0] }, uOpen: { value: [0, 0, 0, 0, 0, 0] }, uHot: { value: new Color() }, uHalf: { value: 1 } },
+  uniforms: { uCol: { value: new Color() }, uLight: { value: new Vector3(-0.45, 0.85, 0.6).normalize() }, uAlpha: { value: 0.86 }, uGone: { value: [0, 0, 0, 0, 0, 0] }, uEdge: { value: 0 }, uCrack: { value: 0 }, uSweep: { value: [0, 0, 0, 0, 0, 0] }, uOpen: { value: [0, 0, 0, 0, 0, 0] }, uHot: { value: new Color() }, uHalf: { value: 1 } },
   vertexShader: `varying vec3 vN; varying vec3 vO; varying vec3 vP; void main(){ vO = normal; vP = position; vN = normalize(normalMatrix*normal); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader: /* glsl */`
-    uniform vec3 uCol; uniform vec3 uLight; uniform float uAlpha; uniform float uEdge; uniform float uGone[6]; uniform float uSweep[6]; uniform float uOpen[6]; uniform vec3 uHot; uniform float uHalf; varying vec3 vN; varying vec3 vO; varying vec3 vP;
+    // 裂痕：三維的細胞邊界，跨過稜線也接得起來；uCrack 越大露出越多、越寬
+    vec3 h3(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+    float crack(vec3 p, float k){ vec3 i = floor(p), f = fract(p); float a = 9.0, b = 9.0; vec3 id = vec3(0.0);
+      for (int x = -1; x < 2; x++) for (int y = -1; y < 2; y++) for (int z = -1; z < 2; z++) { vec3 g = vec3(float(x), float(y), float(z)), h = h3(i + g); vec3 r = g + h - f; float d = dot(r, r); if (d < a) { b = a; a = d; id = h; } else if (d < b) b = d; }
+      float e = sqrt(b) - sqrt(a), w = 0.012 + 0.05 * k * k; return smoothstep(w + fwidth(e), w * 0.4, e) * smoothstep(id.x - 0.02, id.x + 0.1, k * 1.12); }
+    uniform vec3 uCol; uniform vec3 uLight; uniform float uAlpha; uniform float uEdge; uniform float uCrack; uniform float uGone[6]; uniform float uSweep[6]; uniform float uOpen[6]; uniform vec3 uHot; uniform float uHalf; varying vec3 vN; varying vec3 vO; varying vec3 vP;
     void main(){
       vec3 n = normalize(vN); float d = dot(n, uLight);
       vec3 w = abs(vO); int f = w.x > w.y && w.x > w.z ? (vO.x > 0. ? 0 : 1) : w.y > w.z ? (vO.y > 0. ? 2 : 3) : (vO.z > 0. ? 4 : 5);
@@ -253,6 +258,7 @@ const boxMat = () => new ShaderMaterial({
       float band = t > 0.0 ? exp(-pow((length(q) - t * 1.9) * 3.4, 2.0)) * (1.0 - t * 0.5) + (1.0 - t) * (1.0 - t) * 0.25 : 0.0;
       float glow = t > 0.0 ? sin(t * 3.14159) * smoothstep(0.90, 0.985, m) : 0.0;
       float add = clamp(band * 0.62 + glow * 0.6 + smoothstep(0.90, 0.985, m) * uEdge, 0.0, 0.85);
+      if (uCrack > 0.0) add = max(add, crack(vP * 1.05 + 5.3, uCrack) * 0.95);
       if (!gl_FrontFacing) { gl_FragColor = vec4(uCol * 0.55 + uHot * uEdge * 0.05, 0.62);${COLOR_OUT} return; } // 外殼內壁
       gl_FragColor = vec4(mix(c, uHot, add), min(1.0, uAlpha - open * 0.13 + rimE * open * 0.12 + fres * 0.1 + add * 0.2));${COLOR_OUT}
     }`,
@@ -365,23 +371,24 @@ class Bits {
 
 // ── 起飛的光環：穿出邊緣那一刻套在箭身外擴開 ──
 class Rings {
-  readonly mesh: InstancedMesh; private list: { p: Vector3; q: Quaternion; t: number; size: number; c: Color }[] = []; private life = new InstancedBufferAttribute(new Float32Array(12), 1);
+  readonly mesh: InstancedMesh; private list: { p: Vector3; q: Quaternion; t: number; size: number; c: Color; line: number }[] = []; private life = new InstancedBufferAttribute(new Float32Array(12), 1);
   constructor() {
     const g = new PlaneGeometry(2, 2); g.setAttribute('aLife', this.life);
     this.mesh = new InstancedMesh(g, new ShaderMaterial({
       transparent: true, depthWrite: false, side: DoubleSide,
-      vertexShader: 'attribute float aLife; varying float vL; varying vec2 vU; varying vec3 vC; varying float vK; void main(){ vL = aLife; vU = position.xy; vC = instanceColor; vK = min(1.0, 1.3 / max(0.01, length(instanceMatrix[0].xyz))); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying float vL; varying vec2 vU; varying vec3 vC; varying float vK; void main(){ float r = length(vU), w = (0.17 * (1.0 - vL) + 0.012) * vK, a = smoothstep(w, 0.0, abs(r - 0.82)) * (1.0 - vL); if (a < 0.01) discard; gl_FragColor = vec4(vC, a);${COLOR_OUT}}`,
+      vertexShader: 'attribute float aLife; varying float vL; varying vec2 vU; varying vec3 vC; varying float vK; void main(){ vL = aLife; vU = position.xy; vC = instanceColor; float x = max(0.01, length(instanceMatrix[0].xyz)), z = length(instanceMatrix[2].xyz); vK = z < 0.9 ? -z / x : min(1.0, 1.3 / x); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying float vL; varying vec2 vU; varying vec3 vC; varying float vK; void main(){ float r = length(vU), w = vK < 0.0 ? max(-vK, fwidth(r) * 1.5) : (0.17 * (1.0 - vL) + 0.012) * vK, a = smoothstep(w, 0.0, abs(r - 0.82)) * (1.0 - vL); if (a < 0.01) discard; gl_FragColor = vec4(vC, a);${COLOR_OUT}}`,
     }), 12);
     this.mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(36), 3); this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.renderOrder = 6;
   }
   get busy() { return this.list.length > 0 || this.mesh.count > 0; }
   clear() { this.list = []; this.mesh.count = 0; }
-  add(p: V3, dir: V3, c: Color, size: number) { if (this.list.length >= 12) this.list.shift(); this.list.push({ p: new Vector3(...p), q: new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), new Vector3(...dir)), t: 0, size, c }); }
+  /** line：固定的線寬（大光圈用細線）；0 為粗到細 */
+  add(p: V3, dir: V3, c: Color, size: number, line = 0) { if (this.list.length >= 12) this.list.shift(); this.list.push({ p: new Vector3(...p), q: new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), new Vector3(...dir)), t: 0, size, c, line }); }
   step(dt: number) {
     const m = new Matrix4(), s = new Vector3();
-    this.list = this.list.filter(r => (r.t += dt * 2.1) < 1);
-    this.list.forEach((r, i) => { this.mesh.setMatrixAt(i, m.compose(r.p, r.q, s.setScalar(r.size * (0.25 + 0.75 * (1 - (1 - r.t) ** 3))))); this.mesh.setColorAt(i, r.c); this.life.setX(i, r.t); });
+    this.list = this.list.filter(r => (r.t += dt * (r.line ? 1.5 : 2.1)) < 1);
+    this.list.forEach((r, i) => { const k = r.size * (0.25 + 0.75 * (1 - (1 - r.t) ** 3)); this.mesh.setMatrixAt(i, m.compose(r.p, r.q, s.set(k, k, r.line || 1))); this.mesh.setColorAt(i, r.c); this.life.setX(i, r.t); });
     this.mesh.count = this.list.length; this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor!.needsUpdate = this.life.needsUpdate = true;
   }
 }
@@ -389,28 +396,36 @@ class Rings {
 // ── Boss 的核心：一顆多面晶體，外殼每挨一下就裂開一點，露出裡面的光 ──
 class Core {
   readonly group = new Group();
-  private u = { uCol: { value: new Color() }, uHot: { value: new Color() }, uGap: { value: 0 }, uFlash: { value: 0 }, uAwake: { value: 0 } };
-  private t = 0; private size = 0; private sizeV = 0; private gapT = 0; awake = false;
+  private u = { uCol: { value: new Color() }, uHot: { value: new Color() }, uGap: { value: 0 }, uBurst: { value: 0 }, uFlash: { value: 0 }, uAwake: { value: 0 } };
+  private burst = -1; private t = 0; private size = 0; private sizeV = 0; private gapT = 0; awake = false;
   constructor() {
-    const vert = (push: string) => `uniform float uGap; varying vec3 vN; varying vec3 vP; void main(){ vN = normalize(normalMatrix * normal); vec3 p = position${push}; vec4 q = modelViewMatrix * vec4(p, 1.0); vP = q.xyz; gl_Position = projectionMatrix * q; }`;
+    const vert = (push: string) => `uniform float uGap; uniform float uBurst; varying vec3 vN; varying vec3 vP; void main(){ vN = normalize(normalMatrix * normal); vec3 p = position${push}; vec4 q = modelViewMatrix * vec4(p, 1.0); vP = q.xyz; gl_Position = projectionMatrix * q; }`;
     const head = 'uniform vec3 uCol; uniform vec3 uHot; uniform float uGap; uniform float uFlash; uniform float uAwake; varying vec3 vN; varying vec3 vP;';
     this.group.add(
-      new Mesh(new IcosahedronGeometry(1, 0), new ShaderMaterial({ uniforms: this.u, side: DoubleSide, vertexShader: vert(' * (1.0 - uGap * 0.35) + normal * uGap'),
-        fragmentShader: `${head} void main(){ vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0); float d = dot(n, normalize(vec3(-0.45, 0.85, 0.6))), rim = pow(1.0 - abs(dot(n, normalize(-vP))), 2.0); vec3 c = uCol * mix(0.55, 1.15, smoothstep(-0.5, 0.95, d)); c = mix(c, uHot, clamp(rim * 0.7 + uFlash * 0.8 + uAwake * 0.12, 0.0, 1.0)); if (!gl_FrontFacing) c = mix(uCol, uHot, 0.75); gl_FragColor = vec4(c, 1.0);${COLOR_OUT}}` })),
+      new Mesh(new IcosahedronGeometry(1, 0), new ShaderMaterial({ uniforms: this.u, side: DoubleSide, vertexShader: vert(' * (1.0 - uGap * 0.35); p = mix(p, normal * 0.79, uBurst * uBurst) + normal * (uGap + 3.2 * (1.0 - (1.0 - uBurst) * (1.0 - uBurst)))'),
+        fragmentShader: `${head} void main(){ vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0); float d = dot(n, normalize(vec3(-0.45, 0.85, 0.6))), rim = pow(1.0 - abs(dot(n, normalize(-vP))), 2.0); vec3 c = uCol * mix(0.55, 1.15, smoothstep(-0.5, 0.95, d)); c = mix(c, uHot, clamp(rim * 0.38 + uFlash * 0.7 + uAwake * 0.05, 0.0, 1.0)); if (!gl_FrontFacing) c = mix(uCol, uHot, 0.75); gl_FragColor = vec4(c, 1.0);${COLOR_OUT}}` })),
       new Mesh(new IcosahedronGeometry(0.72, 3), new ShaderMaterial({ uniforms: this.u, vertexShader: vert(''),
         fragmentShader: `${head} void main(){ float f = abs(dot(normalize(vN), normalize(-vP))); gl_FragColor = vec4(mix(uHot, vec3(1.0), smoothstep(0.35, 1.0, f) * 0.75), 1.0);${COLOR_OUT}}` })),
     );
     this.group.visible = false;
   }
-  tint(col: Color, hot: Color) { this.u.uCol.value.copy(col); this.u.uHot.value.copy(hot).lerp(WHITE, 0.45); }
+  tint(col: Color, hot: Color) { this.u.uCol.value.copy(col); this.u.uHot.value.copy(hot).lerp(WHITE, 0.3); }
   /** 還在殼裡時縮著，隔著半透明的殼隱約看得到 */
-  reset(on: boolean) { this.group.visible = on; this.awake = false; this.t = this.gapT = this.sizeV = 0; this.size = 0.5; this.group.scale.setScalar(0.5); this.u.uGap.value = this.u.uFlash.value = this.u.uAwake.value = 0; }
+  reset(on: boolean) { this.burst = -1; this.u.uBurst.value = 0; this.group.children[1].scale.setScalar(1); this.group.visible = on; this.awake = false; this.t = this.gapT = this.sizeV = 0; this.size = 0.5; this.group.scale.setScalar(0.5); this.u.uGap.value = this.u.uFlash.value = this.u.uAwake.value = 0; }
   wake() { this.awake = true; this.t = 0; }
   crack(n: number) { this.gapT = n * 0.16; this.u.uFlash.value = 1; this.sizeV += 3.4; this.t = 0; }
+  /** 最後一下：外殼的每一片往外滑開、縮到不見，裡面的光收掉 */
+  blow() { this.awake = false; this.burst = 0; this.u.uFlash.value = 1; }
   /** 沒人碰就轉半分鐘後停下，不耗電 */
-  get busy() { return this.group.visible && this.awake && this.t < 30; }
+  get busy() { return this.group.visible && (this.burst >= 0 || (this.awake && this.t < 30)); }
   step(dt: number, calm: boolean) {
-    this.t += dt; dt = Math.min(dt, 0.033); const u = this.u, goal = 1.25;
+    this.t += dt; dt = Math.min(dt, 0.033);
+    if (this.burst >= 0) {
+      this.burst += dt / (calm ? 0.35 : 0.85); this.u.uBurst.value = Math.min(1, this.burst); this.u.uFlash.value *= Math.exp(-dt * 3);
+      this.group.children[1].scale.setScalar(Math.max(0.001, 1 + this.burst * 1.2 - (this.burst * 2.4) ** 2)); if (this.burst >= 1) this.group.visible = false;
+      return;
+    }
+    const u = this.u, goal = 1.25;
     this.sizeV += ((goal - this.size) * 90 - this.sizeV * (calm ? 19 : 9)) * dt; this.size += this.sizeV * dt;
     this.group.scale.setScalar(this.size * (calm ? 1 : 1 + Math.sin(this.t * 3.2) * 0.025));
     if (!calm) { this.group.rotation.y += dt * (0.7 + this.gapT * 3); this.group.rotation.x += dt * 0.35; }
@@ -418,32 +433,30 @@ class Core {
   }
 }
 
-// ── 外殼碎片：打破一面時，每格一片往外飛、翻滾、縮小 ──
-const DMAX = 128;
-class Debris {
-  readonly mesh: InstancedMesh; private list: { p: Vector3; v: Vector3; q: Quaternion; ax: Vector3; w: number; t: number; max: number; c: Color }[] = [];
+// ── 揭開的外殼：打破一面時，格片由中央往外依序浮起、縮掉 ──
+const DMAX = 128, LIFT = 0.42;
+class Panels {
+  readonly mesh: InstancedMesh; private list: { p: Vector3; n: Vector3; q: Quaternion; ax: Vector3; t: number; c: Color }[] = [];
   constructor() {
-    this.mesh = new InstancedMesh(new RoundedBoxGeometry(0.94, 0.94, 0.1, 2, 0.045), new ShaderMaterial({
+    this.mesh = new InstancedMesh(new RoundedBoxGeometry(0.94, 0.94, 0.07, 2, 0.034), new ShaderMaterial({
       vertexShader: 'varying vec3 vN; varying vec3 vC; void main(){ vC = instanceColor; vN = normalize(mat3(modelViewMatrix) * mat3(instanceMatrix) * normal); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec3 vN; varying vec3 vC; void main(){ vec3 n = normalize(vN); float d = dot(n, normalize(vec3(-0.45, 0.85, 0.6))); gl_FragColor = vec4(vC * mix(0.6, 1.2, smoothstep(-0.2, 0.95, d)) + pow(max(n.z, 0.0), 24.0) * 0.12, 1.0);${COLOR_OUT}}`,
+      fragmentShader: `varying vec3 vN; varying vec3 vC; void main(){ float d = dot(normalize(vN), normalize(vec3(-0.45, 0.85, 0.6))); gl_FragColor = vec4(vC * mix(0.7, 1.15, smoothstep(-0.2, 0.95, d)), 1.0);${COLOR_OUT}}`,
     }), DMAX);
     this.mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(DMAX * 3), 3); this.mesh.count = 0; this.mesh.frustumCulled = false;
   }
   get busy() { return this.list.length > 0 || this.mesh.count > 0; }
   clear() { this.list = []; this.mesh.count = 0; }
-  add(at: V3, n: V3, c: Color) {
+  add(at: V3, dir: V3, c: Color) {
     if (this.list.length >= DMAX) this.list.shift();
-    const w = new Vector3(...n), out = new Vector3(...at).addScaledVector(w, -new Vector3(...at).dot(w)), v = out.clone().multiplyScalar(1.5 + Math.random()).addScaledVector(w, 5 + Math.random() * 5);
-    v.x += Math.random() - 0.5; v.y += Math.random() - 0.5; v.z += Math.random() - 0.5;
-    // 從中央往外依序迸開
-    this.list.push({ p: new Vector3(...at), v, q: new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), w), ax: new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), w: 4 + Math.random() * 7, t: -out.length() * 0.035, max: 0.75 + Math.random() * 0.35, c });
+    const n = new Vector3(...dir), out = new Vector3(...at).addScaledVector(n, -new Vector3(...at).dot(n)), far = out.length();
+    this.list.push({ p: new Vector3(...at), n, q: new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), n), ax: far > 0.1 ? n.clone().cross(out).normalize() : new Vector3(n.y, n.z, n.x), t: -far * 0.07, c });
   }
   step(dt: number) {
-    const m = new Matrix4(), s = new Vector3(), r = new Quaternion();
-    this.list = this.list.filter(b => (b.t += dt) < b.max);
+    const m = new Matrix4(), s = new Vector3(), p = new Vector3(), r = new Quaternion();
+    this.list = this.list.filter(b => (b.t += dt) < LIFT);
     this.list.forEach((b, i) => {
-      if (b.t > 0) { b.v.multiplyScalar(Math.exp(-dt * 1.3)); b.p.addScaledVector(b.v, dt); b.q.premultiply(r.setFromAxisAngle(b.ax, b.w * dt)); }
-      this.mesh.setMatrixAt(i, m.compose(b.p, b.q, s.setScalar(1 - (Math.max(0, b.t) / b.max) ** 2.2))); this.mesh.setColorAt(i, b.c);
+      const u = Math.max(0, b.t / LIFT), e = 1 - (1 - u) ** 2;
+      this.mesh.setMatrixAt(i, m.compose(p.copy(b.p).addScaledVector(b.n, e * 1.1), r.setFromAxisAngle(b.ax, e * 0.7).multiply(b.q), s.setScalar(1 - u ** 2))); this.mesh.setColorAt(i, b.c);
     });
     this.mesh.count = this.list.length; this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor!.needsUpdate = true;
   }
@@ -555,8 +568,10 @@ export class Stage {
   /** Boss 戰：由外到內的邊長、已經打破的面（層*6+面）、鏡頭對準的邊長 */
   private sizes: number[] = []; private broken = new Set<number>(); private span = 1; private spanT = 1;
   /** 連擊的邊框光：目標、目前值 */
+  /** 最後一層的裂痕：目標與目前值 */
+  private crackT = 0; private crackV = 0;
   private edgeT = 0; private edge = 0; private edgeHold = 0;
-  private debris = new Debris(); private gem = new Core();
+  private panels = new Panels(); private gem = new Core();
   private off = new Vector3(); private offV = new Vector3(); private punch = 0; private punchV = 0; private quake = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -577,7 +592,7 @@ export class Stage {
       }` }));
     this.core.renderOrder = -1; this.core.visible = false; this.core.frustumCulled = false;
     this.root.add(this.core);
-    this.spin.add(this.guide, this.gem.group, this.debris.mesh, this.rings.mesh, this.bits.mesh, this.trails.mesh);
+    this.spin.add(this.guide, this.gem.group, this.panels.mesh, this.rings.mesh, this.bits.mesh, this.trails.mesh);
     canvas.addEventListener('webglcontextrestored', () => this.poke(1));
     this.resize();
   }
@@ -651,7 +666,7 @@ export class Stage {
   load(level: Level, gone: Set<number>, intro = true) {
     this.level = level;
     for (const m of [this.shadow, this.outline, ...this.boxes, this.dots, this.tiles, this.mesh]) if (m) { this.spin.remove(m); m.geometry.dispose(); if (m instanceof InstancedMesh) m.dispose(); }
-    this.boxes = []; this.mats.slice(1).forEach(m => m.dispose()); this.mats = [this.bMat]; this.broken.clear(); this.debris.clear(); this.gem.reset(!!level.spec.nest); this.edge = this.edgeT = 0; this.tiles = undefined; this.guide.count = 0; this.hold = null; this.hint = -1; this.picking = false; this.heat = 0;
+    this.boxes = []; this.mats.slice(1).forEach(m => m.dispose()); this.mats = [this.bMat]; this.broken.clear(); this.panels.clear(); this.gem.reset(!!level.spec.nest); this.crackT = this.crackV = 0; this.bMat.uniforms.uCrack.value = 0; this.edge = this.edgeT = 0; this.tiles = undefined; this.guide.count = 0; this.hold = null; this.hint = -1; this.picking = false; this.heat = 0;
     this.bits.clear(); this.rings.clear(); this.bMat.uniforms.uSweep.value.fill(0); this.bMat.uniforms.uGone.value.fill(0); this.bMat.uniforms.uEdge.value = 0;
     const { topo } = level;
 
@@ -726,8 +741,9 @@ export class Stage {
     for (let n = 0; n < this.openT.length; n++) {
       const open = sh.kind === 'box' && !left.has(n), l = (n / 6) | 0;
       this.openT[n] = this.mats[l].uniforms.uOpen.value[n % 6] = open ? 1 : 0;
-      if (open && topo.lay) this.vanish(n);
+      if (open && topo.lay && (l < this.sizes.length - 1 || gone.size === level.arrows.length)) this.vanish(n);
     }
+    if (topo.lay) { const k = this.sizes.length - 1, L = level.layer!, all = L.filter(x => x === k).length; this.crackT = this.crackV = [...gone].filter(i => L[i] === k).length / all; this.mats[k].uniforms.uCrack.value = this.crackV; }
     this.aim(); this.span = this.spanT;
 
     this.zoom = this.zoomT = 1; this.panX = this.panY = this.panTX = this.panTY = 0;
@@ -959,7 +975,11 @@ export class Stage {
   setProgress(p: number) { this.coreT = p; this.poke(); }
   /** 清空一面：一道光掃過，之後這面留得更透 */
   faceClear(n: number) {
-    if (this.level?.topo.lay) { this.shatter(n); return; }
+    if (this.level?.topo.lay) {
+      // 最後一層不會一面一面開：整顆越裂越多，清光才一起揭開
+      if (((n / 6) | 0) < this.sizes.length - 1) this.shatter(n); else { this.edge = 0.8; this.poke(1); }
+      return;
+    }
     this.sweep[n] = 0.001; this.openT[n] = 1; if (!this.calm) this.punchV += 1.6; this.poke(1);
   }
   /** 某一面的外殼與格點直接消失 */
@@ -975,55 +995,49 @@ export class Stage {
     this.spanT = this.sizes[l < 0 ? this.sizes.length - 1 : l] ?? 1;
     if (l > 0) this.spanT += 0.6;
   }
-  /** Boss 戰：這一面的外殼炸開，露出裡面那層 */
+  /** Boss 戰：這一面的外殼由中央往外一格格揭開，邊框亮一下 */
   private shatter(n: number) {
     if (this.broken.has(n)) return;
     const l = (n / 6) | 0, t = this.level!.topo, nr = DIRS[n % 6], col = this.mats[l].uniforms.uCol.value as Color, hot = this.bMat.uniforms.uHot.value as Color;
     this.vanish(n); this.aim(); this.poke(1.6);
     if (this.calm) return;
-    t.nor.forEach((f, c) => { if (f === n % 6 && t.lay![c] === l) this.debris.add(t.pos[c], nr, col.clone().lerp(hot, 0.04 + Math.random() * 0.16)); });
-    const at: V3 = [0, 1, 2].map(a => nr[a] * this.sizes[l] / 2) as V3, w = new Vector3(...nr);
-    this.rings.add(at, nr, hot, this.sizes[l] * 0.95); this.rings.add(at, nr, new Color(this.theme.accent), this.sizes[l] * 0.6);
-    for (let k = 0; k < 26; k++) {
-      const a = Math.random() * 6.283, r = Math.random() * this.sizes[l] * 0.45, u = new Vector3(nr[1], nr[2], nr[0]), v = u.clone().cross(w), d = u.multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a));
-      this.bits.add({ p: new Vector3(...at).addScaledVector(d, r), v: d.multiplyScalar(3 + Math.random() * 5).addScaledVector(w, 3 + Math.random() * 6), c: new Color(this.theme.arrows[k % 5]), max: 0.7 + Math.random() * 0.5, size: 0.14 + Math.random() * 0.1, drag: 2.2, shard: k % 3 > 0, long: k % 3 ? 0 : 2.6, a: 1 });
-    }
-    this.quake = Math.max(this.quake, 0.45); this.punchV += 2.6;
-    this.offV.addScaledVector(w.applyQuaternion(this.spin.quaternion), -this.fit * 3);
+    const c = col.clone().lerp(hot, 0.025);
+    t.nor.forEach((f, k) => { if (f === n % 6 && t.lay![k] === l) this.panels.add(t.pos[k], nr, c); });
+    this.edge = 0.8; this.quake = Math.max(this.quake, 0.16); this.punchV += 2;
+    this.offV.addScaledVector(new Vector3(...nr).applyQuaternion(this.spin.quaternion), -this.fit * 2.4);
   }
+  /** 最後一層又少了幾支：裂痕加到 k（0..1） */
+  crackShell(k: number) { this.crackT = k; this.poke(1); }
+  /** 核心在畫面上的中心與半徑 */
+  coreSpot() { const o = this.worldToScreen([0, 0, 0]); return { x: o.x, y: o.y, r: 1.25 * this.fit * this.H / this.worldH() * this.zoom }; }
+  /** Boss 反擊：整顆往前一頂 */
+  lash() { this.poke(1); if (this.calm) return; this.quake = Math.max(this.quake, 0.5); this.punchV += 4; }
   /** 殼全破了，核心現身 */
   wakeCore() {
+    const l = this.sizes.length - 1; for (let f = 0; f < 6; f++) this.shatter(l * 6 + f);
     this.gem.wake(); this.spanT = 3; this.poke(2); if (this.calm) return;
-    this.halo(3.4); this.punchV += 2; this.ripple([0, 0, 0]);
+    this.halo(3); this.punchV += 2;
   }
-  /** 正對鏡頭盪開一圈光 */
-  private halo(R: number, col = this.theme.accent) { const v = new Vector3(0, 0, 1).applyQuaternion(this.spin.quaternion.clone().invert()); this.rings.add([0, 0, 0], [v.x, v.y, v.z], new Color(col), R); }
+  /** 正對鏡頭盪開一圈細細的光 */
+  private halo(R: number) { const v = new Vector3(0, 0, 1).applyQuaternion(this.spin.quaternion.clone().invert()); this.rings.add([0, 0, 0], [v.x, v.y, v.z], new Color(this.theme.accent), R, 0.035); }
   /** 點到核心了嗎；範圍放寬，手指好點 */
   hitCore(x: number, y: number) {
     if (!this.gem.awake || !this.gem.group.visible) return false;
     const o = this.worldToScreen([0, 0, 0]), r = Math.max(44, 1.7 * this.fit * this.H / this.worldH() * this.zoom);
     return Math.hypot(x - o.x, y - o.y) < r;
   }
-  /** 第 n 下：裂開；last 時整顆炸掉 */
+  /** 第 n 下：裂開一點；last 時整顆散開 */
   crackCore(n: number, last: boolean) {
-    this.gem.crack(n); this.poke(1.5);
-    if (last) this.gem.group.visible = false;
+    this.gem.crack(n); if (last) this.gem.blow(); this.poke(1.5);
     if (this.calm) return;
-    const N = last ? 90 : 26, th = this.theme;
-    for (let k = 0; k < N; k++) {
-      const y = 1 - (k + 0.5) / N * 2, r = Math.sqrt(1 - y * y), a = k * 2.39996 + n, d = new Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
-      if (last && k % 3 === 0) this.debris.add([d.x, d.y, d.z], [d.x, d.y, d.z], new Color(th.accent).lerp(WHITE, (k % 5) * 0.12));
-      this.bits.add({ p: d.clone().multiplyScalar(1.2), v: d.multiplyScalar(last ? 7 + (k % 4) * 2 : 4 + (k % 3)), c: new Color(th.arrows[k % 5]), max: 0.6 + (k % 4) * 0.12, size: 0.12 + (k % 3) * 0.05, drag: 2.2, shard: k % 3 > 0, long: k % 3 ? 0 : 2.6, a: 1 });
-    }
-    this.halo(2 + n * 0.9); if (last) { this.halo(6.5); this.halo(4, th.arrows[1]); }
-    this.quake = Math.max(this.quake, last ? 0.7 : 0.25 + n * 0.08); this.punchV += last ? 5 : 1.8; this.velX += last ? 0 : 1.2;
+    this.halo(last ? 5.5 : 1.8 + n * 0.5);
+    this.quake = Math.max(this.quake, last ? 0.3 : 0.14); this.punchV += last ? 3.5 : 1.6; if (!last) this.velX += 1.2;
   }
-  /** 連擊：邊框隨層級變亮，sec 秒沒接上就暗掉；up 為剛升級，向外盪一圈 */
-  combo(level: number, sec: number, up: boolean) {
-    this.edgeT = Math.min(0.85, level * 0.2); this.edgeHold = sec; this.poke(sec);
+  /** 連擊：邊框隨連擊數一路變亮，每放一支再閃一下；sec 秒沒接上就暗掉；up 為剛升級，盪開一圈細光 */
+  combo(glow: number, sec: number, up: boolean) {
+    this.edgeT = 0.75 * glow; this.edgeHold = sec; if (glow && !this.calm) this.edge = Math.max(this.edge, this.edgeT + 0.12); this.poke(sec);
     if (!up || this.calm) return;
-    const R = (this.isBox ? this.spanT * 1.25 : Math.max(...this.dims()) * 0.6), c = new Color(this.theme.accent), v = new Vector3(0, 0, 1).applyQuaternion(this.spin.quaternion.clone().invert());
-    this.rings.add([0, 0, 0], [v.x, v.y, v.z], c, R * 1.15); this.ripple([0, 0, 0]); this.punchV += 0.8 + level * 0.35;
+    this.halo(this.isBox ? this.spanT * 1.15 : Math.max(...this.dims()) * 0.62); this.punchV += 0.9;
   }
   wiggle(i: number) { this.items[i].shake = 1; this.poke(0.8); }
   setHint(i: number) { this.hint = i; this.poke(); }
@@ -1034,11 +1048,11 @@ export class Stage {
   }
   /** 整顆清空：六面依序掃光，五色光點向外散成一圈，方塊緩緩轉半圈 */
   celebrate() {
-    if (this.level?.topo.lay) for (let n = 0; n < this.openT.length; n++) this.shatter(n);
-    else for (let n = 0; n < 6; n++) { this.sweep[n] = -0.09 * n - 0.001; this.openT[n] = 1; }
+    if (this.level?.topo.lay) return; // Boss 由核心散開收尾
+    for (let n = 0; n < 6; n++) { this.sweep[n] = -0.09 * n - 0.001; this.openT[n] = 1; }
     this.poke(1.5);
     if (this.calm) return;
-    const R = (this.level?.topo.lay ? this.span : Math.max(...this.dims())) * 0.5, N = 130, th = this.theme;
+    const R = Math.max(...this.dims()) * 0.5, N = 130, th = this.theme;
     this.ripple([0, 0, 0]);
     for (let k = 0; k < N; k++) {
       const y = 1 - (k + 0.5) / N * 2, r = Math.sqrt(1 - y * y), a = k * 2.39996, d = new Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
@@ -1238,7 +1252,7 @@ export class Stage {
     if (this.bits.busy) { this.bits.step(dt); busy = true; }
     if (this.rings.busy) { this.rings.step(dt); busy = true; }
     if (this.gem.busy) { this.gem.step(dt, this.calm); busy = true; }
-    if (this.debris.busy) { this.debris.step(dt); busy = true; }
+    if (this.panels.busy) { this.panels.step(dt); busy = true; }
 
     if (!busy && this.wake <= 0) return false;
     this.dMat.uniforms.uTime.value = this.clock;
@@ -1259,6 +1273,7 @@ export class Stage {
     if (Math.abs(this.punch) + Math.abs(this.punchV) * 0.05 > 0.004) on = true; else this.punch = this.punchV = 0;
     if (Math.abs(this.coreT - this.coreLv) > 0.003) { this.coreLv += (this.coreT - this.coreLv) * Math.min(1, dt * 5); on = true; }
     if (this.span !== this.spanT) { this.span += (this.spanT - this.span) * (1 - Math.exp(-dt * 3.2)); if (Math.abs(this.span - this.spanT) < 0.004) this.span = this.spanT; this.refit(); on = true; }
+    if (this.crackV !== this.crackT) { this.crackV += (this.crackT - this.crackV) * (1 - Math.exp(-dt * 9)); if (Math.abs(this.crackV - this.crackT) < 0.002) this.crackV = this.crackT; this.mats[this.mats.length - 1].uniforms.uCrack.value = this.crackV; on = true; }
     if (this.edgeHold > 0) this.edgeHold -= dt; else this.edgeT = 0;
     if (this.edge !== this.edgeT) { this.edge += (this.edgeT - this.edge) * (1 - Math.exp(-dt * (this.edgeT > this.edge ? 14 : 4))); if (Math.abs(this.edge - this.edgeT) < 0.005) this.edge = this.edgeT; for (const m of this.mats) m.uniforms.uEdge.value = this.edge; on = true; }
     for (let k = 0; k < this.sweep.length; k++) {
