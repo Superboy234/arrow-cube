@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.14.0', date: '2026-12-23',
+    zh: ['翻稜有路標了：稜上的記號指向箭要去的那一面，用完就收掉', '彎道路標重畫，跟箭實際走的彎線完全一致，背面的也不再干擾', '按住箭的路線預覽改成一串小箭號，看得出方向', '清空一面的文字回來了，直接印在那一面上', '連擊移到進度條正下方，也放大了'],
+    en: ['Edges now have signposts: marks point to the side an arrow will cross to, and vanish once used', 'Bend signs are redrawn to match the exact curve arrows take, and those on the far side no longer distract', 'Holding an arrow previews its path as small chevrons, so the direction is clear', 'The side-cleared text is back, printed right on that side', 'The combo count moved under the progress bar and got bigger'] },
   { v: '1.13.0', date: '2026-12-23',
     zh: ['Boss 會出招了：鎖定的箭要搶先放走，張開護盾時先停手', '接住鎖定就能反擊，多震飛兩支箭', '打破外殼、反擊、打核心都加上定格、閃白與低頻重擊，撞擊也更有力', '血條扣掉的那一截會先留白再收'],
     en: ['Bosses now attack: send the locked arrow in time, and hold your fire while the shield is up', 'Beating a lock-on counters the boss and knocks out two more arrows', 'Smashing walls, counters and core hits now land with a freeze, a flash and a low thud, and bumps feel heavier', 'The health bar shows each hit before it drains'] },
