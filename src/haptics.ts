@@ -3,14 +3,17 @@
 // 26.5 之後只認「真實手指點擊」，用程式 .click() 無效。所以畫布直接放在該 switch 的 <label> 裡：
 // 點中箭 → 瀏覽器原生切換 switch → 觸感；沒點中時由 click handler preventDefault 取消。
 
-const can = typeof navigator !== 'undefined' && 'vibrate' in navigator;
+/** iOS 的下載版：外殼 App 提供的震動 */
+type Native = { postMessage(p: number[]): void };
+const native = typeof window === 'undefined' ? undefined : (window as unknown as { webkit?: { messageHandlers?: { haptic?: Native } } }).webkit?.messageHandlers?.haptic;
+const can = !!native || typeof navigator !== 'undefined' && 'vibrate' in navigator;
 const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 export const hapticKind: 'full' | 'tick' | 'none' =
   can && coarse ? 'full' : typeof HTMLInputElement !== 'undefined' && 'switch' in HTMLInputElement.prototype && coarse ? 'tick' : 'none';
 
 export const haptics = {
   on: true,
-  buzz(p: number | number[]) { if (this.on && can) try { navigator.vibrate(p); } catch { /* 部分 WebView 會丟錯 */ } },
+  buzz(p: number | number[]) { if (this.on && can) try { if (native) native.postMessage([p].flat()); else navigator.vibrate(p); } catch { /* 部分 WebView 會丟錯 */ } },
   peek() { this.buzz(6); },
   fly(combo: number) { this.buzz(combo >= 6 ? [14, 26, 20] : combo >= 3 ? [12, 24, 12] : 14); },
   hit() { this.buzz([38, 34, 62]); },

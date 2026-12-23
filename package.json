@@ -1,13 +1,14 @@
 {
   "name": "arrow-cube",
   "private": true,
-  "version": "1.11.0",
+  "version": "1.11.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "test": "node --test test/*.test.ts",
     "check": "tsc --noEmit",
     "build": "tsc --noEmit && vite build && node tools/precache.mjs",
+    "build:offline": "vite build --mode offline && node tools/offline.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

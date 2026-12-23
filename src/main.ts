@@ -61,7 +61,7 @@ function applySettings() {
   back.setCalm(S.calm); back.setPaused(S.bg !== 'scene'); $('#b').style.display = S.bg === 'scene' ? '' : 'none';
   document.body.classList.toggle('calm', S.calm);
   document.documentElement.lang = S.lang === 'zh' ? 'zh-Hant' : 'en';
-  if (S.haptic) field.htmlFor = 'sw'; else field.htmlFor = 'none';
+  if (S.haptic && hapticKind === 'tick') field.htmlFor = 'sw'; else field.htmlFor = 'none';
 }
 
 // ── 對局狀態 ──
@@ -95,6 +95,8 @@ let g: Game;
 /** 限時衝刺：跨多顆方塊的狀態 */
 let rush: { seed: number; left: number; score: number; cubes: number; hold: number; tick: number } | null = null;
 const starSum = () => Object.values(data.stars).reduce((a, b) => a + b, 0);
+/** 下載版：單一檔案，沒有自動更新，分享連結指向線上版 */
+const OFFLINE = import.meta.env.MODE === 'offline';
 /** 配樂：旅程每三關換一首 */
 const songFor = (r: Ref): TrackId => r.mods === MOD.boss ? music.boss(r.seed + r.diff) : music.pick(r.mode === 'free' ? r.seed : r.mode === 'journey' ? Math.floor((r.n - 1) / 3) : r.n);
 function floater(text: string, x: number, y: number, cls = '') {
@@ -673,9 +675,11 @@ function levelSheet() {
 function redraw(fn: () => void) { const y = $('.scroll', ui)?.scrollTop ?? 0, a = (document.activeElement as HTMLElement)?.dataset?.a; fn(); $('.sheet', ui).style.animation = 'none'; $('.veil', ui).style.animation = 'none'; $('.scroll', ui).scrollTop = y; if (a) $(`[data-a="${a}"]`, ui)?.focus({ preventScroll: true }); }
 
 async function share() {
-  const url = location.origin + location.pathname + '#' + refKey(g.ref);
+  const url = (OFFLINE ? 'https://superboy234.github.io/arrow-cube/' : location.origin + location.pathname) + '#' + refKey(g.ref);
   const l = g.ref.mode === 'journey' ? t('level', { n: g.ref.n }) : g.ref.mode === 'daily' ? t('daily') : t(g.ref.kind);
   const text = t('shareTxt', { l, s: '★'.repeat($('.stars', ui)?.querySelectorAll('.yes').length ?? 0), t: clock(g.ms) });
+  const shell = (window as unknown as { webkit?: { messageHandlers?: { share?: { postMessage(s: string): void } } } }).webkit?.messageHandlers?.share;
+  if (shell) { shell.postMessage(`${text} ${url}`); return; } // iOS 下載版的分享選單
   try {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: '箭頭方塊', text, url });
     else { await navigator.clipboard.writeText(`${text} ${url}`); toast(t('copied')); }
@@ -903,7 +907,7 @@ requestAnimationFrame(loop);
 
 if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { game: { get g() { return g; }, stage, tap, blocker, isFree, bestFree, canReverse, locked, start, journeyRef, freeRef, dailyRef, data, sound, act, get rush() { return rush; }, fire, back, guest, snow, get chains() { return chains; }, get sel() { return sel; } } });
 // 更新：新版下載好就換上。在首頁直接重新整理，遊玩中等回到首頁再換，不打斷這一局
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if (import.meta.env.PROD && !OFFLINE && 'serviceWorker' in navigator) {
   const sw = navigator.serviceWorker, mine = import.meta.url.split('/').pop()!;
   const check = () => void sw.getRegistration().then(r => r?.update()).catch(() => {});
   sw.addEventListener('controllerchange', async () => {
