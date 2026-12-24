@@ -17,8 +17,9 @@ await p.evaluate(() => game.act('view')); await p.waitForTimeout(900); ok('回�
 await p.evaluate(() => { for (let i = 0; i < 6; i++) game.tap(game.bestFree()); }); await p.waitForTimeout(300);
 await p.reload(); await p.waitForTimeout(1200); await p.tap('[data-a=play]'); await p.waitForTimeout(1500);
 await p.waitForFunction(() => game.ready()); ok('重新載入後續玩', await p.evaluate(() => game.g.gone.size === 6 && game.g.ref.seed === 42));
-const before = await p.evaluate(() => { const g = game.g, a = []; for (let i = 0; i < g.level.arrows.length && a.length < 3; i++) if (!g.gone.has(i) && !game.locked(i) && g.level.arrows[i].link < 0 && game.blocker(i)) a.push(i); game.tap(a[0]); return a; });
-await p.evaluate(i => new Promise(r => setTimeout(() => { game.tap(i); r(); }, 150)), before[0]); await p.waitForFunction(() => game.data.seen.block, null, { timeout: 20000 }).catch(() => {}); await p.waitForTimeout(500); // 撞到要等動畫走到，慢的機器不只 0.7 秒
+const before = await p.evaluate(() => { const g = game.g, a = []; for (let i = 0; i < g.level.arrows.length && a.length < 3; i++) if (!g.gone.has(i) && !game.locked(i) && g.level.arrows[i].link < 0 && game.blocker(i)) a.push(i); return a; });
+// 撞到之後半秒再點：點的時候還在寬限內，慢的手機上撞到時已經過了一秒（這裡把第二下延後 0.7 秒），也不能扣
+await p.evaluate(i => new Promise(r => { const ev = game.stage.ev, hit = ev.onHit; let n = 0; ev.onHit = k => { if (++n === 1) { hit(k); setTimeout(() => game.tap(i), 500); } else { ev.onHit = hit; setTimeout(() => { hit(k); r(); }, 700); } }; game.tap(i); setTimeout(() => { ev.onHit = hit; r(); }, 20000); }), before[0]);
 const bumped = await p.evaluate(() => [game.g.hearts, game.data.seen.block]); ok('第一次撞到只解釋，連點也不扣' + (bumped[0] === 3 && bumped[1] ? '' : ' ' + bumped), bumped[0] === 3 && !!bumped[1]);
 await p.waitForTimeout(1200); for (let k = 0; k < 2; k++) { await p.evaluate(i => game.tap(i), before[0]); await p.waitForTimeout(700); } ok('同一支只罰一次', await p.evaluate(() => game.g.hearts === 2));
 await p.evaluate(a => { game.tap(a[1]); game.tap(a[2]); }, before); await p.waitForTimeout(1600);

@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.26.2', date: '2026-12-24',
+    zh: ['修正比較慢的手機上，第一次撞到時多點一下會被扣愛心'],
+    en: ['Fixed slower phones taking a heart for an extra tap right after your very first bump'] },
   { v: '1.26.1', date: '2026-12-24',
     zh: ['點箭時手指滑了一下，方塊不會再自己轉走', '點偏一點點時，算旁邊走得了的那支。按提示、回正，方塊還在轉的時候不接受點擊，不會誤扣愛心', '一隻手指轉方塊時，另一隻可以直接點箭。兩指一起按下不再連扣兩顆愛心', '連動：另一支走不了時，按住就會畫成紅的。鑰匙：鑰匙那支被擋住時，會圈出是誰擋的', '「回正」會擺正目前這一側，不再轉回開場那面', '手機橫放：Boss 倒數圈不再被方塊遮住，通知與大字移到左邊，輸了之後的按鈕不會被切掉', '極限 Boss 復活時，核心會先重新凝聚，外殼再撐開', '修正衝刺的加減秒數蓋住時鐘或按鈕、說明與通知疊在一起、亮色主題的連擊數字發灰'],
     en: ['The cube no longer spins away when your finger slips a little on a tap', 'A tap that lands slightly off counts for the arrow next to it that can fly. Taps are ignored while the cube is turning by itself, so hints and Recentre no longer cost hearts', 'You can tap arrows with one finger while the other turns the cube. Putting two fingers down together no longer costs two hearts', 'Pairs: hold an arrow and its path shows red if its partner is stuck. Keys: if the key arrow is blocked, the one in its way is outlined', 'Recentre now straightens the side you are on instead of going back to the opening side', 'Phones held sideways: the boss countdown ring is no longer hidden by the cube, notices moved to the left, and buttons are not cut off after a loss', 'When the Extreme boss revives, its core gathers again before the shell opens out', 'Fixed Rush seconds covering the clock or a button, tips overlapping notices, and grey smudges around combo numbers on light themes'] },

@@ -648,7 +648,7 @@ function tap(i: number) {
   }
   // 連動：任一邊被擋，就由被擋的那支去撞
   const j = !blocker(i) && mate(i) >= 0 && blocker(mate(i)) ? mate(i) : i, b = blocker(j);
-  if (b) { breakCombo(); stage.bump(j, b.k, b.by); if (b.k >= (g.level.own?.[j] ?? 1e9)) toast(t('wallT')); if (j !== i) { stage.wiggle(i); toast(t('pairStuck')); } chainMark(i, 'bad'); if (!g.demo) { g.combo = 0; g.tone = -1; paintRun(); } return; }
+  if (b) { tapped = performance.now(); breakCombo(); stage.bump(j, b.k, b.by); if (b.k >= (g.level.own?.[j] ?? 1e9)) toast(t('wallT')); if (j !== i) { stage.wiggle(i); toast(t('pairStuck')); } chainMark(i, 'bad'); if (!g.demo) { g.combo = 0; g.tone = -1; paintRun(); } return; }
   fire(i);
 }
 /** 選技能：亮起可以選的箭；再按一次取消 */
@@ -953,8 +953,8 @@ canvas.addEventListener('webglcontextlost', () => {
   lostT = window.setInterval(() => { if (document.hidden || ++n < 3) return; clearInterval(lostT); sheet(`<div class="res" data-k="lost"><h2>${t('glLost')}</h2><p class="note">${t('glLostD')}</p><button class="cta" data-a="reload">${t('reload')}</button></div>`, false); }, 1000);
 });
 canvas.addEventListener('webglcontextrestored', () => { clearInterval(lostT); if ($('[data-k=lost]', ui)) closeSheet(); });
-/** 第一次撞到的寬限到什麼時候；還在連點就往後延 */
-let mercy = 0;
+/** 第一次撞到的寬限到什麼時候；還在連點就往後延。比的是點下去的時刻：動畫在慢的手機上走得慢，用撞到的時刻比會誤扣 */
+let mercy = 0, tapped = 0;
 stage.ev = {
   onExit(i, at, heat) {
     if (!g.demo && stage.level === g.level) { sound.exit(g.quick, heat, stage.worldToScreen(at).x / W * 1.6 - 0.8); haptics.exit(); }
@@ -967,7 +967,7 @@ stage.ev = {
     if (b && !wall && S.autoTurn && !rush && !g.atk && !down?.moved && !stage.facing(g.level.rays[i][b.k])) stage.focus(b.by, g.level.rays[i][b.k]); // 擋路的在背面：轉過去看；Boss 出招時不轉，免得鎖定的箭跑到背面
     // 這輩子第一次撞到只解釋，不扣愛心，接著一秒內的連點也不扣；擋路的能走就圈出來
     const now = performance.now(), first = !wall && once('block');
-    if (first || (!wall && now < mercy)) { mercy = now + 1000; if (first) setCoach('block', 'c2', b && isFree(b.by) ? headCell(b.by) : -1, 5500); return; }
+    if (first || (!wall && tapped < mercy)) { mercy = now + 1000; if (first) setCoach('block', 'c2', b && isFree(b.by) ? headCell(b.by) : -1, 5500); return; }
     if (g.failed.has(i)) return; // 同一支箭只罰一次
     g.failed.add(i); stage.markFailed(i); penalty();
   },
