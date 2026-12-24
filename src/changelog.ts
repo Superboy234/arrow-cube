@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.31.2', date: '2026-12-24',
+    zh: ['修正困難以上的核心戰，最後一下用鍵盤打中會卡死，要切出去才解得開'],
+    en: ['Fixed the core fight on Hard and above freezing when the final hit was made with the keyboard'] },
   { v: '1.31.1', date: '2026-12-24',
     zh: ['修正音樂裡有些音一起頭會爆一聲，曲子和音量都沒變'],
     en: ['Fixed small pops at the start of some notes in the music. The tunes and the loudness are unchanged'] },

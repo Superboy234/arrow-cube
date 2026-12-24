@@ -137,7 +137,7 @@ export class Duel {
   key(code: string, press: boolean, stamp: number): boolean {
     const { keys, dirs } = this.binds(), dir = 'LDUR'[dirs.indexOf(code)], at = keys.indexOf(code), thumb = code === 'Space' && at < 0 && !dir, lane = at >= 0 || dir ? at : code === 'Enter' ? 1 : -1;
     if (lane < 0 && !dir && !thumb) return false; this.mouse = null; const id = 900 + (dir ? 9 : lane);
-    if (dir || thumb) { if (press) { const t = this.at(stamp); this.expire(t); if (!this.on) return true; const s = this.live.find(l => !l.got && l.n.kind === 'swipe' && (l.n.last ? t > l.t - this.c.level.ok : Math.abs(l.t - t) <= l.w)); if (s && (thumb || s.n.dir === dir || s.n.last)) { s.need = 1; this.hand0 = null; this.judge(s, s.n.last ? 0 : t - s.t); } for (const l of this.live) if (l.path && l.id >= 0 && dir && ANGLE[dir] % Math.PI === 0) l.far = 99; } return true; }
+    if (dir || thumb) { if (press) { const t = this.at(stamp); this.expire(t); if (!this.on) return true; const s = this.live.find(l => !l.got && l.n.kind === 'swipe' && (l.n.last ? t > l.t - this.c.level.ok : Math.abs(l.t - t) <= l.w)); if (s && (thumb || s.n.dir === dir || s.n.last)) { this.hand0 = null; const e = s.n.last ? 0 : t - s.t; this.judge(s, e); if (s.need > 0) this.judge(s, e); } for (const l of this.live) if (l.path && l.id >= 0 && dir && ANGLE[dir] % Math.PI === 0) l.far = 99; } return true; }
     if (press) { this.down(id, this.laneX(lane), this.H + 200, stamp); for (const l of this.live) if (l.id === id) l.far = 99; } else this.up(id, stamp); return true;
   }
 
@@ -190,7 +190,9 @@ export class Duel {
     const d = Math.max(-0.06, Math.min(0.06, fit(this.taps, on, this.lag) - this.lag)); if (Math.abs(d) < 0.015) return;
     this.lag += d; this.moved += Math.abs(d); if (this.moved > 0.03) { this.ring = Math.max(0, this.ring - this.undo); this.undo = 0; this.moved = 0; }
   }
-  private end() { const me = this.c; setTimeout(() => { if (this.on && this.c === me) { this.io.finish(); this.stop(); } }, 130); }
+  /** 收尾那一下打中了：晚一點點才結束，讓打中的亮光先出來 */
+  private end() { const me = this.live; if (this.ended === me) return; this.ended = me; setTimeout(() => { if (this.on && this.live === me) { this.io.finish(); this.stop(); } }, 130); }
+  private ended: Live[] | null = null;
 
   // ── 教學：一次一種，跟著示範的手指做對才換下一個 ──
   private coach() {
@@ -221,6 +223,7 @@ export class Duel {
       if (this.auto && l.id === 990) l.far = 99;
     }
     this.expire(heard, LATE); if (!this.on) return;
+    const z = this.live[this.live.length - 1]; if (z?.n.last && z.got) this.end(); // 不管哪條路打中收尾的，都要結束；漏叫一次就永遠卡在空的核心前面
     this.draw(perf);
   }
 

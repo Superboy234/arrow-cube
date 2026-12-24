@@ -140,6 +140,12 @@ await p.evaluate(() => { game.tap(game.bestFree()); }); await p.waitForTimeout(6
   await go(() => { game.duel.auto = true; }); await p.waitForFunction(() => game.g.block > 0, null, { timeout: 90000 }); await go(() => game.act('home')); await nap(1500); await p.locator('.home .go').click(); ok('直接打核心：離開再回來接著打', await p.waitForFunction(() => game.duel.on, null, { timeout: 30000 }).then(() => go(() => game.g.block > 0)));
   const was = await go(() => game.data.stats.boss); ok('直接打核心：打完就過關，不算打贏一場 Boss', await p.waitForFunction(() => document.querySelector('.res'), null, { timeout: 150000 }).then(() => go(w => game.data.stats.boss === w, was)));
   ok('打完畫布與背景都還原', await go(() => { const c = document.querySelector('#c'); return !c.style.width && !c.style.clipPath && !document.body.classList.contains('plain'); }));
+  // 收尾是雙押的滑：用鍵盤打中也要結束，不能停在空的核心前面
+  for (const k of ['ArrowUp', 'Space']) {
+    await go(() => { game.data.seen.duelKey = 1; game.start({ ...game.freeRef('cube', 4, 32, 7), n: 1 }, true); }); await p.waitForFunction(() => game.g.core, null, { timeout: 30000 }); await go(() => { game.g.block = 99; }); await p.waitForFunction(() => game.duel.on, null, { timeout: 30000 });
+    const twin = await go(() => new Promise(r => { const d = game.duel; d.auto = true; const t = setInterval(() => { const l = d.live.at(-1); if (!l || !l.n.last) return; if (d.now > l.t - 0.25) d.auto = false; if (d.now > l.t) { clearInterval(t); r(l.n.twin !== undefined && !l.got); } }, 4); }));
+    await p.keyboard.press(k); ok(`煉獄收尾用鍵盤（${k}）打中就結束`, twin && await p.waitForFunction(() => !game.duel.on && game.g.over, null, { timeout: 3000 }).then(() => true, () => false));
+  }
   await go(() => game.act('home')); await nap(1500); await go(() => game.act('free')); await nap(600); await p.locator('[data-a="fv:1"]').click(); await p.locator('[data-a=fgo]').click(); ok('舊版箭頭直接開打', await p.waitForFunction(() => game.lanes.on && game.lanes.screen === 'play' && game.data.settings.lanes.style === 'arrow' && game.data.settings.lanes.level === 5, null, { timeout: 30000 }).then(() => true, () => false));
   await go(() => { game.lanes.act('pause'); game.lanes.act('pick'); game.lanes.act('close'); }); await nap(1500); }
 // 改鍵：核心戰與音遊共用一組，重複的互換，存得住
