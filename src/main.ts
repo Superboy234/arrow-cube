@@ -8,7 +8,7 @@ import { burst, Callouts } from './callout.ts';
 import { clears } from './core/twist.ts';
 import { generate, type Level, type Spec } from './core/gen.ts';
 import { backRay, tailDir } from './core/topo.ts';
-import { BOSS_EVERY, CHAPTER, genOf, KINDS, MOD, MODS, dailyRef, dayKey, freeRef, journeyKind, journeyRef, parseRef, refKey, rushRef, specFor, type Kind, type Ref } from './core/levels.ts';
+import { BOSS_EVERY, CHAPTER, coreOnly, coreRef, genOf, KINDS, MOD, MODS, dailyRef, dayKey, freeRef, journeyKind, journeyRef, parseRef, refKey, rushRef, specFor, type Kind, type Ref } from './core/levels.ts';
 import { LAIR, THEMES } from './themes.ts';
 import { LOG, VERSION } from './changelog.ts';
 import { CREDITS } from './credits.ts';
@@ -371,11 +371,11 @@ function goHome() {
   homeDay = dayKey(); closeSheet(); setCoach(null); sound.clear(); sound.pinned = false; bankRush(); rush = null; guest.leave(); snow($('#bg'), !S.calm); award(); fx.innerHTML = ''; calls.reset(); music.home(); back.setProgress(0.6); geo.setProgress(0.6);
   const r = resumable(), today = data.daily[dayKey()], k = streak();
   const mainRef = r ?? journeyRef(data.next);
-  const label = mainRef.mode === 'journey' ? t('level', { n: mainRef.n }) : mainRef.mode === 'daily' ? t('daily') : t(mainRef.mods ? modKey(mainRef.mods) : mainRef.kind);
+  const label = mainRef.mode === 'journey' ? t('level', { n: mainRef.n }) : mainRef.mode === 'daily' ? t('daily') : t(nameOf(mainRef));
   const from = $('.hud', ui); bye(from);
   ui.innerHTML = `<main class="home ${from ? 'in' : ''}"><header><div><h1 class="logo">${t('name')}${ic('M4 20V9a4 4 0 0 1 4-4h11M14 .8 19.5 5 14 9.4')}</h1><p>${t(noDisk() ? 'noSave' : 'tagline')}</p><button class="ver" data-a="log" aria-label="${t('log')} v${VERSION}">v${VERSION}${data.ver === VERSION ? '' : '<i></i>'}</button></div>
     <div class="acts"><button class="round" data-a="music" aria-label="${t('musicMenu')}">${ic(Music.icon)}</button><button class="round" data-a="settings" aria-label="${t('settings')}">${ic(I.gear)}</button></div></header>
-    <nav><button class="go" data-a="play"><span>${label}<small>${r ? t('resume') : t(mainRef.mods ? modKey(mainRef.mods) : mainRef.kind)}</small></span>${ic(I.go)}</button>
+    <nav><button class="go" data-a="play"><span>${label}<small>${r ? t('resume') : t(nameOf(mainRef))}</small></span>${ic(I.go)}</button>
     <div class="tri"><button data-a="daily">${t('daily')}<small>${saved('daily')?.key === refKey(dailyRef()) ? t('resume') : today ? t('done') : k ? t('streak', { n: k }) : t(dailyRef().kind)}</small></button>
     <button data-a="rush">${t('rush')}<small>${data.stats.rush ? t('rushD', { n: data.stats.rush }) : t('rush0')}</small></button><button data-a="free">${t('free')}<small>${t('freeD')}</small></button>
     <button data-a="levels">${t('levels')}<small>★ ${starSum()}</small></button><button data-a="look">${t('look')}<small>${t(S.skin as Key)}</small></button>
@@ -384,13 +384,16 @@ function goHome() {
   if (stay) { busySwap++; loadHeld(kept, 0, true); } else void swap(loadDemo, true, -1); for (const r of [mainRef, dailyRef()]) prepare(specFor(r));
 }
 
+const nameOf = (r: Ref): Key => (coreOnly(r) ? 'mcore' : r.mods ? modKey(r.mods) : r.kind);
 const modKey = (m: number) => (m ? 'm' + (MODS.find(k => MOD[k] === m) ?? '0') : 'm0') as Key;
 
 // ── 開局 ──
 /** 自選的下一題：先抽好種子才能先備題；用掉就換新的 */
 let dealt: Ref | null = null;
-const deal = (kind: Kind, diff: number, mods: number) => { if (dealt?.kind !== kind || dealt.diff !== diff || dealt.mods !== mods) dealt = freeRef(kind, diff, mods); return dealt; };
-const nextRef = (r: Ref) => (r.mode === 'journey' ? journeyRef(r.n + 1) : r.mode === 'rush' ? rushRef(r.seed, r.n + 1) : r.mode === 'free' ? deal(r.kind, r.diff, r.mods) : journeyRef(data.next));
+const deal = (kind: Kind, diff: number, mods: number) => { if (!dealt || coreOnly(dealt) || dealt.kind !== kind || dealt.diff !== diff || dealt.mods !== mods) dealt = freeRef(kind, diff, mods); return dealt; };
+/** 只打核心的下一局：挑了曲子就固定那一首，不然隨機。種子決定哪一首（songFor） */
+const dealCore = (diff: number) => { if (dealt && coreOnly(dealt) && dealt.diff === diff && (fs < 0 || (dealt.seed + diff) % BOSS_IDS.length === fs)) return dealt; const n = BOSS_IDS.length, k = Math.floor(Math.random() * 1e8) * n; return dealt = coreRef(diff, fs < 0 ? k + Math.floor(Math.random() * n) : k + ((fs - diff) % n + n) % n); };
+const nextRef = (r: Ref) => (r.mode === 'journey' ? journeyRef(r.n + 1) : r.mode === 'rush' ? rushRef(r.seed, r.n + 1) : r.mode === 'free' ? (coreOnly(r) ? dealCore(r.diff) : deal(r.kind, r.diff, r.mods)) : journeyRef(data.next));
 function start(ref: Ref, fresh = false) {
   fine = 0; document.body.classList.remove('won'); if (duel.on) stopDuel(); // 核心戰中按 R 重來：不停掉的話，新的一局會直接接著打舊的核心
   closeSheet(); setCoach(null); fx.innerHTML = ''; calls.reset(); sound.clear();
@@ -409,14 +412,15 @@ function start(ref: Ref, fresh = false) {
     unpack(save);
   } else if (!rush) {
     putSave(ref.mode as SaveMode, refKey(ref), null); persist(); // 別局的進度等這局真的動手才換掉
+    if (coreOnly(ref)) level.arrows.forEach((_, i) => g.gone.add(i));
     if (!ref.mods && Math.random() < GOLD_ODDS) g.gold = (Math.random() * level.arrows.length) | 0;
   }
   if (wasHome && history.state !== 'game' && !popping) history[history.state === 'sheet' ? 'replaceState' : 'pushState']('game', '');
-  const title = ref.mode === 'journey' ? t('level', { n: ref.n }) + (ref.mods ? `${dot()}${t(modKey(ref.mods))}` : ref.kind !== 'cube' ? `${dot()}${t(ref.kind)}` : '') : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(ref.mods ? modKey(ref.mods) : ref.kind)}${dot()}${t(('d' + ref.diff) as Key)}`;
+  const title = ref.mode === 'journey' ? t('level', { n: ref.n }) + (ref.mods ? `${dot()}${t(modKey(ref.mods))}` : ref.kind !== 'cube' ? `${dot()}${t(ref.kind)}` : '') : ref.mode === 'daily' ? t('daily') : ref.mode === 'rush' ? t('rush') : `${t(nameOf(ref))}${dot()}${t(('d' + ref.diff) as Key)}`;
   const tool = (a: string, i: string, k: Key) => `<button data-a="${a}"><span class="round">${ic(i)}</span>${t(k)}</button>`;
   const from = $('.home', ui), same = $('.hud .mid', ui)?.firstChild?.textContent === title; bye(from); // 同一個標題（重來、衝刺換題）就不淡入，免得像閃一下
   ui.innerHTML = `<div class="hud ${from ? 'in' : same ? '' : 're'}"><div class="top"><button class="round" data-a="home" aria-label="${t('home')}">${ic(I.back)}</button><div class="mid">${title}<small id="left"></small></div><div class="hearts" id="hearts" role="img"></div></div>
-    ${level.spec.nest ? `<div class="bar hp" id="hp" role="img">${hpBar(level)}</div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${songName(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
+    ${level.spec.nest ? `<div class="bar hp${coreOnly(ref) ? ' only' : ''}" id="hp" role="img">${hpBar(level)}</div>` : '<div class="bar"><i id="prog"></i></div>'}<div class="cb" id="cb" aria-hidden="true"></div><div class="np"><span>${songName(songFor(ref))}</span><div aria-hidden="true">${'<i></i>'.repeat(BARS)}</div></div>${ref.mods === MOD.volley ? '<div class="run" id="run"></div>' : ''}
     <div class="tools">${tool('restart', I.redo, 'restart')}${tool('hint', I.bulb, 'hint')}${ref.mods === MOD.volley || ref.mods === MOD.reverse ? `<div class="skills">${ref.mods === MOD.volley ? tool('volley', I.volley, 'volley') : tool('reverse', I.reverse, 'reverse')}<div class="en" id="en" role="img"></div></div>` : tool('view', I.view, 'view')}</div></div>`;
   applyTheme(chapterOf(ref)); dizzy.reset(); guest.leave();
   if (!rush && !level.layer && Math.random() < GUEST_ODDS) guest.invite(theme.id);
@@ -749,7 +753,7 @@ const PACE = { slow: 1.5, mid: 1, fast: 0.75 };
 const shells = () => specFor(g.ref).nest!;
 /** 極限 Boss 復活時多長出來的那一層 */
 const roundSpec = (ref: Ref): Spec => { const s = specFor(ref); return { ...s, nest: [5], seed: s.seed + 777 }; };
-const row = () => { const n = shells(); return ROWS[n.length > 2 ? 3 : Math.max(0, Math.min(2, n[0] - 4))]; };
+const row = () => { const n = shells(); return ROWS[n.length > 2 ? (n[0] > 6 ? 4 : 3) : Math.max(0, Math.min(2, n[0] - 4))]; };
 const slow = () => Math.max(S.calm ? 1.5 : 1, PACE[S.pace] ?? 1);
 /** 正在打第幾層 */
 const layerNow = () => { let m = 99; g.level.layer!.forEach((l, i) => { if (l < m && !g.gone.has(i)) m = l; }); return m; };
@@ -796,6 +800,9 @@ function regrow(ids: number[]) {
 function reroute(a: Attack) { g.level = a.level!; endAttack(0.6); stage.remake(g.level, g.gone); stage.stir(a.moved!.filter(i => !g.gone.has(i))); stage.counterless(); sound.reroute(); haptics.unlock(); back.pulse('hit', 0.6); }
 /** 核心戰漏太多：Boss 把人震開，外殼長回一部分，要再打破一次；打過的段落不用重來 */
 function repelled() {
+  if (coreOnly(g.ref)) { // 沒有外殼可以長回來：震一下，從這一段再打
+    g.knocks++; g.eased++; stopDuel(); coreAt = performance.now() + 1500; stage.lash(); stage.quakeBy(1); sound.repel(); haptics.smash(); back.pulse('hit', 1); breakCombo(); calls.big('knock', t('again3'), { ms: 1400 }); store(); return;
+  }
   const L = g.base.layer!, top = g.base.spec.nest!.length - 1, all = L.map((_, i) => i).filter(i => L[i] === top), n = Math.min(all.length, regrown(row().heal, g.knocks)), me = g; g.knocks++; g.eased++; g.core = 0; g.level = g.base;
   // 每一面都長一些回來，不會全擠在同一面
   const by = [0, 1, 2, 3, 4, 5].map(f => all.filter(i => g.base.topo.nor[g.base.arrows[i].cells[0]] === f).sort(() => Math.random() - 0.5)), ids: number[] = []; for (let k = 0; ids.length < n && k < 99; k++) { const q = by[k % 6].pop(); if (q !== undefined) ids.push(q); }
@@ -847,14 +854,16 @@ function bossLoop(dt: number) {
 /** 血條上核心那一格算幾份 */
 const CORE = 3;
 /** 難度跟著外殼大小走，設定的出招節奏再往上或往下一級 */
-const duelLevel = () => { const n = shells(); return Math.max(0, Math.min(5, (n.length > 2 ? 4 : n[0] - 3) + (S.pace === 'slow' ? -1 : S.pace === 'fast' ? 1 : 0) - (S.calm || S.zen ? 1 : 0))); };
+const duelLevel = () => { const n = shells(); return Math.max(0, Math.min(5, (coreOnly(g.ref) ? g.ref.diff + 1 : n.length > 2 ? (n[0] > 6 ? 5 : 4) : n[0] - 3) + (S.pace === 'slow' ? -1 : S.pace === 'fast' ? 1 : 0) - (S.calm || S.zen ? 1 : 0))); };
 let score: { key: string; c: Chart } | null = null;
+/** 譜的長短跟著外殼有幾層；只打核心時照難度給 */
+const layers = () => (coreOnly(g.ref) ? (g.ref.diff > 2 ? 3 : 2) : shells().length);
 /** 只有滑鼠一個點能按：急促的連點要抽稀。上次用鍵盤打就照兩隻手排；開打時決定，打到一半不換 */
 let solo = false;
 function chartNow() {
   const id = sound.arranged ? sound.track : sound.track.replace(/_a$/, ''), lv = duelLevel(), // 重編版還沒下載到就照原版排；拿重編的代號去找編曲函式會找不到，核心戰永遠開不了
-    key = [id, sound.arranged, lv, g.eased, shells().length, g.ref.seed % 2, solo].join(); if (score?.key === key) return score.c;
-  const c = duelChart(id, sound.tune, Sound.prototype, lv, shells().length, g.eased, solo); score = { key, c: g.ref.seed % 2 ? mirror(c) : c }; return score.c;
+    key = [id, sound.arranged, lv, g.eased, layers(), g.ref.seed % 2, solo].join(); if (score?.key === key) return score.c;
+  const c = duelChart(id, sound.tune, Sound.prototype, lv, layers(), g.eased, solo); score = { key, c: g.ref.seed % 2 ? mirror(c) : c }; return score.c;
 }
 const mouseOnly = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
 /** 核心戰的譜面先排好：等到核心出來才排，那一格會頓一下 */
@@ -1010,16 +1019,16 @@ async function win(extra = 0, flown?: Map<number, number>) {
   const { ref } = g;
   if (ref.mode === 'journey') { data.stars[ref.n] = Math.max(data.stars[ref.n] ?? 0, stars); if (ref.n === data.next) data.next++; }
   if (ref.mode === 'daily') { const k = String(ref.n).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3'), o = data.daily[k]; data.daily[k] = { stars: Math.max(o?.stars ?? 0, stars), ms: o ? Math.min(o.ms, g.ms) : g.ms }; }
-  data.stats.clears++; { const d = new Date(), h = d.getHours(); if (h >= 2 && h < 5) data.stats.owl++; if (d.getMonth() === 11 && (d.getDate() === 24 || d.getDate() === 25)) data.stats.white++; if (Math.floor(g.ms / 1000) === 194) data.stats.pi++; if (ref.mods === MOD.boss && g.hearts === 1 && !g.revived && !S.zen) data.stats.last++; }
+  data.stats.clears++; { const d = new Date(), h = d.getHours(); if (h >= 2 && h < 5) data.stats.owl++; if (d.getMonth() === 11 && (d.getDate() === 24 || d.getDate() === 25)) data.stats.white++; if (Math.floor(g.ms / 1000) === 194) data.stats.pi++; if (ref.mods === MOD.boss && !coreOnly(ref) && g.hearts === 1 && !g.revived && !S.zen) data.stats.last++; }
   if (stars === 3) data.stats.flawless++;
-  if (ref.mods === MOD.boss) { data.stats.boss++; data.stats.bossMs = Math.min(data.stats.bossMs || Infinity, Math.round(g.ms)); if (shells().length > 2) { data.stats.boss3++; if (!g.hurt && !g.revived && !S.zen) data.stats.pure3++; } if (!S.zen && !g.revived) { if (!g.hurt) data.stats.pure++; if (!g.knocks) data.stats.steady++; } }
+  if (ref.mods === MOD.boss && !coreOnly(ref)) { data.stats.boss++; data.stats.bossMs = Math.min(data.stats.bossMs || Infinity, Math.round(g.ms)); if (shells().length > 2) { data.stats.boss3++; if (!g.hurt && !g.revived && !S.zen) data.stats.pure3++; } if (!S.zen && !g.revived) { if (!g.hurt) data.stats.pure++; if (!g.knocks) data.stats.steady++; } }
   putSave(ref.mode as SaveMode, refKey(ref), null); award(); persist(); setCoach(null);
   if (!/Firefox/.test(navigator.userAgent)) void navigator.storage?.persist?.().catch(() => {}); // 請瀏覽器別清掉進度；Firefox 會跳詢問，就不問了
   // 最後一支真的離開盤面才慶祝
   await (flown ? Promise.all([...flown].map(([k, late]) => new Promise<void>(r => afterExit(k, 90, late, r)))) : wait(430 + extra)); if (!here(me)) return;
   stage.celebrate(); back.pulse('win', 1); sound.win(); haptics.win();
   await wait(S.calm ? 300 : 950); if (!here(me)) return;
-  const nextA = ref.mode === 'journey' && ref.n < data.next ? ['next', t('next')] : ref.mode === 'free' ? ['another', t('another')] : ['home', t('home')];
+  const nextA = ref.mode === 'journey' && ref.n < data.next ? ['next', t('next')] : ref.mode === 'free' ? ['another', t(coreOnly(ref) ? 'anotherS' : 'another')] : ['home', t('home')];
   sheet(`<div class="res"><div class="stars" role="img" aria-label="${stars}/3">${[0, 1, 2].map(i => star(i < stars, i)).join('')}</div><h2>${t((stars === 3 && g.hurt ? 'win2' : 'win' + stars) as Key)}</h2>${g.level.layer && !S.zen ? `<p class="note">${g.hurt || g.knocks ? [g.hurt && t('bHurt', { n: g.hurt }), g.knocks && t('bKnock', { n: g.knocks })].filter(Boolean).join(S.lang === 'zh' ? '，' : ', ') : t('bClean')}</p>` : ''}
     <div class="nums"><div>${clock(g.ms)}<small>${t('time')}</small></div>${g.perfect ? `<div>${Math.round(g.perfect * 100)}%<small>${t('fine')}</small></div>` : `<div>${g.level.arrows.length + g.extra}<small>${t('arrows')}</small></div>`}${ref.mods === MOD.volley ? `<div>×${g.best}<small>${t('combo')}</small></div>` : g.topHits > 1 ? `<div>${g.topHits}<small>${t('topHits')}</small></div>` : ''}${g.met ? `<div>${g.won}/${g.met}<small>${t('parry')}</small></div>` : ''}</div>
     <button class="cta" data-a="${nextA[0]}">${nextA[1]}</button><div class="quad">${([['retry', I.redo, 'again'], ['share', I.share, 'share'], ['home', I.home, 'home'], ['medals', I.cup, 'career']] as const).filter(x => x[0] !== nextA[0]).map(([k, i, n]) => `<button data-a="${k}"><span class="round">${ic(i)}</span>${t(n)}</button>`).join('')}</div></div>`, false);
@@ -1121,7 +1130,7 @@ function medalSheet() {
 const music = new Music(sound, { ic, head, sheet, redraw, toast, bars: () => BARS });
 /** 四軌音遊：開著的時候首頁的迴圈整個停住，離開時照平常回首頁那樣重來 */
 const lanes = new LaneGame({ ic, sound, theme: () => theme, leave() { last = performance.now(); goHome(); wakeUp(); void keepAwake(); } });
-function openLanes() { history[history.state === 'sheet' ? 'replaceState' : 'pushState']('lanes', ''); closeSheet(false); clearTimeout(nap); cancelAnimationFrame(raf); raf = 0; lanes.open(); void keepAwake(); }
+function openLanes(go?: { song: string; level: number }) { history[history.state === 'sheet' ? 'replaceState' : 'pushState']('lanes', ''); closeSheet(false); clearTimeout(nap); cancelAnimationFrame(raf); raf = 0; lanes.open(go); void keepAwake(); }
 let waiting: Action | null = null; /** 正在改核心戰的第幾個鍵：前四個是位子，後四個是滑的方向；跟音遊共用一組 */ let waitCore = -1;
 const coreKeys = () => [...S.lanes.keys, ...S.lanes.dirs];
 const bindCore = (i: number, code: string) => { const k = coreKeys(), o = k.indexOf(code); if (o >= 0) k[o] = k[i]; k[i] = code; S.lanes.keys = k.slice(0, 4); S.lanes.dirs = k.slice(4); };
@@ -1161,12 +1170,20 @@ function hotkey(a: Action) {
     default: act(a);
   }
 }
-let fk: Kind = 'cube', fd = 1, fm = 0;
+/** 自選：形狀、難度、玩法（CORE_ONLY 是直接打核心）、核心戰的版本、曲子（-1 隨機） */
+const CORE_ONLY = -1; let fk: Kind = 'cube', fd = 1, fm = 0, old2 = false, fs = -1;
+const MODE_ICON: Record<number, string> = { 0: I.go, [MOD.lock]: I.key, [MOD.pair]: I.link, [MOD.turn]: I.bend, [MOD.volley]: I.volley, [MOD.reverse]: I.reverse, [MOD.boss]: I.cube, [CORE_ONLY]: I.gem };
+const freePick = () => (fm === CORE_ONLY ? dealCore(fd) : deal(fm === MOD.boss ? 'cube' : fk, fd, fm));
+const bars5 = (d: number) => `<svg viewBox="0 0 30 22" aria-hidden="true">${[0, 1, 2, 3, 4].map(k => `<rect x="${k * 6 + 0.75}" y="${17 - k * 3.7}" width="4.5" height="${5 + k * 3.7}" rx="1.6" class="${k <= d ? 'on' : ''}"/>`).join('')}</svg>`;
 function freeSheet() {
-  prepare(specFor(deal(fm === MOD.boss ? 'cube' : fk, fd, fm))); const kept = saved('free'), old = kept && parseRef(kept.key);
-  sheet(`${head('free')}<div class="scroll"><h3>${t('mods')}</h3><div class="chips" style="margin-bottom:4px">${[0, ...MODS.map(m => MOD[m])].map(m => `<button class="chip" aria-pressed="${fm === m}" data-a="fm:${m}">${t(modKey(m))}</button>`).join('')}</div><p class="note">${t((modKey(fm) + 'D') as Key)}</p>
-    <div class="kinds" ${fm === MOD.boss ? 'hidden' : ''}>${KINDS.map(k => `<button class="kind" aria-pressed="${k === fk}" data-a="fk:${k}">${ic(I[k])}<span>${t(k)}<small>${t((k + 'D') as Key)}</small></span></button>`).join('')}</div>
-    <div class="chips">${[0, 1, 2, 3].map(d => `<button class="chip" aria-pressed="${d === fd}" data-a="fd:${d}">${t(('d' + d) as Key)}</button>`).join('')}</div></div>${old ? `<div class="pair"><button class="cta alt" data-a="fback">${t('resume')}<small>${t(old.mods ? modKey(old.mods) : old.kind)}${dot()}${t(('d' + old.diff) as Key)}</small></button><button class="cta" data-a="fgo">${t('play')}</button></div>` : `<button class="cta" data-a="fgo">${t('play')}</button>`}`);
+  const core = fm === CORE_ONLY, kept = saved('free'), old = kept && parseRef(kept.key); if (!core) prepare(specFor(freePick()));
+  const chip = (a: string, on: boolean, label: string, icon = '') => `<button class="chip" aria-pressed="${on}" data-a="${a}">${icon && ic(icon)}${label}</button>`;
+  sheet(`${head('free')}<div class="scroll" data-k="free"><div class="modes" role="group" aria-label="${t('mods')}">${[0, ...MODS.map(m => MOD[m]), CORE_ONLY].map(m => `<button class="mode" aria-pressed="${fm === m}" data-a="fm:${m}">${ic(MODE_ICON[m])}<span>${t(m === CORE_ONLY ? 'mcore' : modKey(m))}</span></button>`).join('')}</div>
+    <p class="note">${t(core ? (old2 ? 'mcoreO' : 'mcoreD') : (modKey(fm) + 'D') as Key)}</p>
+    ${core ? `<div class="chips two" role="group">${chip('fv:0', !old2, t('coreNew'))}${chip('fv:1', old2, t('coreOld'))}</div><div class="chips songs" role="group" aria-label="${t('bossSongs')}">${[-1, ...BOSS_IDS.keys()].map(k => chip(`fs:${k}`, fs === k, t(k < 0 ? 'anySong' : BOSS_IDS[k]))).join('')}</div>`
+    : fm === MOD.boss ? '' : `<div class="chips shapes" role="group">${KINDS.map(k => chip(`fk:${k}`, k === fk, t(k), I[k])).join('')}</div><p class="note">${t((fk + 'D') as Key)}</p>`}</div>
+    <div class="diffs" role="group" aria-label="${t('level5')}">${[0, 1, 2, 3, 4].map(d => `<button data-a="fd:${d}" aria-pressed="${d === fd}">${bars5(d)}<span>${t(('d' + d) as Key)}</span></button>`).join('')}</div>
+    ${old ? `<div class="pair"><button class="cta alt" data-a="fback">${t('resume')}<small>${t(nameOf(old))}${dot()}${t(('d' + old.diff) as Key)}</small></button><button class="cta" data-a="fgo">${t('play')}</button></div>` : `<button class="cta" data-a="fgo">${t('play')}</button>`}`);
 }
 function levelSheet() {
   const chs = Math.floor((data.next - 1) / CHAPTER) + 1;
@@ -1231,7 +1248,9 @@ function act(a: string) {
     case 'lanes': if (g.demo) openLanes(); break;
     case 'volley': case 'reverse': if (!g.over && !g.demo && g.ref.mods === MOD[k]) arm(g.skill === k ? null : k); break;
     case 'fd': fd = +v; redraw(freeSheet); break;
-    case 'fgo': start(deal(fm === MOD.boss ? 'cube' : fk, fd, fm), true); break;
+    case 'fv': old2 = v === '1'; redraw(freeSheet); break;
+    case 'fs': fs = +v; redraw(freeSheet); break;
+    case 'fgo': if (fm === CORE_ONLY && old2) { openLanes({ song: BOSS_IDS[fs < 0 ? Math.floor(Math.random() * BOSS_IDS.length) : fs], level: fd + 1 }); break; } start(freePick(), true); break;
     case 'fback': { const s = saved('free'), r = s && parseRef(s.key); if (r) start(r); break; }
     case 'lv': start(journeyRef(+v)); break;
     case 'next': shoot(a); start(journeyRef(g.ref.n + 1)); break;

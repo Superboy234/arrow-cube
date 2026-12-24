@@ -21,6 +21,7 @@ export interface Arrow {
 }
 
 export interface Spec {
+  /** 煉獄：做這麼多盤，挑「能走的最少」的那一盤 */ tries?: number;
   shape: Shape;
   wrap: 0 | 1;
   /** 箭身長度範圍 */
@@ -360,6 +361,18 @@ function gates(t: Topo, hard: number, seed: number): Set<number> {
   return out;
 }
 
+/** 要看幾支才找得到一支能走的：照固定的亂數解兩遍，剩的支數除以能走的支數，取平均 */
+export function search(l: Level): number {
+  const A = l.arrows, r = rng(7); let sum = 0, n = 0;
+  for (let s = 0; s < 2; s++) {
+    const occ = new Int32Array(l.topo.count).fill(-1), left = new Set(A.keys()); A.forEach((a, i) => a.cells.forEach(c => (occ[c] = i)));
+    while (left.size > 5) {
+      const free = [...left].filter(i => l.rays[i].every(c => occ[c] < 0 || occ[c] === i)); if (!free.length) return 0;
+      sum += left.size / free.length; n++; const i = free[(r() * free.length) | 0]; left.delete(i); for (const c of A[i].cells) occ[c] = -1;
+    }
+  }
+  return n ? sum / n : 0;
+}
 export function generate(spec: Spec): Level {
   if (spec.nest) return nest(spec, spec.nest.map((n, l) => generate({ ...spec, nest: undefined, shape: { kind: 'box', a: n, b: n, c: n }, walled: l > 0, seal: 3, len: [2, Math.min(spec.len[1], n + 2)], seed: spec.seed + l * 101 })));
   const mask = spec.shape.kind === 'flat' && spec.shape.mask ? MASKS[spec.shape.mask] : undefined;
@@ -376,10 +389,10 @@ export function generate(spec: Spec): Level {
     }
   }
   let best: ReturnType<typeof build> | null = null;
-  // 三盤挑一盤；都太空就再多試幾盤
-  for (let k = 0; k < 3 || (k < 14 && !(best && best.stats.fill > 0.82)); k++) {
+  // 三盤挑一盤；煉獄多做幾盤，改用真的解一遍的難度來挑；都太空就再多試幾盤
+  for (let k = 0; k < (spec.tries ?? 3) || (k < 14 && !(best && best.stats.fill > 0.82)); k++) {
     const l = build(spec, topo, (spec.seed + k * 7919) >>> 0);
-    if (l.stats.ok && (!best || l.score > best.score)) best = l;
+    if (l.stats.ok && (spec.tries && (l.score = search(l)), !best || l.score > best.score)) best = l;
   }
   if (!best) throw new Error('unsolvable level');
   return best;

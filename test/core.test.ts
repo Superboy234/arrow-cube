@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generate, solve } from '../src/core/gen.ts';
+import { generate, solve, search } from '../src/core/gen.ts';
 import { makeTopo, ray, backRay, tailDir, DIRS } from '../src/core/topo.ts';
-import { BOSS_EVERY, CHAPTER, KINDS, MOD, dailyRef, dayKey, freeRef, genOf, journeyMods, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
+import { BOSS_EVERY, CHAPTER, KINDS, MOD, dailyRef, dayKey, freeRef, coreOnly, coreRef, genOf, journeyMods, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
 import { bestSide, openings } from '../src/core/side.ts';
 import { MASKS } from '../src/core/masks.ts';
 import { Track } from '../src/render/track.ts';
@@ -186,4 +186,15 @@ test('鑰匙：鎖真的擋得到人；彎道：磚大多有箭會走', () => {
     const m = generate(specFor(freeRef(kind, d, MOD.turn, s * 7919))), on = new Set(m.rays.flat()); assert.ok(m.stats.ok); m.topo.bend.forEach((b, c) => { if (b >= 0) { tiles++; if (!on.has(c)) dead++; } });
   }
   assert.ok(bound / locks > 0.8, `鎖有作用 ${bound}/${locks}`); assert.ok(dead / tiles < 0.2, `沒用的磚 ${dead}/${tiles}`);
+});
+
+test('煉獄：每種玩法都解得完，箭比極限多，可以走的更少', () => {
+  let n3 = 0, n4 = 0, c3 = 0, c4 = 0;
+  for (const kind of KINDS) for (let s = 1; s <= 10; s++) { const a = generate(specFor(freeRef(kind, 3, 0, s * 77))), b = generate(specFor(freeRef(kind, 4, 0, s * 77))); assert.ok(b.stats.ok, `${kind} ${s}`); n3 += a.arrows.length; n4 += b.arrows.length; c3 += search(a); c4 += search(b); }
+  assert.ok(n4 > n3 * 1.15, `${n3} ${n4}`); assert.ok(c4 > c3 * 1.15, `${c3.toFixed(0)} ${c4.toFixed(0)}`);
+  for (const m of [MOD.lock, MOD.pair, MOD.turn, MOD.volley, MOD.reverse]) for (let s = 1; s <= 4; s++) assert.ok(generate(specFor(freeRef('cube', 4, m, s * 31))).stats.ok);
+});
+test('只打核心：連結轉得回來，不會跟一般的 Boss 混在一起', () => {
+  for (let d = 0; d < 5; d++) { const r = coreRef(d, 12345 + d); assert.ok(coreOnly(r)); assert.deepEqual(parseRef(refKey(r)), r); assert.equal(specFor(r).nest!.length, 1); }
+  assert.ok(!coreOnly(freeRef('cube', 4, MOD.boss, 9))); assert.ok(!coreOnly(journeyRef(1))); assert.deepEqual(parseRef(refKey(freeRef('cube', 4, MOD.boss, 9))), freeRef('cube', 4, MOD.boss, 9));
 });

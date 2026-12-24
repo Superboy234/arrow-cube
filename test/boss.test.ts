@@ -12,7 +12,7 @@ import { BOSS_IDS, SONGS, Sound, hasRemix, type TrackId } from '../src/audio.ts'
 
 test('出招：鎖定的箭照順序放得完，補箭與改路之後都還解得完', () => {
   const met = new Set<Kind>();
-  for (let diff = 0; diff < 4; diff++) for (let s = 1; s <= 10; s++) {
+  for (let diff = 0; diff < 5; diff++) for (let s = 1; s <= 10; s++) {
     let l = generate(specFor(freeRef('cube', diff, MOD.boss, s * 7919))); const r = rng(s * 13 + diff), gone = new Set<number>(), row = ROWS[diff];
     for (let turn = 0; gone.size < l.arrows.length; turn++) {
       const layer = Math.min(...l.arrows.map((_, i) => (gone.has(i) ? 99 : l.layer![i]))), seq = [...row.outer, ...row.inside], faces = [0, 1, 2, 3, 4, 5].filter(f => l.arrows.some((a, i) => !gone.has(i) && l.layer![i] === layer && a.cells.some(c => l.topo.nor[c] === f)));
@@ -30,8 +30,8 @@ test('出招：鎖定的箭照順序放得完，補箭與改路之後都還解�
 
 test('平衡：大量種子、只看得到三面，每次鎖定最多三支、都看得到、解得開；復活那一輪也一樣', () => {
   const cams = [[2, 4, 0], [2, 4, 1], [2, 5, 0], [2, 5, 1], [3, 4, 0], [3, 5, 1]]; let locks = 0;
-  for (let diff = 0; diff < 5; diff++) for (let s = 1; s <= 40; s++) {
-    const spec = specFor(freeRef('cube', Math.min(3, diff), MOD.boss, s * 104729)), row = ROWS[Math.min(3, diff)], r = rng(s * 17 + diff), gone = new Set<number>(), id = `${diff}/${s}`; let l = generate(diff < 4 ? spec : { ...spec, nest: [5], seed: spec.seed + 777 });
+  for (let diff = 0; diff < 6; diff++) for (let s = 1; s <= 40; s++) {
+    const spec = specFor(freeRef('cube', Math.min(4, diff), MOD.boss, s * 104729)), row = ROWS[Math.min(4, diff)], r = rng(s * 17 + diff), gone = new Set<number>(), id = `${diff}/${s}`; let l = generate(diff < 5 ? spec : { ...spec, nest: [5], seed: spec.seed + 777 });
     for (let turn = 0; gone.size < l.arrows.length; turn++) {
       const layer = Math.min(...l.arrows.map((_, i) => (gone.has(i) ? 99 : l.layer![i]))), cam = cams[Math.floor(r() * cams.length)], seq = layer ? row.inside : row.outer;
       const faces = cam.filter(f => l.arrows.some((a, i) => !gone.has(i) && l.layer![i] === layer && a.cells.some(c => l.topo.nor[c] === f))), seen = (i: number) => !l.need![i].some(k => !gone.has(k)) && l.arrows[i].cells.some(c => cam.includes(l.topo.nor[c]));

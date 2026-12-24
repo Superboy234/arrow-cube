@@ -20,6 +20,7 @@ export const ROWS: Row[] = [
   { rest: 4.2, inner: 0.85, see: 1.9, per: 1.15, deep: 2, hint: true, guard: 1.8, heal: 3, orbs: 2, spin: 6, outer: ['lock', 'bend', 'orbs', 'deep', 'guard', 'heal'], inside: ['fold', 'orbs', 'deep', 'guard', 'twin', 'heal'] },
   { rest: 3.4, inner: 0.85, see: 1.4, per: 0.85, deep: 2, hint: false, guard: 1.9, heal: 4, orbs: 3, spin: 5.2, outer: ['deep', 'fold', 'orbs', 'guard', 'chain', 'heal', 'twin'], inside: ['orbs', 'twin', 'bend', 'heal', 'guard', 'fold', 'chain'] },
   { rest: 3.0, inner: 0.85, see: 1.2, per: 0.75, deep: 2, hint: false, guard: 2.0, heal: 5, orbs: 4, spin: 4.6, outer: ['deep', 'orbs', 'fold', 'twin', 'guard', 'heal'], inside: ['orbs', 'twin', 'bend', 'heal', 'chain', 'orbs', 'fold', 'guard'] },
+  { rest: 2.6, inner: 0.85, see: 1.15, per: 0.72, deep: 2, hint: false, guard: 2.1, heal: 6, orbs: 5, spin: 4.3, outer: ['deep', 'orbs', 'fold', 'twin', 'guard', 'heal', 'chain'], inside: ['orbs', 'twin', 'bend', 'heal', 'chain', 'orbs', 'fold', 'guard'] },
 ];
 /** 一次鎖定總共最多放幾支 */
 export const MOST = 3;

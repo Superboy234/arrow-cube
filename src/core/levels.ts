@@ -35,8 +35,10 @@ const PEAK: Record<number, number> = { 30: 3917, 50: 5884, 70: 7798, 90: 9748, 1
 const DEBUT: Record<number, number> = { 11: MOD.lock, 17: MOD.pair, 24: MOD.turn };
 
 /** Boss 由外到內每層的邊長 */
-export const bossSizes = (x: number) => (x < 0.25 ? [4, 2] : x < 0.5 ? [5, 3] : x < 0.8 ? [6, 4] : [6, 4, 2]);
-/** x：0 入門 .. 1 極限 */
+export const bossSizes = (x: number) => (x > 1 ? [7, 5, 3] : x < 0.25 ? [4, 2] : x < 0.5 ? [5, 3] : x < 0.8 ? [6, 4] : [6, 4, 2]);
+/** 自選的五級難度各是多少 x */
+export const DIFFS = [0.12, 0.38, 0.68, 1, 1.25];
+/** x：0 入門 .. 1 極限；只有自選的煉獄超過 1 */
 export function makeSpec(kind: Kind, x: number, seed: number, mods = 0, style = styleOf(seed)): Spec {
   const r = rng(seed ^ 0x9e3779b9);
   const hard = Math.min(1, lerp(0.2, 1, x) + (r() - 0.5) * 0.12);
@@ -105,7 +107,8 @@ export function specFor(ref: Ref): Spec {
   }
   if (ref.mode === 'daily') return makeSpec(ref.kind, 0.62, ref.seed, ref.mods);
   if (ref.mode === 'rush') return makeSpec(ref.kind, Math.min(0.5, ref.n * 0.045), hash(`rush${ref.seed}-${ref.n}`), ref.mods);
-  return makeSpec(ref.kind, [0.12, 0.38, 0.68, 1][ref.diff], ref.seed, ref.mods);
+  if (coreOnly(ref)) return { ...makeSpec('cube', 0, ref.seed, ref.mods), shape: { kind: 'box', a: 3, b: 3, c: 3 }, nest: [3] };
+  const s = makeSpec(ref.kind, DIFFS[ref.diff], ref.seed, ref.mods); return ref.diff > 3 && !s.nest ? { ...s, tries: 10 } : s;
 }
 
 /** 旅程第 n 關的玩法：由關卡編號抽，同一關每次都一樣。第一章全是經典；之後約四分之一有變化，大關一半是 Boss，另一半是挑過的難題 */
@@ -130,11 +133,14 @@ export function dailyRef(key = dayKey()): Ref {
 }
 export const freeRef = (kind: Kind, diff: number, mods = 0, seed = (Math.random() * 2 ** 31) | 0): Ref => ({ mode: 'free', n: 0, kind, diff, seed, mods });
 
-export const refKey = (r: Ref) => (r.mode === 'free' ? `free-${r.kind}-${r.diff}-${r.seed.toString(36)}-${r.mods}` : `${r.mode}-${r.n}`);
+/** 只打核心：跳過外殼的 Boss，自選才有。借 n 記，連結與存檔最後多一段 c */
+export const coreRef = (diff: number, seed: number): Ref => ({ ...freeRef('cube', diff, MOD.boss, seed), n: 1 });
+export const coreOnly = (r: Ref) => r.mode === 'free' && r.n === 1;
+export const refKey = (r: Ref) => (r.mode === 'free' ? `free-${r.kind}-${r.diff}-${r.seed.toString(36)}-${r.mods}${r.n ? '-c' : ''}` : `${r.mode}-${r.n}`);
 export function parseRef(s: string): Ref | null {
   const p = s.split('-');
   if (p[0] === 'journey' && +p[1] >= 1 && +p[1] < 1e6) return journeyRef(+p[1] | 0);
   if (p[0] === 'daily' && /^\d{8}$/.test(p[1] ?? '')) return dailyRef(`${p[1].slice(0, 4)}-${p[1].slice(4, 6)}-${p[1].slice(6)}`);
-  if (p[0] === 'free' && KINDS.includes(p[1] as Kind) && /^[0-3]$/.test(p[2] ?? '') && /^[0-9a-z]{1,7}$/.test(p[3] ?? '') && /^\d{0,2}$/.test(p[4] ?? '')) return freeRef(p[1] as Kind, +p[2], +(p[4] ?? 0) & 63, parseInt(p[3], 36));
+  if (p[0] === 'free' && KINDS.includes(p[1] as Kind) && /^[0-4]$/.test(p[2] ?? '') && /^[0-9a-z]{1,7}$/.test(p[3] ?? '') && /^\d{0,2}$/.test(p[4] ?? '')) return p[5] === 'c' ? coreRef(+p[2], parseInt(p[3], 36)) : freeRef(p[1] as Kind, +p[2], +(p[4] ?? 0) & 63, parseInt(p[3], 36));
   return null;
 }

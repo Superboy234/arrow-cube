@@ -59,9 +59,11 @@ export class LaneGame {
   }
 
   // ── 進出 ──
-  open() {
+  /** 給了 go 就直接用箭頭玩法開打，不先選歌 */
+  open(go?: { song: string; level: number }) {
     if (this.on) return; this.on = true; this.root.hidden = false; document.body.classList.add('lanes'); this.size();
     if (!this.all().includes(S.lanes.song as TrackId)) S.lanes.song = LANES.song;
+    if (go) { S.lanes.style = 'arrow'; S.lanes.level = go.level; if (baseOf(S.lanes.song) !== go.song) S.lanes.song = go.song; persist(); this.show('pick'); this.act('go'); return; }
     this.show('pick'); this.seek(); this.audition();
   }
   /** 捲到目前選的歌 */

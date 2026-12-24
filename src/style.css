@@ -116,11 +116,17 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; bord
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
 .chip { min-height: 44px; padding: 0 16px; border-radius: 22px; background: color-mix(in srgb, var(--dot) 32%, transparent); font-size: 16px; display: flex; align-items: center; gap: 8px; }
 .chip b { width: 16px; height: 16px; border-radius: 50%; border: 5px solid; }
-.chip[aria-pressed=true], .kind[aria-pressed=true] { background: var(--ink); color: var(--on); }
-.kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
-.kind { border-radius: 20px; padding: 14px 14px 13px; text-align: start; background: color-mix(in srgb, var(--dot) 26%, transparent); font-size: 19px; display: flex; flex-direction: column; justify-content: flex-start; }
-.kind svg { width: 44px; height: 44px; margin-bottom: 6px; stroke-width: 1.5; }
-.kind small { font-size: 14px; opacity: .78; line-height: 1.35; text-wrap: pretty; }
+.chip[aria-pressed=true] { background: var(--ink); color: var(--on); }
+/* 自選：玩法兩排圖示；難度固定在開始鍵上面，一級比一級高、比一級燙 */
+.modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 2px 0 10px; }
+.mode { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 76px; padding: 8px 2px; border-radius: 18px; background: color-mix(in srgb, var(--dot) 26%, transparent); font-size: 15px; line-height: 1.2; text-align: center; } .mode svg { width: 28px; height: 28px; }
+.mode[aria-pressed=true] { background: var(--ink); color: var(--on); }
+.chips.shapes, .chips.two { display: grid; grid-template-columns: repeat(4, 1fr); } .chips.two { grid-template-columns: 1fr 1fr; } :is(.shapes, .two) .chip { justify-content: center; padding: 0 6px; gap: 6px; } .shapes .ic { width: 20px; height: 20px; }
+.diffs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 12px 0; padding: 4px; border-radius: 20px; background: color-mix(in srgb, var(--dot) 22%, transparent); }
+.diffs button { --d: #7fe0a5; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 2px 8px; border-radius: 16px; font-size: 15px; line-height: 1.2; color: var(--soft); transition: background .2s, color .2s, scale .2s var(--out); } .diffs button:nth-child(2) { --d: #7cc8ff; } .diffs button:nth-child(3) { --d: #ffcb5c; } .diffs button:nth-child(4) { --d: #ff965e; } .diffs button:nth-child(5) { --d: #ff6e86; }
+.diffs svg { width: 32px; height: 24px; } .diffs rect { fill: color-mix(in srgb, var(--ink) 20%, transparent); transition: fill .2s; } .diffs .on { fill: var(--d); }
+.diffs [aria-pressed=true] { background: var(--d); color: #1c1420; scale: 1.04; } .diffs [aria-pressed=true] rect { fill: rgb(28 20 32 / .22); } .diffs [aria-pressed=true] .on { fill: #1c1420; } .diffs button:last-child[aria-pressed=true] { background: linear-gradient(160deg, #ffb35c, #ff5d7a 55%, #d04bd8); }
+@media (max-width: 350px), (max-height: 600px) { .mode { min-height: 60px; gap: 3px; font-size: 13px; white-space: nowrap; } .mode svg { width: 24px; height: 24px; } .modes { gap: 6px; } .diffs { margin: 8px 0; } .diffs button { padding: 6px 2px 5px; gap: 3px; font-size: 14px; } .shapes .ic { display: none; } }
 .chap { margin: 8px 0 16px; } .chap h3 { font-size: 16px; font-weight: 400; color: var(--soft); margin-bottom: 8px; }
 .lv { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .lv button { aspect-ratio: 1; border-radius: 17px; background: color-mix(in srgb, var(--dot) 28%, transparent); font-size: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
@@ -227,9 +233,7 @@ body.calm .medal, body.calm #fx b, body.calm .run .new, body.calm .en .new { ani
 @keyframes g-spin { to { transform: rotate(360deg); } }
 .geo[data-w=dots] i { position: absolute; inset: 0; background: radial-gradient(circle, var(--soft) 1.3px, transparent 1.8px) 0 0 / 26px 26px; opacity: .3; mask: radial-gradient(80% 60% at 50% 50%, transparent 30%, #000 100%); -webkit-mask: radial-gradient(80% 60% at 50% 50%, transparent 30%, #000 100%); }
 .geo[data-w=halo] i { position: absolute; left: 50%; top: 48%; width: 190vmin; height: 190vmin; margin: -95vmin; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--ga) calc(14% + 20% * var(--p, 0)), transparent), transparent); }
-.kind { flex-direction: row; align-items: center; gap: 10px; } .kind svg { flex: none; width: 34px; height: 34px; margin: 0; } .kind small { display: block; font-size: 13px; line-height: 1.3; }
 body.calm .geo svg { animation: none !important; }
-@media (max-width: 370px) { .kind small { display: none; } }
 
 /* 連動的鎖鏈 */
 #chains { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -303,7 +307,6 @@ body.calm .hp { animation: none !important; } body.calm .hp b i { animation: non
 .hud:has(.hp) .cb { top: calc(var(--st) + 88px); } .hud:has(.hp) .np { top: calc(var(--st) + 92px); } @media (max-height: 480px) and (orientation: landscape) { .hud:has(.hp) .np { top: auto; } }
 .hpm { display: flex; gap: 5px; height: 14px; margin: 12px 0 8px; } .hpm b { flex: 1; transform: skewX(-16deg); overflow: hidden; border-radius: 3px; background: rgb(0 0 0 / .45); } .hpm b.now { outline: 2px solid var(--ink); outline-offset: 1px; } .hpm i { display: block; height: 100%; background: var(--bad); } .hpm .core { flex: 0 0 20%; } .hpm .core i { background: var(--accent); }
 .res .note { margin: 0; text-wrap: balance; } .res .note + .cta { margin-top: 14px; } .res .hpm ~ .nums { margin: 10px 0 14px; }
-.kinds[hidden] { display: none; }
 /* 配樂選單 */
 .bossh { margin-top: 14px; } .phs { display: flex; gap: 6px; margin: 0 0 8px; } .phs .chip { flex: 1; justify-content: center; padding: 0 8px; font-size: 15px; }
 .acts { display: flex; flex-direction: column; gap: 8px; }
@@ -317,7 +320,7 @@ body.calm .hp { animation: none !important; } body.calm .hp b i { animation: non
 .ck[aria-checked=true] i { background: var(--accent); color: var(--on); box-shadow: none; } .ck[aria-checked=false] span { opacity: .62; }
 @media (max-height: 480px) and (orientation: landscape) { .sheet:has([data-k=music]) { max-width: 780px; max-height: 94%; padding-top: 14px; } .sheet:has([data-k=music]) > header { margin-bottom: 8px; } .trs, .mtop { display: grid; grid-template-columns: 1fr 1fr; column-gap: 22px; } .acts { flex-direction: row; } }
 @media (max-width: 380px) { .tr [aria-pressed=false] .ic { display: none; } .tr .chip { padding: 0 9px; } }
-.hp b.core { flex: 0 0 22%; } .hp b.core i { background: linear-gradient(#fff2c9, var(--accent) 45%, color-mix(in srgb, var(--accent) 60%, #000)); } .hp b.core::after { background: linear-gradient(rgb(255 255 255 / .34), transparent 44%); }
+.hp b.core { flex: 0 0 22%; } .hp.only b:first-child { display: none; } .hp.only b.core { flex: 1; } .hp b.core i { background: linear-gradient(#fff2c9, var(--accent) 45%, color-mix(in srgb, var(--accent) 60%, #000)); } .hp b.core::after { background: linear-gradient(rgb(255 255 255 / .34), transparent 44%); }
 /* 血條：扣掉的那截先留白再收 */
 .hp b { position: relative; } .hp b i { position: relative; z-index: 1; transition-duration: .12s; } .hp b u { position: absolute; inset: 0; background: #fff; transform-origin: 0 50%; transition: transform .5s .22s var(--out); }
 /* 文字特效：fx0 起跳，疊越多次越強 */
@@ -388,17 +391,17 @@ body:has(.big, .stamp.out) .np { opacity: 0; } body:is(.duel, .won) .tools, body
 .cta.soon { position: relative; overflow: hidden; } .cta.soon::after { content: ''; position: absolute; left: 0; bottom: 0; height: 5px; width: 100%; background: currentColor; opacity: .55; transform-origin: 0 50%; animation: soon 2.6s linear both; } @keyframes soon { from { transform: scaleX(0); } }
 /* ── 按鈕的材質與狀態：--e 是邊緣的光，--h 是滑過時疊上的墨色 ── */
 @property --h { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
-.go, .cta, .tri button, .round, .chip, .kind, .lv button:not([disabled]), .kb {
+.go, .cta, .tri button, .round, .chip, .mode, .lv button:not([disabled]), .kb {
   --e: inset 0 1px 0 color-mix(in srgb, var(--ink) 13%, transparent);
   box-shadow: var(--e), inset 0 0 0 99px color-mix(in srgb, currentColor var(--h), transparent);
   transition: transform .14s var(--out), --h .16s, background-color .18s, color .18s, opacity .2s;
 }
 .go, .cta:not(.alt) { --e: inset 0 1.5px 0 color-mix(in srgb, var(--accent) 74%, #fff), inset 0 -3px 0 color-mix(in srgb, var(--accent) 82%, #000), 0 10px 24px -12px rgb(0 0 0 / .45); }
 .go .ic, .more { transition: translate .2s var(--out), color .18s; } .ck i { transition: transform .14s var(--out), background-color .18s; }
-:is(.chip, .kind, .lv button:not([disabled]), .kb):active { transform: scale(.96); } .row:active .tog { transform: scale(.94); } .ck:active i { transform: scale(.88); } .ver:active { opacity: .6; }
+:is(.chip, .mode, .diffs button, .lv button:not([disabled]), .kb):active { transform: scale(.96); } .row:active .tog { transform: scale(.94); } .ck:active i { transform: scale(.88); } .ver:active { opacity: .6; }
 /* 只給滑鼠：觸控點完會黏著不放 */
 @media (hover: hover) and (pointer: fine) {
-  :is(.go, .cta, .tri button, .round, .chip, .kind, .lv button:not([disabled]), .kb):hover, :is(.tools, .quad) button:hover .round { --h: 9%; }
+  :is(.go, .cta, .tri button, .round, .chip, .mode, .diffs button, .lv button:not([disabled]), .kb):hover, :is(.tools, .quad) button:hover .round { --h: 9%; }
   .go:hover .ic { translate: 4px 0; } .row:hover .more { color: var(--ink); translate: 3px 0; } .ver:hover { color: var(--ink); }
   .row:hover .tog { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink) 22%, transparent); } .ck:hover i { box-shadow: inset 0 0 0 2px var(--accent); }
 }
@@ -434,8 +437,9 @@ body:has(.big, .stamp.out) .np { opacity: 0; } body:is(.duel, .won) .tools, body
   .top { grid-template-columns: auto 1fr auto; column-gap: 12px; } .top .mid { text-align: left; }
   .bar { left: calc(var(--sl) + 18px); margin-left: 0; width: min(170px, 21vw); } .bar.hp { width: min(230px, 26vw); margin-left: 0; height: 14px; }
   .cb { top: calc(var(--st) + 80px); } .run { top: calc(var(--st) + 82px); } .hud:has(.run) .cb { top: calc(var(--st) + 108px); }
-  /* 自選：一列四張玩法卡，不用捲就看得到難度與開始 */
-  .sheet:has(.kinds) { max-width: min(780px, 94vw); } .sheet:has(.kinds) > header { margin-bottom: 4px; } .sheet:has(.kinds) .chips { margin: 2px 0 8px; } .kinds { grid-template-columns: repeat(4, 1fr); margin-bottom: 8px; } .kind { padding: 10px 8px; gap: 7px; font-size: clamp(15px, 2vw, 18px); white-space: nowrap; } .kind svg { width: 28px; height: 28px; } .kind small { display: none; } .sheet:has(.kinds) .note { margin-bottom: 8px; } .sheet:has(.kinds) .chip { min-height: 40px; }
+  /* 自選：八種玩法排一列，難度的圖示與字並排，不用捲就看得到開始 */
+  .sheet:has([data-k=free]) { max-width: min(780px, 94vw); } .sheet:has([data-k=free]) > header { margin-bottom: 4px; } .sheet:has([data-k=free]) .note { margin-bottom: 6px; } .sheet:has([data-k=free]) .chips { margin: 0 0 6px; } .sheet:has([data-k=free]) .chip { min-height: 40px; }
+  .modes { grid-template-columns: repeat(8, 1fr); margin-bottom: 6px; } .mode { min-height: 58px; } .diffs button { flex-direction: row; justify-content: center; gap: 8px; min-height: 40px; } .shapes .ic { display: block; }
 }
 @media (max-height: 340px) and (orientation: landscape) {
   .sheet:has(.res) { padding: 10px 18px; } .res .stars svg, .hearts3 svg { width: 34px; height: 34px; } :is(.res .stars, .hearts3) svg:nth-child(2) { width: 46px; height: 46px; }
@@ -460,8 +464,8 @@ body:has(.big, .stamp.out) .np { opacity: 0; } body:is(.duel, .won) .tools, body
 }
 /* 系統的高對比模式會抹掉底色，靠邊框與系統色分辨 */
 @media (forced-colors: active) {
-  .chip, .kind, .kb, .lv button, .tog, .ck i, .bar, .mb, .round, .sheet { border: 1px solid ButtonText; }
-  .chip[aria-pressed=true], .kind[aria-pressed=true], .lv .now, [aria-checked=true] .tog, .ck[aria-checked=true] i, .skills .on .round { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .chip, .mode, .diffs button, .kb, .lv button, .tog, .ck i, .bar, .mb, .round, .sheet { border: 1px solid ButtonText; }
+  .chip[aria-pressed=true], .lv .now, [aria-checked=true] .tog, .ck[aria-checked=true] i, .skills .on .round { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .tog { padding: 3px; } .tog i { forced-color-adjust: none; background: ButtonText; } [aria-checked=true] .tog i { background: HighlightText; }
   .bar i, .mb i, .en .yes, .np i { forced-color-adjust: none; background: Highlight; }
   input[type=range] { forced-color-adjust: none; --accent: Highlight; --dot: GrayText; --ink: ButtonText; }
