@@ -370,7 +370,7 @@ export class Arrows {
   /** 方塊的半邊長，用來判斷背面的箭有沒有被殼蓋住；0 為不判斷 */
   set half(v: number) { this.tex.uHalf.value = v; }
   /** 換樣式要重烘一次靜止的頂點 */
-  setSkin(skin: Skin) { if (this.m.skin === skin) return; this.pick(skin); if (this.tracks.length) { this.bake(); this.template(this.rings); } }
+  setSkin(skin: Skin) { if (this.m.skin === skin) return; this.pick(skin); this.baked = null; if (this.tracks.length) { this.bake(); this.template(this.rings); } }
 
   // ── 換關 ──
   load(tracks: Track[], gone: Set<number>) {
@@ -381,8 +381,14 @@ export class Arrows {
     this.room(nodes + 64);
     let most = 32; tracks.forEach((t, i) => { most = Math.max(most, this.lay(i, t)); });
     this.ids = new InstancedBufferAttribute(new Float32Array(n), 1).setUsage(DynamicDrawUsage); this.litIds = new InstancedBufferAttribute(new Float32Array(n), 1).setUsage(DynamicDrawUsage);
-    this.bake(); this.template(Math.max(most, this.rings)); this.moving = 0; this.fresh = true;
+    // Boss 改路、補箭只動到路徑，留在盤面上的箭身沒變：頂點沿用，不然換盤那一格會頓一下
+    const key = (t: Track) => `${t.body}|${Math.min(t.exit, t.body + TIP + 0.2)}|` + t.segs.filter(g => g.s < t.body + TIP + 0.01).map(g => [g.s, g.p, g.t, g.n, g.t2, g.n2, g.r].join()).join(';');
+    const ks = tracks.map((t, i) => (gone.has(i) ? '' : key(t))), b = this.baked;
+    if (b && b.m === this.m && b.k.length === n && ks.every((k, i) => !k || k === b.k[i])) this.mesh.visible = this.shadow.visible = ks.some(k => k); else { this.bake(); this.baked = { m: this.m, k: ks }; }
+    this.template(Math.max(most, this.rings)); this.moving = 0; this.fresh = true;
   }
+  /** 上次烘頂點時的樣式與每支箭的長相；當時不在場的是空字串 */
+  private baked: { m: Mould; k: string[] } | null = null;
   private gone = new Set<number>();
   /** 軌道貼圖至少放得下 n 節 */
   private room(n: number) {

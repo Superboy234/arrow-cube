@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.27.0', date: '2026-12-24',
+    zh: ['Boss 核心被震開後接著打、極限 Boss 復活後，音樂會直接從那一段開始。以前要從頭聽，最久空等四十幾秒才有音符', '修正第一次打核心，教學全做對卻馬上被震開', '修正打外殼時點過「提示」，進核心後鍵盤整個沒反應', '畫面卡住時，準時打中的音符、趕上的 Boss 限時、還沒斷的連擊都照算；聲音、過場和結算不再各走各的', '過場提早收，接下來的第一個音符看得清楚', '外殼、連動、翻稜第一次撞到時只說明，不扣愛心', '第 10、15、17 關換了題目，第一次遇到連動時正面就看得到', 'Boss 改路和補箭的那一下比較不會頓', '瀏覽器放大時，首頁的方塊不再縮得很小；從設定打開的頁面，關掉會回到設定', '過關時的成就通知移到左下角，不再壓到面板'],
+    en: ['After a knockback, or when the Extreme boss revives, the core fight music now starts at the section you reached. It used to replay from the top, leaving up to 40 seconds with no notes', 'Fixed being knocked back right after finishing the first core fight tutorial', 'Fixed the keyboard not responding in the core fight after using Hint on the shell', 'When the game stutters, notes hit on time, boss timers you beat and combos still running all count. Sound, cutscenes and results stay in step', 'Cutscenes end a little sooner so the next note is clearly visible', 'The first bump into a shell, a blocked pair or an arrow over an edge explains itself and costs no heart', 'New puzzles for levels 10, 15 and 17. Pairs are visible from the start the first time you meet them', 'Less of a hitch when the boss reroutes or regrows arrows', 'The cube on the home screen no longer shrinks when the browser is zoomed in. Pages opened from Settings now close back to Settings', 'Medal notices on the results screen moved to the bottom left, clear of the panel'] },
   { v: '1.26.3', date: '2026-12-24',
     zh: ['修正手機很卡時，打 Boss 核心途中聲音被打斷（接電話、換耳機），音符會停住不動'],
     en: ['Fixed notes freezing in the Boss core fight when sound was interrupted (a call, switching headphones) on a struggling device'] },

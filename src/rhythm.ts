@@ -39,6 +39,8 @@ const REST = 0.06;
 const left = (lane: number) => lane < 2;
 export const turnBy = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 const LAG = 'arrow-cube-lag';
+/** 過了判定窗再等這麼久才算漏：畫面一卡，按下的事件會晚幾格才送到，準時按的人不能被判漏 */
+const LATE = 0.1;
 const KEYS: Record<string, number> = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3 };
 const ARROWS: Record<string, string> = { ArrowLeft: 'L', ArrowRight: 'R', ArrowUp: 'U', ArrowDown: 'D' };
 
@@ -49,7 +51,7 @@ export class Duel {
   private c!: Chart; private o!: Opt; private live: Live[] = []; private fx: Fx[] = []; private fingers = new Map<number, Finger>();
   private ring = 0; private grace = -1; private undo = 0; private lag = 0; private taps: number[] = []; private moved = 0;
   private base = 0; private synced = false; private teach = -1; private lesson = -1; private beatAt = -99; private shut = false; private skipped = false; private cutV = 0; private from = 0;
-  private pulse = 0; private look!: Look; private io: Io; private el: HTMLCanvasElement; private drawn = false; private birth = 0;
+  private pulse = 0; private look!: Look; private io: Io; private el: HTMLCanvasElement; private drawn = false; private drew = 0; private birth = 0;
   constructor(el: HTMLCanvasElement, io: Io) { this.el = el; this.io = io; this.g = el.getContext('2d')!; new ResizeObserver(() => { this.resized = true; }).observe(el); addEventListener('resize', () => { this.resized = true; }); try { this.lag = Math.max(-0.06, Math.min(0.36, +(localStorage.getItem(LAG) ?? 0) || 0)); } catch { /* 沒有儲存空間就每次重新對時 */ } }
 
   start(c: Chart, look: Look, o: Opt) {
@@ -78,17 +80,17 @@ export class Duel {
   }
 
   // ── 時間 ──
-  /** 音訊時鐘一塊一塊跳，用畫面時鐘接起來再慢慢對準；差太多才直接跳過去 */
+  /** 小節表只從這一段開始播，所以 body 要加上這一段的起點。音訊時鐘一塊一塊跳，用畫面時鐘接起來再慢慢對準；差太多才直接跳過去 */
   private now = 0; private perf = 0;
   private sync(perf: number) {
-    const p = this.io.place(), raw = (this.teach >= 0 ? p.lead : p.body - this.from) * this.c.six;
+    const p = this.io.place(), raw = (this.teach >= 0 ? p.lead : p.body) * this.c.six;
     if (!Number.isFinite(raw)) { this.now = -9; this.synced = false; return; }
     const want = raw + (this.teach >= 0 ? 0 : this.from * this.c.six) - perf / 1000, off = want - this.base;
     if (!this.synced || Math.abs(off) > 0.06) { this.base = want; this.synced = true; } else this.base += off * 0.06;
     this.now = perf / 1000 + this.base; this.perf = perf;
   }
   /** 按下的時刻換成譜面秒數。對時只動判定、不動畫面：畫面要是跟著挪，看著畫面打的人會跟著它越追越慢 */
-  private at(stamp: number) { return (Math.abs(stamp - this.perf) < 400 ? stamp / 1000 + this.base : this.now) - this.lag; }
+  private at(stamp: number) { return (Math.abs(stamp - this.perf) < 1500 ? stamp / 1000 + this.base : this.now) - this.lag; }
 
   // ── 手指 ──
   /** solo：滑鼠這種只有一個點的，不分左右手，雙押按一下就算 */
@@ -168,7 +170,7 @@ export class Duel {
       if (p.dir && !last && t < p.t - w) { if (f) { l.ax = f.x; l.far = 0; } return; }
       if (!p.dir || last) { if (t < p.t - (last ? 0.02 : 0)) return; }
       const ok = held && (last || !p.dir || l.far >= 14 || (!!f && (f.x < this.W / 2) === left(p.lane) && t >= p.t - 0.04));
-      if (!ok && t <= p.t + w) return;
+      if (!ok && t <= p.t + w + LATE) return;
       if (ok) { this.score(true); const part = last ? 'hold' : 'bend'; this.strike(p.lane, l.n, true, part, { ...l.n, pitch: this.c.cells[Math.round(p.t / this.c.six)]?.lead ?? l.n.pitch }); }
       else this.slip(p.lane, l.n);
       l.k++; l.far = 0; if (f) l.ax = f.x; if (l.k >= l.path.length) { l.dead = 1; l.id = -1; }
@@ -187,7 +189,7 @@ export class Duel {
   private coach() {
     const S = this.c.steps, six = this.c.six, L = this.c.lead.length * S, l = this.live[0], done = l && (l.path ? l.dead && l.got > 0 && l.k >= l.path.length : l.got > 0);
     if (done && this.now <= l.end + 0.25) return; // 做對了先等一下；少了這行，下一輪示範會把它蓋掉，永遠教不完
-    if (done) { this.teach++; this.live = []; if (this.teach > 3) { this.teach = -1; this.io.taught(); this.synced = false; this.build(); this.io.go(); } return; }
+    if (done) { this.teach++; this.live = []; if (this.teach > 3) { this.teach = -1; this.io.taught(); this.synced = false; this.now = -9; this.base = -9 - this.perf / 1000; this.build(); this.io.go(); } return; }
     if (l && !done && this.now < l.end + 0.5) return;
     let cyc = Math.floor(this.now / six / L); while (((cyc + 0.5) * L) * six < this.now + 1.1) cyc++; if (cyc === this.lesson) return; this.lesson = cyc;
     const s = (cyc + 0.5) * L, n: Note = this.teach < 2 ? { s, kind: 'tap', lane: this.teach ? 2 : 1, pitch: 0 } : this.teach === 2 ? { s, kind: 'swipe', dir: 'R', lane: 2, pitch: 0 } : { s, kind: 'hold', lane: 1, pitch: 0, path: [{ s, lane: 1 }, { s: s + S * 0.5, lane: 2, dir: 'R' }, { s: s + S * 0.875, lane: 2 }] };
@@ -198,11 +200,12 @@ export class Duel {
   frame(perf: number) {
     if (!this.on) { if (this.drawn) this.clear(); return; }
     this.sync(perf); const t = this.now, c = this.c;
-    if (this.teach >= 0) this.coach();
+    if (this.teach >= 0) { this.coach(); if (this.teach < 0) return; } // 剛教完，這一格的時間還是教學的，拿去判正式的譜會整段算漏
     const beat = Math.floor(t / (4 * c.six)); if (beat !== this.beatAt && this.synced) { this.beatAt = beat; this.pulse = 1; this.io.beat(beat - this.from / 4); }
     if (this.teach < 0) {
       const s = t / c.six, k = c.blocks.reduce((v, b, i) => (s >= b.from * c.steps ? i : v), -1); if (k > this.block) { this.block = k; this.io.block(k); }
-      const shut = s >= c.shield[0] && s < c.shield[1] - 1; if (shut !== this.shut) { this.shut = shut; if (shut) this.skipped = false; if (shut || !this.skipped) this.io.scene(shut, (c.shield[1] - s) * c.six, false); }
+      const shut = s >= c.shield[0] && s < c.shield[1] - Math.max(1, Math.min(c.level.fall / c.six, c.steps * 0.6)); // 早一點收，下一顆飛過來時才看得到
+      if (shut !== this.shut) { this.shut = shut; if (shut) this.skipped = false; if (shut || !this.skipped) this.io.scene(shut, (c.shield[1] - s) * c.six, false); }
     }
     const heard = this.auto ? t : t - this.lag;
     for (const l of this.live) {
@@ -210,7 +213,7 @@ export class Duel {
       if (this.auto && !l.got && !l.dead && t >= l.t - 0.008) { this.hand0 = null; this.judge(l, 0); if (l.need > 0) this.judge(l, 0); if (l.path) l.id = 990; }
       if (this.auto && l.id === 990) l.far = 99;
       if (!l.got && l.n.last) continue;
-      if (!l.got && heard > l.t + l.w) { if (l.dead) l.got = 1; else { this.lose(l); } }
+      if (!l.got && heard > l.t + l.w + LATE) { if (l.dead) l.got = 1; else { this.lose(l); } }
       if (l.path && l.got && l.k < l.path.length) this.nodes(l, heard);
     }
     this.draw(perf);
@@ -286,10 +289,10 @@ export class Duel {
     if (!q.dir) { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, s * 0.13, 0, TAU); g.fill(); }
   }
   private draw(perf: number) {
-    this.size(); this.drawn = true; const g = this.g, { W, H } = this, t = this.now, c = this.c, L = this.look, calm = this.o.calm, S = this.S;
+    this.size(); this.drawn = true; const dt = Math.min(0.25, Math.max(0, perf - this.drew) / 1000), fade = Math.exp(-dt * 9); this.drew = perf; const g = this.g, { W, H } = this, t = this.now, c = this.c, L = this.look, calm = this.o.calm, S = this.S;
     this.seatUp(calm); const past = t / c.six >= (c.shield[0] + c.shield[1]) / 2, intro = Math.min(1, (perf - this.birth) / 450);
-    this.shape(past ? L.next : L.form, perf); this.cutV += ((this.shut && !this.skipped ? 1 : 0) - this.cutV) * (calm ? 1 : 0.14); if (this.cutV < 0.004) this.cutV = 0; const see = intro * (1 - this.cutV);
-    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, W, H); g.lineCap = g.lineJoin = 'round'; g.globalAlpha = 1; this.pulse *= 0.9; for (const k of [0, 1]) this.flash[k] *= 0.86;
+    this.shape(past ? L.next : L.form, perf); this.cutV += ((this.shut && !this.skipped ? 1 : 0) - this.cutV) * (calm ? 1 : 1 - fade); if (this.cutV < 0.004) this.cutV = 0; const see = intro * (1 - this.cutV);
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, W, H); g.lineCap = g.lineJoin = 'round'; g.globalAlpha = 1; this.pulse *= Math.exp(-dt * 6.3); for (const k of [0, 1]) this.flash[k] *= fade;
     if (this.cutV) { const h = H * 0.12 * this.cutV; g.fillStyle = '#000'; if (!calm) { g.fillRect(0, 0, W, h); g.fillRect(0, H - h, W, h); } }
     if (see <= 0.01) return;
     // 每小節從核心盪出一圈細線，跟音符同速

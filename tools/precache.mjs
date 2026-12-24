@@ -7,12 +7,14 @@ const walk = d => readdirSync(d).flatMap(f => { const p = join(d, f); return sta
 const files = walk('dist').filter(f => !/(sw\.js|og\.png|\.zip|(back|lead)-[\w-]+\.mp3)$|assets.rearrange./.test(f)).sort();
 const h = createHash('sha256'); files.forEach(f => h.update(f).update(readFileSync(f)));
 const list = ['./', ...files.map(f => './' + relative('dist', f).replaceAll('\\', '/'))];
-writeFileSync('dist/sw.js', `const V='arrow-cube-${h.digest('hex').slice(0, 12)}',F=${JSON.stringify(list)};
+const tracks = walk('dist').filter(f => /(back|lead)-[\w-]+\.mp3$|assets.rearrange./.test(f)).map(f => './' + relative('dist', f).replaceAll('\\', '/')).sort();
+writeFileSync('dist/sw.js', `const T=${JSON.stringify(tracks)},V='arrow-cube-${h.digest('hex').slice(0, 12)}',F=${JSON.stringify(list)};
+// T：現有的成品曲。改版後不在清單裡的舊音檔會刪掉，不然每重編一次手機裡就多留一套
 // 檔名帶雜湊的內容不會變：舊快取有就直接搬過來，沒有才下載，所以更新只抓改過的檔案；其餘一律跟伺服器確認
 const old=async u=>{for(const k of await caches.keys())if(k!==V&&k.startsWith('arrow-cube-')){const x=await(await caches.open(k)).match(u);if(x)return x}};
 const put=async(c,u)=>{const h=u.startsWith('./assets/'),x=h&&await old(u);return x?c.put(u,x):c.add(new Request(u,{cache:h?'default':'no-cache'}))};
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>Promise.all(F.map(u=>put(c,u)))).then(()=>self.skipWaiting())));
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('arrow-cube-')&&x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('arrow-cube-')&&x!==V).map(x=>caches.delete(x)))).then(async()=>{const c=await caches.open('arrow-tracks'),ok=new Set(T.map(u=>new URL(u,location.href).href));for(const r of await c.keys())if(!ok.has(r.url))await c.delete(r)}).catch(()=>{}).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||r.cache==='no-store'||new URL(r.url).origin!==location.origin||r.url.endsWith('.zip'))return;
 // 成品曲一首兩到四 MB，輪到才下載，下載過就留著
 if(/-(back|lead)-[\\w-]+\\.mp3$|[/]assets[/]rearrange[/]/.test(r.url)){e.respondWith(caches.open('arrow-tracks').then(async c=>{const h=await c.match(r.url);if(h)return h;const x=await fetch(r);if(x.ok)c.put(r.url,x.clone());return x}));return}

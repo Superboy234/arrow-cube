@@ -44,8 +44,8 @@ const cross = await p.evaluate(() => { const g = game.g, L = g.level, out = i =>
   for (let k = 0; k < 99; k++) { g.stun = 9e9; const c = L.arrows.findIndex((a, i) => L.layer[i] === 1 && !L.need[i].some(x => !g.gone.has(x)) && (game.blocker(i)?.k ?? -1) >= L.own[i]); if (c >= 0) return [c, game.blocker(c).by, L.layer[game.blocker(c).by]]; const f = L.arrows.findIndex((a, i) => out(i) && game.isFree(i)); if (f < 0) return null; game.tap(f); } });
 await p.waitForTimeout(2500);
 ok('Boss：打破的面會消失', await p.evaluate(() => game.stage.broken.size > 0 && game.stage.mats[0].uniforms.uGone.value.some(v => v)));
-await p.evaluate(c => { game.g.stun = 9e9; game.g.atk = null; game.tap(c[0]); }, cross); await p.waitForTimeout(1200);
-ok('Boss：內層的箭撞上外牆', !!cross && cross[2] === 0 && await p.evaluate(c => game.g.failed.has(c[0]) && game.g.hearts === 2, cross));
+await p.evaluate(c => { game.g.stun = 9e9; game.g.atk = null; game.tap(c[0]); }, cross); await p.waitForTimeout(1200); const mild = await p.evaluate(() => game.g.hearts); await p.evaluate(c => { game.g.stun = 9e9; game.g.atk = null; game.tap(c[0]); }, cross); await p.waitForTimeout(1200);
+ok('Boss：內層的箭撞上外殼，第一次只說明，第二次扣心', mild === 3 && !!cross && cross[2] === 0 && await p.evaluate(c => game.g.failed.has(c[0]) && game.g.hearts === 2, cross));
 const mid = await p.evaluate(() => [game.g.gone.size, game.stage.broken.size]); await p.evaluate(() => game.act('home')); await p.waitForTimeout(900); await p.evaluate(() => game.act('play')); await p.waitForTimeout(1500);
 ok('Boss：離開再回來接得上', await p.evaluate(m => game.g.gone.size === m[0] && game.stage.broken.size === m[1], mid));
 await p.evaluate(() => { let k = 0; while (game.bestFree() >= 0 && k++ < 200) game.tap(game.bestFree()); }); await p.waitForTimeout(2600);
@@ -67,7 +67,9 @@ await p.evaluate(() => { game.start(game.freeRef('cube', 3, 32, 7), true); }); a
 await p.evaluate(() => { let k = 0; while (game.bestFree() >= 0 && k++ < 400) { game.g.stun = 9e9; game.g.atk = null; game.tap(game.bestFree()); } }); await p.waitForFunction(() => game.duel.on, null, { timeout: 60000 }); await p.evaluate(() => { const s = game.duel; s.auto = true; s.io.finish(); });
 await p.waitForFunction(() => game.g.round === 1 && !game.g.over, null, { timeout: 30000 }); ok('極限：打爆核心後復活，多一層殼', await p.evaluate(() => game.g.level.spec.nest.length === 1 && game.g.gone.size === 0 && document.querySelectorAll('.hp b').length === 2 && game.data.stats.boss3 === 0));
 await p.evaluate(() => { game.tap(game.bestFree()); game.act('home'); }); await p.waitForTimeout(900); await p.evaluate(() => { const r = game.parseRef(game.data.saves.free.key); game.start(r); }); await p.waitForTimeout(1500); ok('極限：復活後離開再回來接得上', await p.evaluate(() => game.g.round === 1 && game.g.gone.size === 1));
-await p.evaluate(() => { let k = 0; while (game.bestFree() >= 0 && k++ < 400) { game.g.stun = 9e9; game.g.atk = null; game.tap(game.bestFree()); } }); await p.waitForFunction(() => game.duel.on, null, { timeout: 60000 }); await p.evaluate(() => { game.g.hurt = 1; game.g.hearts = 3; game.duel.io.finish(); });
+await p.evaluate(() => { let k = 0; while (game.bestFree() >= 0 && k++ < 400) { game.g.stun = 9e9; game.g.atk = null; game.tap(game.bestFree()); } }); await p.waitForFunction(() => game.duel.on, null, { timeout: 60000 }); // 從中間接著打：音樂也要從那一段開始，不能從頭播、讓人空等
+const lead = await p.waitForFunction(() => { const d = game.duel; return d.on && d.synced && d.now > -8 && d.live[0] && [d.live[0].t - d.now, d.from]; }, null, { timeout: 30000 }).then(h => h.jsonValue()); ok('極限：復活後接著打，不用從頭等 ' + lead[0].toFixed(1), lead[1] > 0 && lead[0] < 6);
+await p.evaluate(() => { game.g.hurt = 1; game.g.hearts = 3; game.duel.io.finish(); });
 await p.waitForFunction(() => game.data.stats.boss3 === 1 && document.querySelector('.sheet .res'), null, { timeout: 60000 }); ok('極限：第二次打爆才算贏', true); ok('掉過心就不說箭無虛發，結算寫出掉幾顆', await p.evaluate(() => !document.querySelector('.res h2').textContent.includes('箭無虛發') && /掉了 1 顆心/.test(document.querySelector('.res .note')?.textContent)));
 await p.evaluate(() => { game.act('retry'); }); await p.waitForTimeout(600); await p.evaluate(() => game.act('home')); await p.waitForTimeout(900);
 ok('離開 Boss 戰換回平常的配樂與場景', await p.evaluate(BOSS => !BOSS.includes(game.sound.track) && document.documentElement.style.getPropertyValue('--bg0') !== '#2a0d12', BOSS));
@@ -84,8 +86,10 @@ ok('Boss：外層打掉，上面的轉彎磚一起收', await p.evaluate(async (
   return had > 0 && lit() === 0; }));
 // 第一次遇到核心戰：每一課做對就換下一課，教完要真的開打、血條會掉（1.19.0 曾經卡在第一課出不去）
 await p.evaluate(() => { game.data.seen.duel = 0; game.data.seen.mboss = 1; game.start(game.freeRef('cube', 0, 32, 7), true); }); await p.waitForTimeout(1800);
-await p.evaluate(() => { let k = 0; while (game.bestFree() >= 0 && k++ < 400) { game.g.stun = 9e9; game.g.atk = null; game.tap(game.bestFree()); } game.duel.auto = true; });
+await p.evaluate(() => { let k = 0; while (game.bestFree() >= 0 && k++ < 400) { game.g.stun = 9e9; game.g.atk = null; game.tap(game.bestFree()); } const d = game.duel, done = d.io.taught; d.auto = true; d.io.taught = () => { d.io.taught = done; done(); d.auto = false; window.__taught = d.total; }; });
 await p.waitForFunction(() => game.duel.on && game.duel.teach === 0, null, { timeout: 60000 }); ok('核心戰：第一次先示範', true);
+// 1.27.0 以前，教完的那一格拿教學的時間去判正式的譜，三十個音當場算漏，一開打就被震開。自動打看不出來，所以教完先關掉
+ok('核心戰：教完不會馬上被震開', await p.waitForFunction(() => window.__taught !== undefined, null, { timeout: 90000 }).then(() => p.waitForTimeout(500)).then(() => p.evaluate(() => { const r = game.duel.on && !game.g.knocks && game.duel.total === __taught; game.duel.auto = true; return r; }), () => false));
 ok('核心戰：示範做對就會教完並開打，血條會掉', await p.waitForFunction(() => game.duel.on && game.duel.teach < 0 && game.duel.hits > 3 && +document.querySelector('.hp .core i').style.transform.match(/[\d.]+/)[0] < 1, null, { timeout: 90000 }).then(() => true, () => false));
 // 這一局抽到〈臨界〉（種子 7）：要播成品音檔，不是合成器的替身
 ok('核心戰：成品曲播的是音檔，漏拍只壓低主奏', await p.evaluate(() => { const s = game.sound, d = s.deck; if (s.track !== 'critical' || d.reel?.src.length !== 2) return false; const a = Math.abs(d.reel.at - s.next) < 1.4; s.leadTo(0.25); return a && d.out.gain.value > 0; }));

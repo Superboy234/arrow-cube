@@ -205,7 +205,7 @@ export class LaneGame {
     this.now = perf / 1000 + this.base;
   }
   /** 按下的時刻換成譜面秒數，用事件自己的時間，掉格也不會算晚 */
-  private at(stamp: number) { return (Math.abs(stamp - this.perf) < 400 ? stamp / 1000 + this.base : this.now) - S.lanes.judge / 1000; }
+  private at(stamp: number) { return (Math.abs(stamp - this.perf) < 1500 ? stamp / 1000 + this.base : this.now) - S.lanes.judge / 1000; }
 
   // ── 判定 ──
   private press(lane: number, id: number, stamp: number, x = 0, y = 0) {

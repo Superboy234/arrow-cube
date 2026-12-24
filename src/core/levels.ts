@@ -18,8 +18,8 @@ export type Mod = keyof typeof MOD;
 export const MODS = Object.keys(MOD) as Mod[];
 /** 關卡內容改版時，下面三個數字一起換成沒用過的：舊存檔的箭編號對不上，必須作廢 */
 export const GEN = 6;
-/** 9：翻稜改成只開幾個口，旅程、每日與衝刺也少排了，這些題目整個換過。10：旅程每二十關一場 Boss，第四章起起伏拉大 */
-export const genOf = (r: { mods: number; mode?: string; kind?: Kind; n?: number }) => (r.mode === 'journey' && (r.n! > 3 * CHAPTER || (r.n! > CHAPTER && r.n! % CHAPTER === 0)) ? 10 : r.kind === 'fold' || r.mode === 'daily' || (r.mode === 'journey' && r.n! > CHAPTER && [4, 7, 9].includes((r.n! - 1) % CHAPTER)) ? 9 : r.mode === 'journey' && r.mods ? 8 : r.mods & MOD.pair ? 7 : GEN);
+/** 9：翻稜改成只開幾個口，旅程、每日與衝刺也少排了，這些題目整個換過。10：旅程每二十關一場 Boss，第四章起起伏拉大。11：第 10、15、17 關換了題目 */
+export const genOf = (r: { mods: number; mode?: string; kind?: Kind; n?: number }) => (r.mode === 'journey' && [10, 15, 17].includes(r.n!) ? 11 : r.mode === 'journey' && (r.n! > 3 * CHAPTER || (r.n! > CHAPTER && r.n! % CHAPTER === 0)) ? 10 : r.kind === 'fold' || r.mode === 'daily' || (r.mode === 'journey' && r.n! > CHAPTER && [4, 7, 9].includes((r.n! - 1) % CHAPTER)) ? 9 : r.mode === 'journey' && r.mods ? 8 : r.mods & MOD.pair ? 7 : GEN);
 
 /** 關卡的性格：一般四成，其餘是長蛇、直條、迴紋、短鏢。只換箭的長相，不加規則 */
 const STYLES = 5;
@@ -27,8 +27,8 @@ const styleOf = (seed: number) => { const q = rng(seed ^ 0x57a1)(); return q < 0
 const journeySeed = (n: number) => hash('journey' + n);
 /** 旅程不連著兩關同一種 */
 const journeyStyle = (n: number) => { const s = styleOf(journeySeed(n)); return n > 1 && s === styleOf(journeySeed(n - 1)) ? 0 : s; };
-/** 前幾關挑過的種子：開場正面就有三、四支能走，一直點到第一次沒得走，剛好學轉動；第 13 關頭一次翻稜，正面就看得到箭翻過去。改了產生器要重挑 */
-const FIRST: Record<number, number> = { 1: 1370, 2: 1403, 3: 1426, 4: 412, 13: 1106 };
+/** 前幾關挑過的種子：開場正面就有三、四支能走，一直點到第一次沒得走，剛好學轉動；第 13 關頭一次翻稜，正面就看得到箭翻過去；第 17 關頭一次連動，正面看得到三對，一對能走、一對只有一邊能走；第 10、15 關是箭數跟前後接得上的。改了產生器要重挑 */
+const FIRST: Record<number, number> = { 1: 1370, 2: 1403, 3: 1426, 4: 412, 10: 2034, 13: 1106, 15: 2463, 17: 2755 };
 /** 沒有 Boss 的大關也是挑過的：剩下的箭裡能走的特別少，而且一章比一章難（`tools/pick.ts`）。改了產生器要重挑 */
 const PEAK: Record<number, number> = { 30: 3917, 50: 5884, 70: 7798, 90: 9748, 110: 11737, 130: 13645, 150: 15590, 170: 17563, 190: 19438, 210: 21381, 230: 23360, 250: 25257, 270: 27205, 290: 29198, 310: 31113, 330: 33088, 350: 34968, 370: 36895, 390: 38894 };
 /** 每種玩法第一次出現的關卡：都在普通方塊上，由簡單的開始。其餘照抽籤 */

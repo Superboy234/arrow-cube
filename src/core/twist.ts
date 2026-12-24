@@ -27,17 +27,21 @@ export function clears(l: Level, gone: ReadonlySet<number>): { ok: boolean; free
   return { ok: !left.size, free };
 }
 
+/** 挑位置要試十幾個，座標表與方塊的接法都一樣，算一次就好 */
+const spots = new WeakMap<object, Map<string, number>>(), boxes = new Map<number, Topo>();
+const where = (t: Topo) => { let m = spots.get(t.pos); if (!m) spots.set(t.pos, m = new Map(t.pos.map((p, c) => [`${t.lay![c]}:${t.nor[c]}:${p}`, c]))); return m; };
+const boxOf = (n: number) => { let b = boxes.get(n); if (!b) boxes.set(n, b = makeTopo({ kind: 'box', a: n, b: n, c: n })); return b; };
 /** 套用一個改法，回傳新的盤面；有箭會繞回自己走過的路就回 null。原本的盤面不動 */
 export function apply(l: Level, layer: number, x: Bent): Level | null {
   const t = l.topo, sizes = l.spec.nest!, n = sizes[layer], topo: Topo = { ...t, next: t.next.slice(), bend: t.bend.slice(), solid: t.solid.slice() }, here = (c: number) => layOf(t, c) === layer;
   if (x.kind === 'bend') { topo.bend[x.cell] = x.tile; topo.solid[x.cell] = false; }
   // 翻稜：只開這一條，其餘跨面的連接都關掉
-  const first = t.lay!.indexOf(layer), box = x.kind === 'fold' ? makeTopo({ kind: 'box', a: n, b: n, c: n }) : null, folds = [...(l.folds ?? []), ...(x.kind === 'fold' ? [`${x.a}:${x.b}`, `${x.b}:${x.a}`] : [])];
+  const first = t.lay!.indexOf(layer), box = x.kind === 'fold' ? boxOf(n) : null, folds = [...(l.folds ?? []), ...(x.kind === 'fold' ? [`${x.a}:${x.b}`, `${x.b}:${x.a}`] : [])];
   for (let c = 0; c < t.count; c++) if (here(c)) for (let d = 0; d < 6; d++) {
     const k = c * 6 + d, e = box ? box.next[(c - first) * 6 + d] : topo.next[k]; if (e < 0) continue; const to = box ? (e >> 3) + first : e >> 3;
     if (t.nor[to] !== t.nor[c]) topo.next[k] = folds.includes(`${t.nor[c]}:${t.nor[to]}`) ? to * 8 + (e & 7) : -1;
   }
-  const at = new Map(t.pos.map((p, c) => [`${t.lay![c]}:${t.nor[c]}:${p}`, c])), rays = l.rays.slice(), own = l.own!.slice(), wall = l.wall!.slice();
+  const at = where(t), rays = l.rays.slice(), own = l.own!.slice(), wall = l.wall!.slice();
   for (let i = 0; i < l.arrows.length; i++) {
     if (l.layer![i] !== layer) continue; const a = l.arrows[i], r = ray(topo, a.cells[a.cells.length - 1], a.dir, 1); if (!r) return null;
     let c = a.cells[a.cells.length - 1], d = a.dir; for (let k = 0; k < r.length; k++) { const e = step(topo, c, d); c = e >> 3; d = e & 7; }

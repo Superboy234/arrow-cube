@@ -458,10 +458,11 @@ class Core {
   }
   /** 沒人碰就轉半分鐘後停下，不耗電 */
   get busy() { return this.group.visible && (this.burst >= 0 || (this.awake && this.t < 30)); }
-  step(dt: number, calm: boolean) {
+  /** real：不設上限的經過時間。散開要跟聲音、結算面板同時結束，不能因為掉格就拖長 */
+  step(dt: number, calm: boolean, real = dt) {
     this.t += dt; dt = Math.min(dt, 0.033);
     if (this.burst >= 0) {
-      this.burst += dt / (calm ? 0.35 : 0.85); this.u.uBurst.value = Math.min(1, this.burst); this.u.uFlash.value *= Math.exp(-dt * 3);
+      this.burst += real / (calm ? 0.35 : 0.85); this.u.uBurst.value = Math.min(1, this.burst); this.u.uFlash.value *= Math.exp(-dt * 3);
       this.group.children[1].scale.setScalar(this.inner * Math.max(0.001, 1 + this.burst * 1.2 - (this.burst * 2.4) ** 2)); if (this.burst >= 1) this.group.visible = false;
       return;
     }
@@ -688,6 +689,8 @@ export class Stage {
   /** 過場：鏡頭推近、核心縮緊，wait 秒後炸開換成新的形狀 */
   morph(form: number, wait: number) { this.cut = { t: 0, wait, form, done: false }; this.poke(wait * 2 + 1); }
   get filming() { return !!this.cut; }
+  /** 還有箭正在長出來 */
+  get arriving() { return this.items.some(it => it.mode === 'intro'); }
   /** 過場結束或被跳過；還沒變形就直接變 */
   morphEnd() { const c = this.cut; if (!c) return; if (!c.done) this.gem?.setForm(c.form); if (this.gem) this.gem.squeeze = 0; this.cut = null; this.poke(1); }
   private cut: { t: number; wait: number; form: number; done: boolean } | null = null; private cine = 0;
@@ -1398,10 +1401,10 @@ export class Stage {
     if (stop) { this.stopT -= dt; dt *= 0.04; }
     else if (this.slowT > 0) {
       // 核心爆開後放慢，再平滑回到正常速度；中途離開這一局就算了
-      this.slowT = this.gem?.bursting ? this.slowT - dt : 0;
+      this.slowT = this.gem?.bursting ? this.slowT - Math.min(wall, 0.25) : 0;
       dt *= 0.28 + 0.72 * (1 - Math.max(0, this.slowT) / SLOW) ** 2;
     }
-    const fdt = stop ? raw : dt;
+    const fdt = stop ? raw : dt, real = raw ? Math.min(wall, 0.25) * dt / raw : 0;
     this.clock += dt; this.wake -= dt;
 
     let busy = false;
@@ -1430,7 +1433,7 @@ export class Stage {
       const e = Math.abs(this.oweX) + Math.abs(this.oweY) < 0.05 ? 1 : 1 - Math.exp(-dt * 24), x = this.oweX * e, y = this.oweY * e;
       this.oweX -= x; this.oweY -= y; this.shift(x, y); busy = true;
     }
-    busy = this.springs(dt) || busy; if (this.cut || this.cine) busy = this.film(dt) || busy;
+    busy = this.springs(dt) || busy; if (this.cut || this.cine) busy = this.film(real) || busy;
     if (Math.abs(this.velX) + Math.abs(this.velY) > 0.02) { const k = Math.exp(-dt * this.dampY); this.turn(this.velX * dt, this.velY * (1 - k) / this.dampY); this.velX *= Math.exp(-dt * GLIDE); this.velY *= k; busy = true; }
     if (this.autoSpin && this.isBox && !this.viewT) { this.spinV += (this.autoSpin - this.spinV) * (1 - Math.exp(-dt * 3)); this.turn(this.spinV * dt, 0); busy = true; } else this.spinV = 0;
     if (this.fade) { this.fade.t += dt; this.dye(); busy = true; }
@@ -1511,7 +1514,7 @@ export class Stage {
     const hurry = this.outT >= 0 ? 5 : 1; // 換關時碎片與光圈快點散掉，不會被硬切
     if (this.bits.busy) { this.bits.step(fdt * hurry); busy = true; }
     if (this.rings.busy) { this.rings.step(fdt * hurry); busy = true; }
-    if (this.gem?.busy) { this.gem.step(dt, this.calm); busy = true; }
+    if (this.gem?.busy) { this.gem.step(dt, this.calm, real); busy = true; }
     if (this.panels?.busy) { this.panels.step(dt); busy = true; }
     if (this.orbs?.busy) { this.orbs.step(dt); busy = true; }
 
