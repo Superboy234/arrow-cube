@@ -118,8 +118,8 @@ const effort = (h: number, p: number) => {
   return p < 0.45 ? a + (b - a) * Math.sin(p / 0.9 * Math.PI) : 1.1 + (b - 1.1) * Math.cos((p - 0.45) / 1.1 * Math.PI);
 };
 const FLIPS = 180;
-/** 會從開口翻過去的路線（只有翻稜關有） */
-const over = (t: Topo, head: number, ray: number[]) => !!t.gate && ray.some(c => t.nor[c] !== t.nor[head]);
+/** 用得到這一關機關的路線：從開口翻過去，或經過轉彎磚 */
+const over = (t: Topo, head: number, ray: number[]) => ray.some(c => t.bend[c] >= 0 || (!!t.gate && t.nor[c] !== t.nor[head]));
 
 /** 頭尾對調：箭身一格都不動，只換哪一頭是箭鏃，用幾局模擬把找箭的難度曲線拉向目標。回傳品質分 */
 function turn(spec: Spec, t: Topo, arrows: Arrow[], rays: number[][], occ: Int32Array, r: Rng): number {
@@ -132,7 +132,7 @@ function turn(spec: Spec, t: Topo, arrows: Arrow[], rays: number[][], occ: Int32
   /** 並排同向的箭鏃：[i*2+方向, j*2+方向] */
   const pairs: [number, number][] = []; { const at = new Map<number, number[]>(); opt.forEach((o, i) => o.forEach((x, k) => { if (x) at.set(x.head, [...at.get(x.head) ?? [], i * 2 + k]); })); opt.forEach((o, i) => o.forEach((x, k) => { if (x) for (let d = 0; d < 6; d++) { const e = t.next[x.head * 6 + d]; if (e >= 0 && d >> 1 !== x.dir >> 1) for (const q of at.get(e >> 3) ?? []) if (q >> 1 > i && opt[q >> 1][q & 1]!.dir === x.dir) pairs.push([i * 2 + k, q]); } })); }
   const goal = arrows.map((_, i) => Math.log(effort(h, i / last))), side = new Uint8Array(N), can = [...arrows.keys()].filter(i => opt[i][1]);
-  const hops = opt.map(o => o.map(x => +(!!x && over(t, x.head, x.ray)))), need = (t.gate?.size ?? 0) * 0.9;
+  const hops = opt.map(o => o.map(x => +(!!x && over(t, x.head, x.ray)))), need = (t.gate?.size || t.bend.reduce((n, b) => n + +(b >= 0), 0) * 1.6) * 0.9;
   const cnt = new Int32Array(N), list = Array.from({ length: 6 }, () => new Int32Array(N)), fn = new Int32Array(6), ln = new Int32Array(6);
   const judge = (): number => {
     let err = 0, x = 0x9e3779b9, seen = 0, rim = 0;
@@ -159,7 +159,7 @@ function turn(spec: Spec, t: Topo, arrows: Arrow[], rays: number[][], occ: Int32
         for (const e of frees[i]) if (side[e >> 1] === (e & 1) && !--cnt[e >> 1]) { const g = face[e >> 1][e & 1]; list[g][fn[g]++] = e >> 1; }
       }
     }
-    let hop = 0; if (t.gate) for (let i = 0; i < N; i++) hop += hops[i][side[i]]; // 口開得少，每個口至少要有一兩支會用到
+    let hop = 0; if (need) for (let i = 0; i < N; i++) hop += hops[i][side[i]]; // 口與轉彎磚都不多，每一個至少要有一兩支會用到
     let same = 0; for (const [p, q] of pairs) if (side[p >> 1] === (p & 1) && side[q >> 1] === (q & 1)) same++;
     return -err / (4 * N) * 10 - Math.max(0, 2 - seen) * 1.2 - Math.max(0, rim / N - (0.2 - 0.12 * h)) * 12 - same / N * 6 - Math.max(0, need - hop) * 1.5;
   };
@@ -292,18 +292,17 @@ function build(spec: Spec, t: Topo, seed: number): Level & { score: number } {
     if (peel()) k++; else arrows[a].link = arrows[b].link = -1;
   }
 
-  // 上鎖：鑰匙在標準解中排得比較早，所以不會互相鎖死；鑰匙與鎖盡量在不同面，逼你轉方塊
+  // 上鎖：挑一支很早就能走的當鎖、晚一點才走的當鑰匙，鎖才真的擋得到人；每次都重解一遍，確定解得完、開局也有路。鑰匙與鎖盡量在不同面，逼你轉方塊
   if (spec.locks > 0) {
     const base = solve(arrows, rays, occ).order, side = (i: number) => t.nor[arrows[i].cells[0]], used = new Set<number>();
     let left = spec.locks;
-    for (const at of shuffle([...base.keys()].filter(i => i >= base.length * 0.35 && i < base.length * 0.85), r)) {
+    for (const at of shuffle([...base.keys()].filter(i => i < base.length * 0.4), r)) {
       if (!left) break;
       const id = base[at], ok = (k: number) => !used.has(k) && arrows[k].link < 0 && arrows[k].key < 0;
       if (!ok(id)) continue;
-      const early = base.slice(Math.floor(at * 0.25), at).filter(k => ok(k) && !rays[id].some(c => occ[c] === k));
-      const far = early.filter(k => t.shape.kind === 'flat' || side(k) !== side(id)), from = far.length ? far : early;
-      if (!from.length) continue;
-      const k = from[(r() * from.length) | 0];
+      const fits = (k: number) => { arrows[id].key = k; const s = solve(arrows, rays, occ); arrows[id].key = -1; return s.ok && s.open > 1; };
+      const late = shuffle(base.slice(at + 1, Math.ceil(base.length * 0.75)).filter(ok), r), far = (k: number) => t.shape.kind === 'flat' || side(k) !== side(id);
+      const k = late.find(k => far(k) && fits(k)) ?? late.find(fits); if (k === undefined) continue;
       arrows[id].key = k; used.add(id).add(k); left--;
     }
   }

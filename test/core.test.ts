@@ -174,3 +174,16 @@ test('Boss 戰：每層都有箭、跨層路線正確、任何順序都解得完
     }
   }
 });
+
+test('鑰匙：鎖真的擋得到人；彎道：磚大多有箭會走', () => {
+  let locks = 0, bound = 0, tiles = 0, dead = 0;
+  for (const kind of ['cube', 'flat'] as const) for (let d = 0; d < 4; d++) for (let s = 1; s <= 8; s++) {
+    const l = generate(specFor(freeRef(kind, d, MOD.lock, s * 7919))), A = l.arrows, occ = new Int32Array(l.topo.count).fill(-1); assert.ok(l.stats.ok); A.forEach((a, i) => a.cells.forEach(c => { occ[c] = i; }));
+    // 一輪一輪放：前面已經空了、只差鑰匙的鎖才算擋到人
+    const left = new Set(A.keys()), hit = new Set<number>(); locks += A.filter(a => a.key >= 0).length;
+    while (left.size) { const open = [...left].filter(i => l.rays[i].every(c => occ[c] < 0 || occ[c] === i)), go = open.filter(i => !left.has(A[i].key)); open.filter(i => left.has(A[i].key)).forEach(i => hit.add(i)); assert.ok(go.length); for (const i of go) { left.delete(i); for (const c of A[i].cells) occ[c] = -1; } }
+    bound += hit.size;
+    const m = generate(specFor(freeRef(kind, d, MOD.turn, s * 7919))), on = new Set(m.rays.flat()); assert.ok(m.stats.ok); m.topo.bend.forEach((b, c) => { if (b >= 0) { tiles++; if (!on.has(c)) dead++; } });
+  }
+  assert.ok(bound / locks > 0.8, `鎖有作用 ${bound}/${locks}`); assert.ok(dead / tiles < 0.2, `沒用的磚 ${dead}/${tiles}`);
+});

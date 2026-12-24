@@ -72,6 +72,7 @@
 - **離線版**：`npm run build:offline` 用 vite 的 `offline` 模式把音色與字型塞進程式，再由 `tools/offline.mjs` 併成一個 HTML。這個模式不註冊 service worker，分享連結指向線上版。
 - **iOS 外殼** 在 `ios/`：一個 Swift 檔，載入同一份 HTML，提供 `haptic` 與 `share` 兩個訊息通道。`build.sh` 直接呼叫 swiftc，不用 Xcode 專案；`test.sh` 在模擬器開兩次驗證。`.ipa` 沒有簽章。
 - **下載離線版** 的連結是網站上的 `arrow-cube-offline.zip`，由 `pages.yml` 每次部署一起產生。**發行**：版本推上 `main` 後打 `v版本號` 標籤（或在 GitHub 的 Releases 頁新增同名標籤並發布；雲端 session 不能推標籤），`release.yml` 會建置、測 iOS、建立 Release；說明文字由 `tools/notes.ts` 產生。
+- **鑰匙的鎖要擋得到人**（`gen.ts` 的「上鎖」）：鎖挑很早就能走的箭、鑰匙挑晚一點的，每次重解一遍。反過來挑（鑰匙早、鎖晚）比較容易保證有解，但鎖自己走到能放之前鑰匙早就放掉了，八成的鎖等於沒有。
 - **旅程抽玩法** 在 `levels.ts` 的 `journeyMods`，由關卡編號決定，同一關固定。改機率或順序要把 `genOf` 裡旅程那個數字加一，不然舊存檔會對不上。
 - **沒有 Boss 的大關也是挑過的**（`PEAK`，用 `node tools/pick.ts` 重挑）：格子再多，能走的箭也跟著多，光靠放大不會變難。`index.html` 開頭有一份關卡大小的算式，改曲線要一起改，`npm test` 會比對。
 - **前四關的種子是挑過的**（`FIRST`）：開場正面有三、四支能走，第一關一直點，放完六支才需要轉。改了產生器要重挑，`npm test` 會檢查正面至少三支。

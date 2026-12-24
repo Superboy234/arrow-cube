@@ -98,8 +98,9 @@ const shade = ([lane, s]) => { const L = game.lanes, y = L.y1 - (s - L.now) / (L
   }
   if (run('mute')) { // ── 聽音樂校正：固定晚 80 毫秒點，量出來就該是 80 左右 ──
     const { c, go, until, L, enter } = await page(b, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, locale: 'en-US' }); await enter(); await L('setup'); await L('tap'); await until(() => game.lanes.screen === 'tap' && game.sound.place().lead > 1);
+    await go(() => { game.data.settings.lanes.judge = 120; });
     await go(() => new Promise(r => { let last = -1; const T = 15 / 100 * 4, f = () => { if (game.lanes.screen !== 'tap') return r(); const x = game.sound.place().lead * 15 / 100 - 0.08, k = Math.floor(x / T); if (k > last && x > 0) { if (last >= 0) document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD', key: 'd', bubbles: true })); last = k; } setTimeout(f, 2); }; setTimeout(f, 200); }));
-    const lag = await go(() => game.data.settings.lanes.lag); ok('聽音樂校正量得準', Math.abs(lag - 80) <= 25, `${lag} ms`); await c.close();
+    const lag = await go(() => game.data.settings.lanes.lag); ok('聽音樂校正量得準', Math.abs(lag - 80) <= 25, `${lag} ms`); ok('聽音樂校正後，之前的判定偏移歸零，不會算兩次', await go(() => game.data.settings.lanes.judge === 0)); await c.close();
   }
   if (run('mute')) { // ── 音訊起不來：照時鐘跑 ──
     const { c, p, errs, go, nap, until, L, enter, at } = await page(b, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, () => { window.AudioContext = window.webkitAudioContext = class { constructor() { throw new Error('no audio'); } }; });

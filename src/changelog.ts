@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.28.0', date: '2026-12-24',
+    zh: ['鑰匙模式重新出題：鎖真的會擋到你。以前大部分的鎖，輪到它的時候鑰匙早就放掉了', '彎道模式的彎道大多用得到，用完的會淡掉', '第 11 關和第 24 關換題，第一次遇到鑰匙和彎道時，正面就看得到', '衝刺按提示改成扣 4 秒。以前免費，一路按提示就能破紀錄', '衝刺扣秒的數字不再蓋住時鐘', '修正音遊的兩種校正都做過時，判定會偏掉'],
+    en: ['New puzzles for Key levels, where locks really get in your way. Before, the key had usually flown long before you reached the lock', 'Most bends now get used, and they fade once nothing needs them', 'New puzzles for levels 11 and 24, with the first lock and the first bends in plain view', 'Hints in Rush now cost 4 seconds. They were free, so pressing Hint nonstop could set a record', 'The time penalty in Rush no longer covers the clock', 'Fixed skewed timing in the rhythm game after using both kinds of calibration'] },
   { v: '1.27.1', date: '2026-12-24',
     zh: ['修正 1.27.0 的核心戰，漏掉一個滑之後，下一個準時滑也算不到', '漏掉的音符會馬上斷連擊，不會等到下一下打中才斷', '修正第 2 關照著說明按住看路線，箭卻飛走', '翻稜第一次撞到不扣愛心，這次真的有效；手抖多點一下也不扣', '從設定打開的頁面，按手機的返回鍵也會回到設定', '修正平板直放時首頁標題斷成兩行'],
     en: ['Fixed a 1.27.0 bug in the core fight where missing one swipe made the next on-time swipe miss too', 'A missed note breaks the combo right away, not when you hit the next one', 'Fixed level 2 launching the arrow when you followed the tip to hold it', 'The first bump over an edge now really costs no heart, and neither does an accidental second tap', 'The phone back button also returns to Settings from pages opened there', 'Fixed the home title breaking onto two lines on some tablets'] },

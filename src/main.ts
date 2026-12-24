@@ -510,7 +510,7 @@ function hitCombo(n: number) {
 }
 function breakCombo() { if (g.demo) return; sound.snap(g.hits); g.hits = g.quick = 0; stage.combo(0, 0, false); const el = $('#cb span', ui); if (el) el.className = 'cut'; hot(false); }
 /** 衝刺加減的秒數印在時鐘旁邊：直的在底下，橫的在左邊（右下是工具列） */
-function byClock(text: string, cls: string) { const r = $('#clock', ui)?.getBoundingClientRect(); if (!r) return; const land = H <= 480 && W > H; floater(text, land ? r.left - 34 : r.left + r.width / 2, land ? r.top + r.height / 2 : r.bottom + 26, cls, 0); }
+function byClock(text: string, cls: string) { const r = $('#clock', ui)?.getBoundingClientRect(); if (!r) return; const land = H <= 480 && W > H; floater(text, land ? r.left - 34 : r.left + r.width / 2, land ? r.top + r.height / 2 : r.bottom + 52, cls, 0); }
 /** 失誤的代價：一般扣愛心，衝刺扣時間 */
 function penalty() {
   if (rush) { rush.left -= 4000; byClock('−4', 'bad'); paintClock(); return; }
@@ -1239,7 +1239,8 @@ function act(a: string) {
       if (g.over) break;
       if (g.skill) arm(null);
       const i = bestFree(); if (i < 0) break;
-      if (!S.zen && once('hintStar')) setCoach('hint', 'hintStar', -1, 4500, true); else g.hints++; // 頭一次不算，順便講清楚
+      if (rush) penalty(); // 衝刺沒有星星可扣，不收時間的話一路按提示最快
+      else if (!S.zen && once('hintStar')) setCoach('hint', 'hintStar', -1, 4500, true); else g.hints++; // 頭一次不算，順便講清楚
       stage.setHint(i); stage.focus(i); store(); break;
     }
     case 'tog': { const s = v as Tog; S[s] = !S[s]; if (s === 'awake') void keepAwake(); persist(); applySettings(); if (s === 'haptic' && S.haptic) haptics.smash(); if (s === 'calm' && g.demo) stage.autoSpin = S.calm ? 0 : 0.28; $(`[data-a="${a}"]`, ui)?.setAttribute('aria-checked', String(S[s])); break; }

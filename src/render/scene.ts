@@ -179,9 +179,9 @@ function foldsOf(level: Level, gone: Set<number>): Map<string, Fold> {
   });
   return m;
 }
-/** Boss 的轉彎磚還有哪些箭會走到；沒有人走就收掉，不然那一層打掉之後，磚會自己飄在半空中 */
+/** 轉彎磚還有哪些箭會走到；沒有人走就收掉。Boss 打掉一層之後，磚也才不會自己飄在半空中 */
 function bendsOf(level: Level, gone: Set<number>): Map<number, Set<number>> {
-  const t = level.topo, m = new Map<number, Set<number>>(); if (!level.spec.nest) return m;
+  const t = level.topo, m = new Map<number, Set<number>>();
   t.bend.forEach((b, c) => { if (b >= 0) m.set(c, new Set()); });
   if (m.size) level.arrows.forEach((_, i) => { if (!gone.has(i)) for (const c of level.rays[i].slice(0, level.own?.[i])) m.get(c)?.add(i); });
   return m;

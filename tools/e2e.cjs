@@ -102,6 +102,7 @@ await p.evaluate(() => game.act('close')); await p.waitForTimeout(300);
 // 衝刺
 await p.evaluate(() => game.act('rush')); await p.waitForTimeout(2200);
 ok('衝刺換方塊並計分', await p.evaluate(async () => { const g = game.g; while (!g.over) game.tap(game.bestFree()); await new Promise(r => setTimeout(r, 2200)); return game.rush.cubes === 1 && game.rush.score >= 8 && game.g !== g && !game.g.over; }));
+ok('衝刺按提示扣四秒，不講星星的事', await p.evaluate(() => { delete game.data.seen.hintStar; const a = game.rush.left; game.act('hint'); return a - game.rush.left >= 4000 && a - game.rush.left < 4200 && game.stage.hint >= 0 && !game.data.seen.hintStar; }));
 await p.evaluate(() => { game.rush.left = 300; }); await p.waitForTimeout(1500); ok('時間到結算', await p.locator('.sheet [data-a=rush]').count() === 1 && await p.evaluate(() => game.data.stats.rush > 0)); ok('衝刺破紀錄會說', await p.locator('.res.rec .cup').count() === 1);
 await p.goBack(); await p.waitForTimeout(800); ok('衝刺後回首頁', await p.locator('.home').count() === 1 && await p.evaluate(() => game.rush === null));
 // 配樂選單

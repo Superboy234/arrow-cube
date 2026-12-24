@@ -293,7 +293,7 @@ export class LaneGame {
     const six = 15 / SONGS[DRUM].bpm, T = six * 4, x = (this.h.sound.place().lead * six - (performance.now() - stamp) / 1000), d = ((x + 0.15) % T + T) % T - 0.15; if (x < 0) return; this.taps.push(d);
     const dots = this.box.querySelectorAll('.dots i'); dots[this.taps.length - 1]?.classList.add('on'); haptics.peek(); if (this.taps.length < TAPS) return;
     const q = this.taps.slice(4).sort((a, b) => a - b), m = q[q.length >> 1], off = q.map(v => Math.abs(v - m)).sort((a, b) => a - b)[q.length >> 1], fine = off < 0.045; // 前四下還在找拍子，不算
-    if (fine) { S.lanes.lag = clamp(Math.round(m * 200) * 5, -100, 400); persist(); }
+    if (fine) { S.lanes.lag = clamp(Math.round(m * 200) * 5, -100, 400); S.lanes.judge = 0; persist(); } // 結算那邊校正過的已經含在這次裡面，不歸零會算兩次
     this.act('back'); this.note(fine ? t('ln_tapOk', { n: S.lanes.lag }) : t('ln_tapBad'));
   }
 
