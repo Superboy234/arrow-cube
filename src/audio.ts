@@ -781,8 +781,8 @@ export class Sound {
   place() {
     const q = this.script; if (!q) return { lead: 0, body: -Infinity };
     const now = performance.now(); let s = q.own ? (now - q.own) / 15000 * this.song.bpm : this.beats() * 4;
-    if (!q.own) { // 聲音被系統打斷（切耳機、來電）時鐘就停在原地，譜面會永遠開不了頭：停超過四分之一秒就接過來自己數，pump 等聲音回來再接回去
-      if (s !== q.seen || now - q.asked! > 200) { q.seen = s; q.moved = now; } else if (now - q.moved! > 250) q.own = now - s * 15000 / this.song.bpm;
+    if (!q.own) { // 聲音被系統打斷（切耳機、來電）時鐘就停在原地，譜面會永遠開不了頭：停超過四分之一秒就接過來自己數，pump 等聲音回來再接回去。隔一秒以上沒來問是暫停過，重新算；門檻太短的話，畫面很卡時永遠不會接手
+      if (s !== q.seen || now - q.asked! > 1000) { q.seen = s; q.moved = now; } else if (now - q.moved! > 250) q.own = now - s * 15000 / this.song.bpm;
       q.asked = now; if (q.own) s = (now - q.own) / 15000 * this.song.bpm;
     }
     return { lead: s - q.from, body: s - q.at };

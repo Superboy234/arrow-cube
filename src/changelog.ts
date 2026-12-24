@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.26.3', date: '2026-12-24',
+    zh: ['修正手機很卡時，打 Boss 核心途中聲音被打斷（接電話、換耳機），音符會停住不動'],
+    en: ['Fixed notes freezing in the Boss core fight when sound was interrupted (a call, switching headphones) on a struggling device'] },
   { v: '1.26.2', date: '2026-12-24',
     zh: ['修正比較慢的手機上，第一次撞到時多點一下會被扣愛心'],
     en: ['Fixed slower phones taking a heart for an extra tap right after your very first bump'] },
