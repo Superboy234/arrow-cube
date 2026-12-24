@@ -105,6 +105,9 @@ export function sync(): boolean {
   for (const [k, v] of Object.entries(d.lanes)) data.lanes[k] = better(data.lanes[k], v);
   // 別的分頁在這之後才玩的那局比較新，留它的
   for (const [m, s] of Object.entries(d.saves) as [SaveMode, Save][]) if ((s.at ?? 0) > Math.max(since, data.saves[m]?.at ?? 0)) data.saves[m] = s;
+  // 上次對過之後這頁沒再動的局，以磁碟為準：那邊過關了，這裡就不該還能續玩
+  for (const [m, s] of Object.entries(data.saves) as [SaveMode, Save][]) if ((s.at ?? 0) <= since) { const o = d.saves[m]; if (o) data.saves[m] = o; else delete data.saves[m]; }
+  if (data.aside && (data.aside.at ?? 0) <= since && ![d.aside?.key, d.saves.journey?.key].includes(data.aside.key)) delete data.aside;
   Object.assign(data.medals, d.medals); Object.assign(data.seen, d.seen); return true;
 }
 /** 瀏覽器不讓存檔（無痕模式、空間滿了） */

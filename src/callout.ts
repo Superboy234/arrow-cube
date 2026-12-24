@@ -26,7 +26,7 @@ export class Callouts {
     const now = performance.now(), b = this.bigs.get(key); n ??= b && now - b.at < keep ? b.n + 1 : 1; this.bigs.set(key, { n, at: now }); const k = heat(n, steps);
     // 每次換一個新元素，動畫自然從頭播；以前靠讀 offsetWidth 重播，每打中一個音就逼瀏覽器當場排版一次
     const old = this.stage.querySelector<HTMLElement>(`.big[data-k="${key}"]`), e = document.createElement('div'); e.className = old ? 'big more' : 'big'; e.dataset.k = key; e.style.animationDuration = `${ms}ms`;
-    e.innerHTML = `<span class="fx${k}" data-t=""></span>${n > 1 ? `<b class="fx${k}">×${n}</b>` : ''}`; const s = e.querySelector('span')!; s.textContent = s.dataset.t = text;
+    e.innerHTML = `<span class="fx${k}${k > heat(n - 1, steps) && k > 3 ? ' up' : ''}" data-t=""></span>${n > 1 ? `<b class="fx${k}">×${n}</b>` : ''}`; const s = e.querySelector('span')!; s.textContent = s.dataset.t = text;
     this.stage.querySelectorAll('.big').forEach(x => x.remove()); this.stage.append(e); setTimeout(() => e.remove(), ms); return n;
   }
   /** 收掉畫面上的大字，次數留著 */

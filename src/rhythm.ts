@@ -65,10 +65,11 @@ export class Duel {
   /** 整首打到哪裡 0..1 */
   get progress() { return this.on && this.teach < 0 ? Math.max(0, Math.min(1, this.now / (this.c.len * this.c.six))) : 0; }
 
+  /** 判定窗最寬到跟隔壁的中間點，但只算會搞混的隔壁：同一隻手的點，或另一個滑。另一隻手的音本來就分得出來 */
   private build() {
-    const { notes, six, level } = this.c, wide = this.o.calm ? 1.5 : 1, heads = notes.filter(n => !n.extra).map(n => n.s);
+    const { notes, six, level } = this.c, wide = this.o.calm ? 1.5 : 1, heads = notes.filter(n => !n.extra), hand = (n: Note) => (n.kind === 'swipe' ? 3 : n.twin !== undefined ? 2 : left(n.lane) ? 0 : 1), mix = (a: number, b: number) => a === b || (a < 3 && b < 3 && (a === 2 || b === 2));
     this.live = notes.filter(n => n.s >= this.from).map(n => {
-      const i = heads.indexOf(n.s), gap = Math.min(n.s - (heads[i - 1] ?? -99), (heads[i + 1] ?? 9999) - n.s) * six / 2;
+      const h = hand(n), gap = heads.reduce((d, x) => (x !== n && x.s !== n.s && mix(h, hand(x)) ? Math.min(d, Math.abs(x.s - n.s)) : d), 999) * six / 2;
       return this.make(n, 0, n.last ? 9 : Math.max(0.05, Math.min(level.ok * wide, n.extra ? level.ok : gap)));
     });
   }
@@ -296,12 +297,13 @@ export class Duel {
     this.board(perf, see);
     // 下一個要打的：位子外的框縮進來
     let next = 0; for (const l of this.live) { if (l.got || l.n.extra || l.t < t - 0.02) continue; if (next && l.t > next + 0.01) break; next = l.t; const u = this.u(l.t), z = Math.min(1, (l.t - t) / Math.min(0.5, c.level.fall * 0.62)); if (z >= 1 || u <= 0) break; for (const q of this.seats(l)) { const p = this.spot(q, 1); g.globalAlpha = (1 - z) * 0.95 * see; g.strokeStyle = '#fff'; g.lineWidth = 2.6; this.form(q, p.x, p.y, S * (1.16 + 0.95 * z)); g.stroke(); } }
-    // 音符：遠的先畫，近的壓在上面
+    // 音符：遠的先畫，近的壓在上面。每隻手的下一個都先實心，不用等另一隻手打完才看得出來
+    const ahead = [0, 1].map(k => this.live.find(l => !l.got && !l.n.extra && !l.path && l.t >= t - 0.02 && (l.n.twin !== undefined || left(l.n.lane) === !k)));
     for (let i = this.live.length - 1; i >= 0; i--) {
       const l = this.live[i], u = this.u(l.t); if (u < 0 || (l.got && !(l.path && !l.dead && l.k < l.path.length)) || (l.got < 0 && !l.path) || this.u(l.end) > 1.4) continue;
       const v = l.n.last ? Math.min(1, u) : u, col = this.tint(l.n.kind); g.globalAlpha = Math.min(1, u * 7) * (v > 1 && !l.path ? Math.max(0, 1 - (v - 1) * 4) : 1) * (l.n.extra ? 0.7 : 1) * see;
       if (l.path) { this.road(l, col); continue; }
-      const wait = !!next && l.t > next + 0.01, qs = this.seats(l), beat = l.n.last ? (u >= 1 && !calm ? 1.35 + 0.1 * Math.sin(perf / 90) : 1.35) : l.n.extra ? 0.74 : l.n.heavy ? 1.12 : 1;
+      const wait = !!next && l.t > next + 0.01 && l !== ahead[left(l.n.lane) ? 0 : 1], qs = this.seats(l), beat = l.n.last ? (u >= 1 && !calm ? 1.35 + 0.1 * Math.sin(perf / 90) : 1.35) : l.n.extra ? 0.74 : l.n.heavy ? 1.12 : 1;
       if (qs.length > 1) { const a = this.spot(qs[0], v), b = this.spot(qs[1], v); g.strokeStyle = L.accent; g.lineWidth = 6 * a.k; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
       for (const q of qs) { const p = this.spot(q, v), s = S * p.k * beat; if (q.dir && l.n.twin !== undefined) for (const d of [-0.62, 0.62]) this.chip(q, p.x + d * s * Math.abs(q.y), p.y + d * s * Math.abs(q.x), s * 0.8, col, wait); else if (l.need > 1 || l.n.twin === undefined || (q.x < 0) !== (l.side === 0)) this.chip(q, p.x, p.y, s, col, wait); }
     }

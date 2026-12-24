@@ -58,3 +58,9 @@ test('兩個分頁：另一頁後來玩的那局不會被這一頁的舊局蓋�
   disk.clear(); const a = await open('n3'), b = await open('n4'), T = Date.now();
   a.putSave('free', 'free-cube-1-a-0', { ...save('free-cube-1-a-0'), at: T + 50 }); a.persist(); b.persist(); assert.equal(JSON.parse(disk.get('arrow-cube')!).saves.free.key, 'free-cube-1-a-0');
 });
+test('兩個分頁：另一頁過關了，這一頁就不能再續玩那局；這頁後來才玩的留著', async () => {
+  disk.clear(); const a = await open('n5'); a.putSave('journey', 'journey-3', { ...save('journey-3'), at: Date.now() - 9000 }); a.persist();
+  const b = await open('n6'); assert.equal(b.data.saves.journey?.key, 'journey-3'); await new Promise(r => setTimeout(r, 5));
+  b.putSave('free', 'free-cube-1-a-0', { ...save('free-cube-1-a-0'), at: Date.now() + 50 });
+  a.putSave('journey', 'journey-3', null); a.data.next = 4; a.persist(); assert.ok(b.sync()); assert.ok(!b.data.saves.journey); assert.equal(b.data.next, 4); assert.equal(b.data.saves.free?.key, 'free-cube-1-a-0');
+});

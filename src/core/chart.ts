@@ -202,7 +202,7 @@ export function chart(id: string, tune: Tune, proto: object, level: number, laye
     // 抽空的那一拍：一筆劃過整排，尾巴正好落在高潮的第一拍
     if (p === 'D') { let h = a + S - 4; while (h > a + H && !loud(h)) h--; if (loud(h)) holds.push({ s: h, nodes: [h, a + S], sweep: true }); }
   }
-  // ── 排軌：兩小節一個窗，音高越高越右；同一側太趕就換邊，連打自然左右輪流 ──
+  // ── 排軌：兩小節一個窗，音高越高越右；同一側太趕就換邊，連打自然左右輪流；兩側都趕就給休息比較久的那隻手 ──
   const rank = (s: number) => { const w = Math.floor(s / (2 * S)) * 2 * S, ps = [...new Set(cells.slice(w, w + 2 * S).map(c => c.lead).filter(Boolean))].sort((x, y) => x - y), i = ps.indexOf(cells[s]?.lead ?? 0); return i < 0 || ps.length < 2 ? -1 : i / (ps.length - 1) * 3; };
   const figure = new Map<number, number>(), book = tune.seed % 5 % 3; let lastFig = -1, spin = tune.seed % 2;
   for (let i = 0; i < pat.length; i++) {
@@ -215,7 +215,7 @@ export function chart(id: string, tune: Tune, proto: object, level: number, laye
   }
   const notes: Note[] = [], sides = [-99, -99]; let lane = 1, turn = 0;
   for (const o of [...picks, ...holds].sort((x, y) => x.s - y.s)) {
-    const want = rank(o.s), fig = figure.get(o.s), cost = (l: number) => (fig === undefined ? Math.abs((want < 0 ? 3 - lane : want) - l) : l === fig ? -3 : l === 3 - fig ? -1 : 0) + (o.s - sides[side(l)] < HAND ? 9 : 0) + (l === lane && o.s - Math.max(...sides) < 5 ? 1.2 : 0); let l = [0, 1, 2, 3].sort((x, y) => cost(x) - cost(y) || x - y)[0];
+    const want = rank(o.s), fig = figure.get(o.s), cost = (l: number) => (fig === undefined ? Math.abs((want < 0 ? 3 - lane : want) - l) : l === fig ? -3 : l === 3 - fig ? -1 : 0) + (o.s - sides[side(l)] < HAND ? 9 + 4 * (HAND - o.s + sides[side(l)]) : 0) + (l === lane && o.s - Math.max(...sides) < 5 ? 1.2 : 0); let l = [0, 1, 2, 3].sort((x, y) => cost(x) - cost(y) || x - y)[0];
     const n: Note = { s: o.s, kind: 'tap', lane: l, pitch: cells[o.s].lead };
     if ('nodes' in o) {
       n.kind = 'hold'; if (o.sweep) l = turn++ % 2 ? 3 : 0; n.lane = l; const path: Turn[] = [{ s: o.s, lane: l }]; let cur = l;

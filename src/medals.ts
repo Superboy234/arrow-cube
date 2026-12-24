@@ -18,7 +18,7 @@ export const MEDALS: Medal[] = [
   { id: 'counter', icon: 'bolt', goal: 20, now: d => d.stats.counters }, { id: 'boss10', icon: 'gem', goal: 10, now: d => d.stats.boss, tier: 2 },
   { id: 'steady', icon: 'gem', goal: 1, now: d => d.stats.steady, tier: 2 }, { id: 'pure', icon: 'star', goal: 1, now: d => d.stats.pure, tier: 2 },
   { id: 'fine', icon: 'star', goal: 50, now: d => d.stats.fine, tier: 2 }, { id: 'hits3', icon: 'bolt', goal: 100, now: d => d.stats.hits, tier: 2 },
-  { id: 'k3', icon: 'go', goal: 10000, now: d => d.total, tier: 2 }, { id: 'clean50', icon: 'star', goal: 50, now: d => d.stats.flawless, tier: 2 }, { id: 'far2', icon: 'flag', goal: 101, now: d => d.next, tier: 2 },
+  { id: 'k3', icon: 'go', goal: 10000, now: d => d.total, tier: 2 }, { id: 'clean50', icon: 'star', goal: 50, now: d => d.stats.flawless, tier: 2 }, { id: 'far2', icon: 'flag', goal: 101, now: d => d.next, tier: 2 }, { id: 'far3', icon: 'flag', goal: 201, now: d => d.next, tier: 3 },
   { id: 'fine2', icon: 'star', goal: 150, now: d => d.stats.fine, tier: 3 }, { id: 'perf', icon: 'gem', goal: 95, now: d => d.stats.perfect, tier: 3 }, { id: 'hits4', icon: 'bolt', goal: 300, now: d => d.stats.hits, tier: 3 },
   { id: 'pure3', icon: 'gem', goal: 1, now: d => d.stats.pure3, tier: 3 }, { id: 'rush3', icon: 'clock', goal: 400, now: d => d.stats.rush, tier: 3 }, { id: 'day2', icon: 'day', goal: 30, now: d => d.streak, tier: 3 },
   { id: 'gold', icon: 'gold', goal: 1, now: d => d.stats.gold, secret: true }, { id: 'guest', icon: 'gold', goal: 1, now: d => bits(d.stats.guests), secret: true },

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generate, solve } from '../src/core/gen.ts';
 import { makeTopo, ray, backRay, tailDir, DIRS } from '../src/core/topo.ts';
-import { CHAPTER, KINDS, MOD, dailyRef, dayKey, freeRef, genOf, journeyMods, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
+import { BOSS_EVERY, CHAPTER, KINDS, MOD, dailyRef, dayKey, freeRef, genOf, journeyMods, journeyRef, parseRef, refKey, specFor } from '../src/core/levels.ts';
 import { bestSide, openings } from '../src/core/side.ts';
 import { MASKS } from '../src/core/masks.ts';
 import { Track } from '../src/render/track.ts';
@@ -110,6 +110,22 @@ test('機關：鑰匙先於鎖，連動成對，彎道會被用到，掉頭的�
     if (l.spec.locks) assert.ok(l.arrows.some(a => a.key >= 0) || l.arrows.length < 8, id + ' 沒鎖');
   }
   assert.ok(used > 20 && link > 8 && lock > 8 && back > 500, [used, link, lock, back].join());
+});
+
+test('旅程：每二十關一場 Boss，曲線有起伏，大關比同章其他關難', () => {
+  for (let n = 1; n <= 400; n++) assert.equal(journeyMods(n) === MOD.boss, n % BOSS_EVERY === 0, String(n));
+  assert.deepEqual([20, 40, 60, 80, 100, 120, 200].map(n => specFor(journeyRef(n)).nest!.join('')), ['42', '53', '64', '64', '642', '64', '642']);
+  /** 剩 n 支、能走 f 支：平均要看幾支才找得到 */
+  const cost = (n: number) => { const l = generate(specFor(journeyRef(n))), occ = new Int32Array(l.topo.count).fill(-1), left = new Set(l.arrows.keys()); l.arrows.forEach((a, i) => a.cells.forEach(c => (occ[c] = i))); let s = 0, k = 0;
+    for (const i of l.stats.order) { const f = [...left].filter(i => l.rays[i].slice(0, l.own?.[i] ?? l.rays[i].length).every(c => occ[c] < 0 || occ[c] === i)).length; if (left.size > 5) { s += (left.size + 1) / (f + 1); k++; } left.delete(i); l.arrows[i].cells.forEach(c => (occ[c] = -1)); } return s / k; };
+  for (const n of [90, 150, 210, 290]) assert.ok(cost(n) > cost(n - 9) + 1, `第 ${n} 關 ${cost(n)}，第 ${n - 9} 關 ${cost(n - 9)}`);
+});
+
+test('分享連結：載入時的線框跟關卡一樣大', () => {
+  const js = /<script>([^]*?--size[^]*?)<\/script>/.exec(readFileSync(new URL('../index.html', import.meta.url), 'utf8'))![1];
+  const size = (hash: string) => { let v = 0; const s = { className: '', style: { setProperty: (k: string, x: number) => { if (k === '--size') v = x; } } }; new Function('localStorage', 'document', 'location', js)({}, { documentElement: s }, { hash }); return Math.round(v * 5); };
+  for (let n = 1; n <= 300; n++) { const r = journeyRef(n), h = specFor(r).shape; if (h.kind === 'box') assert.equal(size('#journey-' + n), h.a, '第 ' + n + ' 關'); }
+  for (const d of [0, 1, 2, 3]) for (const m of [0, MOD.boss]) { const h = specFor(freeRef('cube', d, m, 5)).shape; assert.equal(size(`#free-cube-${d}-5-${m}`), h.kind === 'box' && h.a, `${d} ${m}`); }
 });
 
 test('旅程抽玩法：第一章經典，之後約四分之一有變化，Boss 只在大關', () => {

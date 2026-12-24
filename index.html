@@ -37,7 +37,7 @@
 </style>
 <script>var k;try{k=JSON.parse(localStorage['arrow-cube-look']);for(var n in k.v)document.documentElement.style.setProperty(n,k.v[n]);document.querySelector('meta[name=theme-color]').content=k.v['--bg0'];document.documentElement.style.setProperty('--size',(k.n||5)/5)}catch(e){}
 // 分享連結：線框排到關卡的位置，--size 是格數除以五（照 levels.ts），--run 是齊發多讓的那一行
-var m=/^#(?:free-(\w+)-([0-3])-\w+-?(\d*)|daily-\d|journey-([1-9]\d*))/.exec(location.hash),j,c,x,s=document.documentElement;if(m){j=m[4]-1;c=j/10|0;j%=10;x=[0,5,9,5,13,8,17,12,20,30][j]/100;x=c?(1-Math.exp(-c*.3))*.74+x:x*.9;s.className='link'+(/^(flat|pic)$/.test(m[1])||c&&j==5?' flat':'');if(m[3]==8)s.style.setProperty('--run','40px');s.style.setProperty('--size',(m[1]?[4,5,6,m[3]==32?6:8][m[2]]:!m[4]?6:m[4]==1?2:Math.round(3+5*x))/5)}</script>
+var m=/^#(?:free-(\w+)-([0-3])-\w+-?(\d*)|daily-\d|journey-([1-9]\d*))/.exec(location.hash),j,c,x,s=document.documentElement;if(m){j=m[4]-1;c=j/10|0;j%=10;x=[0,5,9,5,13,8,17,12,20,30][j]/100;var y=(1-Math.exp(-c*.3))*.74,b=m[4]%20?0:[4,5][m[4]/20-1]||6;x=c>2?Math.min(y,.46)+(Math.min(1,y+.3)-Math.min(y,.46))*[0,35,50,30,65,45,80,55,90,100][j]/100:c?y+x:x*.9;s.className='link'+(/^(flat|pic)$/.test(m[1])||c&&j==5?' flat':'');if(m[3]==8)s.style.setProperty('--run','40px');s.style.setProperty('--size',(m[1]?[4,5,6,m[3]==32?6:8][m[2]]:!m[4]?6:m[4]==1?2:b||Math.round(3+5*x))/5)}</script>
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/huninn-home.woff2">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">

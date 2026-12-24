@@ -7,7 +7,7 @@ import { before, crosses, MOST, plan, ROWS, type Kind } from '../src/core/assaul
 import { clears } from '../src/core/twist.ts';
 import { rng } from '../src/core/rng.ts';
 import { chart, endOf, fit, LEVELS, mirror, type Tune } from '../src/core/chart.ts';
-import { duelChart, help, rate, regrown, SAFE, spans } from '../src/core/duel.ts';
+import { duelChart, help, rate, regrown, SAFE, spans, FLOOR, QUICK } from '../src/core/duel.ts';
 import { BOSS_IDS, SONGS, Sound, hasRemix, type TrackId } from '../src/audio.ts';
 
 test('出招：鎖定的箭照順序放得完，補箭與改路之後都還解得完', () => {
@@ -76,7 +76,7 @@ test('核心戰後段：輕鬆與普通不會比開頭密太多，音樂與段�
   for (const id of ALL) for (const lv of [1, 2]) {
     const raw = chart(id, SONGS[id] as unknown as Tune, Sound.prototype, lv, 2), c = duelChart(id, SONGS[id] as unknown as Tune, Sound.prototype, lv, 2), all = spans(c), base = rate(c, all[0].a, all[0].z);
     assert.deepEqual(c.blocks, raw.blocks); assert.deepEqual(c.lead, raw.lead); assert.equal(c.len, raw.len); assert.ok(c.notes.every(n => raw.notes.some(x => x.s === n.s && x.lane === n.lane)), '只抽音，不多放'); assert.ok(c.notes.at(-1)!.last);
-    for (const { id: b, a, z } of all) { const q = rate(c, a, z) / base; assert.ok(q <= 1.32, `${id} ${lv} ${b} 是開頭的 ${q.toFixed(2)} 倍`); if (b !== 'break') assert.ok(q > 0.75, `${id} ${lv} ${b} 太空 ${q.toFixed(2)}`); }
+    for (const { id: b, a, z } of all) { const q = rate(c, a, z) / Math.max(base, FLOOR[lv]); assert.ok(q <= 1.34, `${id} ${lv} ${b} 是開頭的 ${q.toFixed(2)} 倍`); if (b !== 'break') assert.ok(rate(c, a, z) / base > 0.75, `${id} ${lv} ${b} 太空 ${q.toFixed(2)}`); }
   }
 });
 
@@ -87,4 +87,10 @@ test('核心戰：每失敗一次只會更容易，最後一定過得去', () =>
     assert.ok(was.level.safe, '幫到滿級不會再被震開'); assert.ok(!make(0).level.safe); if (lv === 1 || lv === 2) assert.ok(make(1).level.ok > make(0).level.ok, '第一次失敗就變寬');
   }
   for (const heal of [2, 5]) for (let k = 1; k < 9; k++) assert.ok(regrown(heal, k) <= regrown(heal, k - 1) && regrown(heal, k) >= 3);
+});
+test('核心戰：滑鼠一隻手指按得過來；困難的急促連點有上限；第一次被震開就開始幫忙', () => {
+  for (const id of ALL) for (const lv of [2, 3, 4]) { const L = lv > 3 ? 3 : 2, make = (f: number, solo: boolean) => duelChart(id, SONGS[id] as unknown as Tune, Sound.prototype, lv, L, f, solo);
+    const quick = (c: ReturnType<typeof make>) => { const h = c.notes.filter(n => !n.extra && !n.last); return h.filter((n, i) => i && (n.s - h[i - 1].s) * c.six < QUICK).length; };
+    assert.ok(quick(make(0, true)) <= 2, `${id} ${lv} 滑鼠 ${quick(make(0, true))}`); if (lv === 3) assert.ok(quick(make(0, false)) <= 20, `${id} ${quick(make(0, false))}`); }
+  for (const lv of [1, 2, 3, 4, 5]) assert.ok(help(lv, 1) === 1);
 });

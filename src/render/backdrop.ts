@@ -5,7 +5,7 @@ import type { Theme } from '../themes.ts';
 
 const HEAD = `
 precision highp float;
-uniform vec2 uR; uniform float uT, uP, uW, uHit, uFace, uA, uDark, uLim, uBend; uniform vec2 uV; uniform vec4 uZ;
+uniform vec2 uR; uniform float uT, uP, uW, uHit, uFace, uA, uDark, uLim, uBend; uniform vec2 uV, uHole; uniform vec4 uZ;
 uniform vec4 uL[3]; uniform vec3 uB0, uAc, uBad; uniform vec3 uK[5];
 float H, E; // 半寬、柔邊寬度
 // 自己寫：反向的 smoothstep 與負底數的 pow 在規格上都未定義
@@ -64,10 +64,10 @@ vec3 scene(vec2 P){
   float r = max(uP, uW), y = P.y;
   vec3 c = mix(vec3(.225,.050,.046), vec3(.044,.020,.036), S(.10, .92, y));
   // 火環的柔光；線本身是 main.ts 的反擊計時圈，兩者同一個圓
-  vec2 o = par(P, .12) - vec2(0., .505); float R = min(H * .94, H > .5 ? .455 : .35), a = length(o), d = a - R; vec2 dir = o / (a + 1e-4);
+  vec2 o = par(P, .12) - vec2(0., uHole.x); float R = min(H * .94, H > .5 ? .39 : .35), a = length(o), d = a - R; vec2 dir = o / (a + 1e-4);
   d -= (fb(dir * 1.7 + vec2(uT * .10, -uT * .07)) - .5) * .020;
   float up = .62 + .38 * dir.y, k = (.26 + .74 * r) * up;
-  c += vec3(.85,.20,.06) * (d > 0. ? exp(-d * 9.) : exp(d * 60.)) * .34 * k;
+  c += vec3(.85,.20,.06) * (d > 0. ? exp(-d * 9.) : mix(exp(d * 60.), exp(d * 2.6), uHole.y)) * .34 * k;
   // 山影：兩側高、中間低
   vec2 p = par(P, .5); float t1 = .15 + ridge(p.x, .15, 4.) * .13 + ridge(p.x, .05, 2.) * .025;
   c = mix(c, mix(vec3(.175,.042,.042), vec3(.100,.028,.038), S(.0, .4, y)), S(.0025, -.0025, y - t1));
@@ -298,7 +298,7 @@ vec3 scene(vec2 P){
   return c; }`,
 };
 
-const U = ['uR', 'uT', 'uP', 'uW', 'uHit', 'uFace', 'uA', 'uDark', 'uLim', 'uBend', 'uV', 'uZ', 'uL', 'uB0', 'uAc', 'uBad', 'uK'] as const;
+const U = ['uR', 'uT', 'uP', 'uW', 'uHit', 'uFace', 'uA', 'uDark', 'uLim', 'uBend', 'uHole', 'uV', 'uZ', 'uL', 'uB0', 'uAc', 'uBad', 'uK'] as const;
 interface Prog { p: WebGLProgram; ok: boolean; u: Record<string, WebGLUniformLocation | null> }
 interface Look { id: string; dark: number; lim: number; b0: number[]; ac: number[]; bad: number[]; k: Float32Array }
 
@@ -358,6 +358,9 @@ export class Backdrop {
   }
   setCalm(b: boolean) { this.calm = b; if (b) { this.rings = []; this.hit = 0; this.face = 1; this.winT = 9; } this.touch(); }
   setPaused(b: boolean) { this.paused = b; this.touch(); }
+  /** 巢穴火環中間的暗洞：圓心高度（0 在最上面），以及打贏之後補成餘燼、不留一個黑洞 */
+  setHole(y: number, open = false) { y = 1 - y; if (y === this.hole[0] && +open === this.hole[1]) return; this.hole = [y, +open]; this.touch(); }
+  private hole = [.505, 0]; private at2 = [.505, 0];
   resize() {
     const c = this.canvas; if (!this.gl) return;
     this.w = c.clientWidth || innerWidth; this.h = c.clientHeight || innerHeight;
@@ -446,9 +449,9 @@ export class Backdrop {
   /** 方塊那邊開始掉格時，先從背景讓起；有退到才回 true */
   ease() { if (this.at <= 2) return false; this.up = performance.now() + (this.wait = Math.min(9.6e5, Math.max(6e4, this.wait * 3))); this.go(2); return true; }
   private step(dt: number) {
-    if (this.still) { this.fade = 1; this.old = null; this.prog = this.goal; if (this.calm) this.vx = this.vy = 0; return; }
+    if (this.still) { this.fade = 1; this.old = null; this.prog = this.goal; this.at2 = [...this.hole]; if (this.calm) this.vx = this.vy = 0; return; }
     this.time += dt; const e = (r: number) => 1 - Math.exp(-dt * r);
-    this.vx += (this.yaw - this.vx) * e(6); this.vy += (this.pitch - this.vy) * e(6); this.prog += (this.goal - this.prog) * e(2.2);
+    this.vx += (this.yaw - this.vx) * e(6); this.vy += (this.pitch - this.vy) * e(6); this.prog += (this.goal - this.prog) * e(2.2); for (const k of [0, 1]) this.at2[k] += (this.hole[k] - this.at2[k]) * e(5);
     this.fade = Math.min(1, this.fade + dt / FADE); if (this.fade >= 1) this.old = null;
     this.hit *= Math.exp(-dt * 4.5); if (this.hit < .004) this.hit = 0; this.face = Math.min(1, this.face + dt / .95); this.winT += dt;
     for (const r of this.rings) r.t += dt; this.rings = this.rings.filter(r => r.t < 2.2);
@@ -464,7 +467,7 @@ export class Backdrop {
     const gl = this.gl!, w = this.winT, s = this.h; gl.useProgram(p);
     gl.uniform2f(u.uR, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.uniform1f(u.uT, this.time); gl.uniform1f(u.uP, this.prog); gl.uniform1f(u.uA, a);
     gl.uniform1f(u.uW, w < 5 ? this.win * Math.min(1, w / .45) * Math.min(1, (5 - w) / 2.4) : 0); gl.uniform1f(u.uHit, this.hit); gl.uniform1f(u.uFace, this.face);
-    gl.uniform1f(u.uDark, l.dark); gl.uniform1f(u.uLim, l.lim); gl.uniform1f(u.uBend, l.id === 'harbor' ? 1.6 : 1); gl.uniform2f(u.uV, this.vx * .035, this.vy * .025);
+    gl.uniform2f(u.uHole, this.at2[0], this.at2[1]); gl.uniform1f(u.uDark, l.dark); gl.uniform1f(u.uLim, l.lim); gl.uniform1f(u.uBend, l.id === 'harbor' ? 1.6 : 1); gl.uniform2f(u.uV, this.vx * .035, this.vy * .025);
     // 文字區：上 104、下 122 px 全保護，含瀏海與首頁副標；橫向手機的工具列在側邊，整面保護
     if (s < 480) gl.uniform4f(u.uZ, 2, 3, 2, 3); else gl.uniform4f(u.uZ, 104 / s, 176 / s, 122 / s, 176 / s);
     const r = new Float32Array(12).fill(9); this.rings.forEach((k, i) => r.set([k.x, k.y, k.t, k.s], i * 4)); for (let i = this.rings.length; i < 3; i++) r[i * 4 + 3] = 0;

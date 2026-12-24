@@ -365,7 +365,7 @@ export class LaneGame {
     const g = this.g, th = this.h.theme(), big = Math.round(Math.min(64, this.H * 0.1)), age = perf - this.word.t, w = this.word, ink = this.arrow ? '#fff' : th.ink;
     if (this.count) { g.globalAlpha = 0.9; this.put([String(this.count)], cy, Math.round(big * 1.3), ink); return; }
     if (this.combo > 2) { g.globalAlpha = 0.62; this.put([...String(this.combo)], cy, big, ink, S.calm ? 1 : 1 + Math.max(0, 1 - age / 110) * 0.07); }
-    if (age < 600) { g.globalAlpha = Math.min(1, (1 - age / 600) * 2.4); this.put([t(w.k === 2 ? 'fine' : w.k === 1 ? 'good' : 'ln_miss') + (w.side ? ` ${t(w.side < 0 ? 'ln_early' : 'ln_late')}` : '')], cy + big * 0.86, Math.round(big * 0.42), w.k === 2 ? (this.arrow ? (th.dark ? th.vivid[0] : '#ffd98a') : th.accent) : w.k === 1 ? ink : this.arrow ? '#c9d3d6' : th.soft); }
+    if (age < 600) { g.globalAlpha = Math.min(1, (1 - age / 600) * 2.4); this.put([t(w.k === 2 ? 'fine' : w.k === 1 ? 'good' : 'ln_miss') + (w.side ? ` ${t(w.side < 0 ? 'ln_early' : 'ln_late')}` : '')], cy + big * 0.86, Math.round(big * 0.42), w.k === 2 ? (this.arrow ? (th.dark && !th.panel ? th.vivid[0] : '#ffd98a') : th.accent) : w.k === 1 ? ink : this.arrow ? '#c9d3d6' : th.soft); }
   }
   /** 總判定數；測試用 */
   get total() { return count(this.c.notes); }
