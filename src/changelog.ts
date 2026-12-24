@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.31.1', date: '2026-12-24',
+    zh: ['修正音樂裡有些音一起頭會爆一聲，曲子和音量都沒變'],
+    en: ['Fixed small pops at the start of some notes in the music. The tunes and the loudness are unchanged'] },
   { v: '1.31.0', date: '2026-12-24',
     zh: ['核心戰與箭頭音遊順很多：畫面只畫盤面那一塊。還是跟不上拍子時，背景會先停住，再不夠才降低解析度、收掉背景；打完就恢復', '電腦玩家可以用空白鍵打滑的箭，哪個方向都算，手不用離開 DFJK', '修正畫面卡頓時，整張譜會突然瞬移', '瀏覽器沒用到顯示卡時會提醒，打開 FPS 顯示也看得到', '修正箭身轉彎的地方，反光會折一角', '修正箭翻過稜線之後，露在方塊外面的那一截突然變透明'],
     en: ['The core fight and the arrow rhythm game run much smoother: only the playing area is drawn. If that is not enough, the background pauses first, then resolution drops and the background hides until the fight ends', 'On a keyboard, Space now hits swipe arrows in any direction, so your hands can stay on DFJK', 'Fixed the whole chart jumping when the frame rate stutters', 'You are told when the browser is not using the graphics card, and the FPS display shows it too', 'Fixed the shine on arrows breaking at every bend', 'Fixed arrows suddenly turning see-through right after they fold over an edge'] },

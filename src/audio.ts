@@ -1875,18 +1875,16 @@ export class Sound {
   }
 
   // ── 音色 ──
-  /** 音效用的增益從 0 開始：預設是 1，起點剛好落在整數取樣格時，雜訊的第一個樣本會用原音量漏出去，聽起來是一聲爆點 */
-  private mute(g: GainNode, to: AudioNode) { if (to === this.sfx || to === this.sfxWet || this.side.has(to)) g.gain.value = 0; return g; }
-  /** 接在音效那一路上的節點 */
-  private side = new WeakSet<AudioNode>();
+  /** 發聲用的增益一律從 0 開始：預設是 1，起點剛好落在整數取樣格時，第一個樣本會用原音量漏出去，聽起來是一聲爆點 */
+  private mute() { const g = this.ctx!.createGain(); g.gain.value = 0; return g; }
   private env(peak: number, t: number, a: number, d: number, to: AudioNode) {
-    const g = this.mute(this.ctx!.createGain(), to);
+    const g = this.mute();
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
     g.connect(to); return g;
   }
   /** 有持續段的包絡 */
   private hold(peak: number, t: number, a: number, len: number, rel: number, to: AudioNode) {
-    const g = this.mute(this.ctx!.createGain(), to), e = t + Math.max(a, len);
+    const g = this.mute(), e = t + Math.max(a, len);
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.linearRampToValueAtTime(peak * 0.7, e); g.gain.linearRampToValueAtTime(0.0001, e + rel);
     g.connect(to); return g;
   }
@@ -1894,12 +1892,12 @@ export class Sound {
     const o = this.ctx!.createOscillator(); if (typeof type === 'string') o.type = type as OscillatorType; else o.setPeriodicWave(type);
     o.frequency.setValueAtTime(f, t); o.connect(to as AudioNode); o.start(t); o.stop(end); return o;
   }
-  private panned(p: number, to: AudioNode) { const c = this.ctx!; if (!p || !c.createStereoPanner) return to; const n = c.createStereoPanner(); n.pan.value = p; n.connect(to); if (to === this.sfx || to === this.sfxWet) this.side.add(n); return n; }
-  private low(f: number, q: number, to: AudioNode) { const b = this.ctx!.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = q; b.connect(to); if (to === this.sfx || to === this.sfxWet || this.side.has(to)) this.side.add(b); return b; }
+  private panned(p: number, to: AudioNode) { const c = this.ctx!; if (!p || !c.createStereoPanner) return to; const n = c.createStereoPanner(); n.pan.value = p; n.connect(to); return n; }
+  private low(f: number, q: number, to: AudioNode) { const b = this.ctx!.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = q; b.connect(to); return b; }
   /** 播一個取樣音；d 是按住的秒數（0 表示讓它自然衰減），cut 是柔化用的低通 */
   private voice(name: Voice, m: number, t: number, v: number, pan: number, to: AudioNode, d = 0, cut = 0, a = 0) {
-    const ctx = this.ctx!, bank = BANKS[name], bufs = this.samples.get(name), g = ctx.createGain();
-    let out = this.panned(pan, to); if (cut) out = this.low(cut, 0.4, out); g.connect(out); this.mute(g, out);
+    const ctx = this.ctx!, bank = BANKS[name], bufs = this.samples.get(name), g = bufs ? this.mute() : ctx.createGain(); // 備用音自己有包絡，這一級要維持原音量
+    let out = this.panned(pan, to); if (cut) out = this.low(cut, 0.4, out); g.connect(out);
     if (!bufs) { this.synth(name, m, t, v, d, g, a); return; }
     let i = 0; bank.notes.forEach((n, j) => { if (Math.abs(n - m) < Math.abs(bank.notes[i] - m)) i = j; });
     const s = ctx.createBufferSource(), rate = 2 ** ((m - bank.notes[i]) / 12);
@@ -1926,7 +1924,7 @@ export class Sound {
   }
   // 舊引擎的復古音色：〈像素〉〈夜行〉專用
   private oldPad(m: number, t: number, len: number, v = 0.055, wide = false) {
-    const g = this.ctx!.createGain();
+    const g = this.mute();
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + len * 0.35); g.gain.setValueAtTime(v, t + len * 0.75); g.gain.linearRampToValueAtTime(0.0001, t + len * 1.25);
     g.connect(this.deck.pad);
     this.osc('sawtooth', hz(m), t, t + len * 1.26, wide ? this.panned(-0.8, g) : g).detune.value = wide ? -9 : -7;
@@ -1950,7 +1948,7 @@ export class Sound {
   }
   /** 閘門殘響小鼓：響滿一小段後突然收掉 */
   private gated(t: number, v: number) {
-    const c = this.ctx!, s = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain();
+    const c = this.ctx!, s = c.createBufferSource(), b = c.createBiquadFilter(), g = this.mute();
     s.buffer = this.noise; b.type = 'bandpass'; b.frequency.value = 1500; b.Q.value = 0.4;
     g.gain.setValueAtTime(v, t); g.gain.linearRampToValueAtTime(v * 0.45, t + 0.05); g.gain.setValueAtTime(v * 0.45, t + 0.17); g.gain.linearRampToValueAtTime(0.0001, t + 0.2);
     s.connect(b); b.connect(g); g.connect(this.deck.dry); s.start(t, (t * 7.3) % 1.9); s.stop(t + 0.21);

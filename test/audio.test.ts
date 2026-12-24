@@ -36,3 +36,16 @@ test('授權標示：作者、授權與連結都在，兩種語言都有', () =>
   const lic = readFileSync(new URL('src/samples/LICENSE.txt', root), 'utf8'), urls = [...new Set(lic.match(/https:\/\/creativecommons\.org\/[\w./-]+\//g))]; assert.ok(urls.length >= 3);
   for (const x of Object.values(CREDITS)) { for (const u of urls) assert.ok(x.includes(u), u); for (const who of ['Versilian Studios Chamber Orchestra 2', 'Nicholaus P. Brosowsky', 'quartertone', 'Karoryfer', 'University of Iowa', 'CC BY 3.0', 'CC BY 4.0']) assert.ok(x.includes(who), who); }
 });
+test('每顆音都從靜音開始，不會爆一聲；音色檔載入失敗時的備用音照樣有聲音', () => {
+  // 假的音訊環境：只記得每個增益的起始值、排程，還有接到哪裡
+  type N = { kind: string; gain: P; to: N[] } & Record<string, unknown>; type P = { value: number; peak: number };
+  const all: N[] = [], par = (v: number): P & Record<string, unknown> => { const p = { value: v, peak: 0 } as P & Record<string, unknown>; for (const k of ['setValueAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'setTargetAtTime']) p[k] = (x: number) => { p.peak = Math.max(p.peak, x); return p; }; return p; };
+  const node = (kind: string) => () => { const n = { kind, to: [], gain: par(1), frequency: par(440), Q: par(1), pan: par(0), detune: par(0), playbackRate: par(1), start() {}, stop() {}, setPeriodicWave() {}, disconnect() {}, connect(x: N) { n.to.push(x); return x; } } as unknown as N; all.push(n); return n; };
+  const ctx = { currentTime: 0, createGain: node('gain'), createOscillator: node('src'), createBufferSource: node('src'), createBiquadFilter: node('filter'), createStereoPanner: node('pan') }, out = node('out')();
+  const s = Object.assign(new Sound(), { ctx, noise: {}, samples: new Map([['piano', Array.from({ length: 40 }, () => ({ duration: 3 }))]]), deck: { pad: out, dry: out, wet: out } }) as unknown as Record<string, (...a: unknown[]) => unknown>;
+  // 從聲源走到輸出，經過的增益裡至少有一級起始是 0；每一級最後都打得開
+  const paths = (n: N): N[][] => n === out ? [[]] : n.to.filter(x => x.to).flatMap(x => paths(x).map(p => [n, ...p]));
+  const check = (what: string, f: () => void) => { all.length = 0; f(); const ps = all.filter(n => n.kind === 'src').flatMap(paths); assert.ok(ps.length, what); for (const p of ps) { const g = p.filter(n => n.kind === 'gain'); assert.ok(g.some(n => n.gain.value === 0), `${what} 會爆`); assert.ok(g.every(n => Math.max(n.gain.value, n.gain.peak) > 0.001), `${what} 沒聲音`); } };
+  check('取樣', () => s.voice('piano', 60, 1, 0.3, 0.2, out)); check('取樣慢進', () => s.voice('piano', 60, 1, 0.3, 0, out, 1, 900, 0.1)); for (const v of ['bass', 'rhodes', 'strings', 'guitar', 'vibes']) check(`備用 ${v}`, () => s.voice(v, 60, 1, 0.3, 0, out, 1));
+  check('雜訊', () => s.nz(1, 0.1, 0.2, 'bandpass', 900, 1, out)); check('鋪底', () => s.oldPad(60, 1, 2)); check('閘門小鼓', () => s.gated(1, 0.2));
+});
