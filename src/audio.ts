@@ -682,6 +682,9 @@ export class Sound {
   resume() { this.away = false; const c = this.ctx as AudioContext | null; if (c && this.opened) void c.resume().catch(() => {}); } // 不看 state：剛切出去又切回來時，暫停還沒生效，看起來仍是 running
 
   private gain(v: number, ...to: AudioNode[]) { const n = this.ctx!.createGain(); n.gain.value = v; for (const x of to) n.connect(x); return n; }
+  /** 殘響沒有東西要響也一直在算，佔掉安靜時一半以上的耗電。音樂關著、又好幾秒沒有音效時先拔掉，下一個音效之前接回來，聽不出差別 */
+  private hall?: ConvolverNode; private dry = false; private rang = 0;
+  private rest(on: boolean) { if (on === this.dry || !this.hall) return; this.dry = on; if (on) this.rev.disconnect(this.hall); else this.rev.connect(this.hall); }
   private echo(beat: number, ...to: AudioNode[]) {
     const c = this.ctx!, dl = c.createDelay(1.5), lp = c.createBiquadFilter(), fb = this.gain(0.34, dl);
     lp.type = 'lowpass'; lp.frequency.value = 2400; dl.delayTime.value = Math.min(1.4, beat * 0.75);
@@ -710,7 +713,7 @@ export class Sound {
     const room = this.room; this.room = this.brewing = undefined;
     room.ir.forEach((d, c) => ir.copyToChannel(d, c));
     const conv = ctx.createConvolver(); conv.buffer = ir; conv.connect(this.master);
-    this.rev = this.gain(0.42 * Math.sqrt(2.6 / 1.8), conv);
+    this.rev = this.gain(0.42 * Math.sqrt(2.6 / 1.8), conv); this.hall = conv;
     const wet = bath(this.rev); this.musicRev = this.gain(this.musicVol * 0.62, wet.air, wet.lp);
     this.sfxRev = this.gain(this.sfxVol * 1.25, this.rev);
     this.sfxDelay = this.echo(0.5, this.sfx, this.gain(0.4, this.sfxRev));
@@ -745,6 +748,7 @@ export class Sound {
   volumes(music: number, sfx: number) {
     this.musicVol = music; this.sfxVol = sfx;
     if (!this.ctx) return;
+    if (music > 0.001) this.rest(false);
     const t = this.ctx.currentTime;
     for (const n of [this.music, this.musicRev]) { n.gain.cancelScheduledValues(t); n.gain.setTargetAtTime(music * 0.62, t, 0.08); }
     this.sfx.gain.setTargetAtTime(sfx, t, 0.03); this.sfxWet.gain.setTargetAtTime(sfx > 0.001 ? 1 : 0, t, 0.03); this.sfxRev.gain.setTargetAtTime(sfx * 1.25, t, 0.03);
@@ -851,6 +855,7 @@ export class Sound {
 
   /** 往前排程；離線算圖測試時傳入結束時間 */
   pump(until?: number) {
+    if (until === undefined && this.musicVol <= 0.001 && performance.now() - this.rang > 8000) this.rest(true);
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     if (until === undefined) { if (!this.opened || (this.ctx as AudioContext).state !== 'running') return; if (this.next < now - 0.3) this.next = now + 0.05; }
@@ -2003,7 +2008,7 @@ export class Sound {
   private hat(t: number, v: number) { this.nz(t, 0.06, v * 1.4, 'bandpass', 6200, 0.6, this.deck.dry, 0.006); }
 
   // ── 音效 ──（音高一律取自正在響的和弦）
-  private get ok() { return !!this.ctx && this.opened && !this.away && this.sfxVol > 0.001 && (!this.lost || performance.now() - this.lost < 330); }
+  private get ok() { const y = !!this.ctx && this.opened && !this.away && this.sfxVol > 0.001 && (!this.lost || performance.now() - this.lost < 330); if (y) { this.rang = performance.now(); this.rest(false); } return y; }
   private get now() { return this.ctx!.currentTime + 0.001; }
   /** 依序敲和弦音 [第幾個音, 延遲秒數] */
   private run(t: number, v: number, notes: [number, number][], spread = 0) { const n = notes.length; notes.forEach(([i, d], j) => this.kalimba(this.tone(i, t), t + d, v * 0.55, n > 1 ? (j / (n - 1) - 0.5) * spread : 0, this.sfxWet, 0.45)); }

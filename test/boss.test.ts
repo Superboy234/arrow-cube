@@ -94,3 +94,15 @@ test('核心戰：滑鼠一隻手指按得過來；困難的急促連點有上�
     assert.ok(quick(make(0, true)) <= 2, `${id} ${lv} 滑鼠 ${quick(make(0, true))}`); if (lv === 3) assert.ok(quick(make(0, false)) <= 20, `${id} ${quick(make(0, false))}`); }
   for (const lv of [1, 2, 3, 4, 5]) assert.ok(help(lv, 1) === 1);
 });
+test('核心戰：煉獄的音明顯比極限多，但手按得過來；被震開一次就退回極限的份量', () => {
+  for (const id of ALL) for (const solo of [false, true]) {
+    const make = (lv: number, f = 0) => duelChart(id, SONGS[id] as unknown as Tune, Sound.prototype, lv, 3, f, solo), top = make(5), was = make(4), main = top.notes.filter(n => !n.extra && !n.last), T = top.level, name = `${id} ${solo ? '滑鼠' : '兩手'}`;
+    assert.ok(top.notes.length >= was.notes.length * (solo ? 1.03 : 1.08), `${name} ${was.notes.length} → ${top.notes.length}`); assert.ok(make(5, 1).notes.length <= was.notes.length + 2, `${name} 被震開後 ${make(5, 1).notes.length}`);
+    const peak = (l: typeof main, s: number) => l.filter(x => x.s >= s && (x.s - s) * top.six < 1 - 1e-6).length, old = was.notes.filter(n => !n.extra && !n.last), most = Math.max(...old.map(n => peak(old, n.s)));
+    main.forEach((n, i) => {
+      assert.ok(top.cells[n.s].lead || top.cells[n.s].hit, `${name} 第 ${n.s} 格沒聲音`); const w = peak(main, n.s); assert.ok(w <= Math.max(solo ? 8 : 10, most), `${name} 一秒 ${w} 個`);
+      const next = main.slice(i + 1).find(x => solo || x.twin !== undefined || n.twin !== undefined || (x.lane < 2) === (n.lane < 2)); if (next) assert.ok((next.s - endOf(n)) * top.six >= Math.min(T.hand, solo ? QUICK : 1) - 0.02 || was.notes.some(x => x.s === n.s) && was.notes.some(x => x.s === next.s), `${name} 第 ${n.s} 格之後同一隻手太趕`);
+    });
+    const all = spans(top), first = rate(top, all[0].a, all[0].z), end = all[all.length - 1]; assert.ok(rate(top, end.a, end.z) <= Math.max(FLOOR[5], first) * 1.7, `${name} 後段是開頭的 ${(rate(top, end.a, end.z) / first).toFixed(2)} 倍`);
+  }
+});

@@ -1360,9 +1360,9 @@ field.addEventListener('pointerdown', e => {
   try { field.setPointerCapture(e.pointerId); } catch { /* 合成事件沒有真實 pointer */ }
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 1) {
-    const halt = stage.spinning, again = !!shot && e.timeStamp - shot.t < 350 && Math.hypot(e.clientX - shot.x, e.clientY - shot.y) < 14;
-    const i = halt || g.over || !ready() ? -1 : pick(again);
-    down = press(i); two = null; down.struck = halt; if (!halt && !g.over && ready() && (down.orb = stage.orbAt(e.clientX, e.clientY)) >= 0) down.i = -1; // 方塊還在滑，這一下只負責停住
+    stage.grip = e.pointerType === 'mouse' ? 1 : 0.8; const halt = stage.spinning, again = !!shot && e.timeStamp - shot.t < 350 && Math.hypot(e.clientX - shot.x, e.clientY - shot.y) < 14;
+    let i = g.over || !ready() ? -1 : pick(again); if (halt && i >= 0 && (e.pointerType === 'mouse' || g.skill || !isFree(i))) i = -1;
+    down = press(i); two = null; down.struck = halt && i < 0; if (!halt && !g.over && ready() && (down.orb = stage.orbAt(e.clientX, e.clientY)) >= 0) down.i = -1; // 方塊還在滑，這一下先停住；手指剛好點在走得了的箭上就照樣放，點錯不會扣，不必再點一次
     sel = -1; hist = []; hitTap = false; stage.release(0, 0);
     pairUp(down.i); if (down.i >= 0) { show(i); down.peek = window.setTimeout(() => { if (down && !down.moved) haptics.peek(); }, holdMs()); }
   } else if (pts.size === 2 && down && !down.multi && !g.core) { // 一指還在轉方塊時也一樣，第二指先當成點
@@ -1534,11 +1534,17 @@ function paintFps(now: number) {
   if (!S.fps) return; const d = now - fpsAt; fpsN++;
   if (d < 500) return; if (d < 2000) fpsEl.textContent = `${Math.round(fpsN * 1000 / d)} fps · ${+stage.res.toFixed(2)}×${soft ? ` · ${t('fpsSoft')}` : ''}`; fpsAt = now; fpsN = 0;
 }
-for (const n of ['pointerdown', 'keydown', 'wheel']) addEventListener(n, wakeUp, { capture: true, passive: true });
+for (const n of ['pointerdown', 'keydown', 'wheel']) addEventListener(n, () => { touched = performance.now(); wakeUp(); }, { capture: true, passive: true });
+/** 手機省電：螢幕一秒更新 120 次時，方塊自己在動的畫面每兩格畫一次（六十格），少一半的工作；手指正在轉、放手還在滑，或核心戰的音符，照螢幕的速度畫 */
+const phone = matchMedia('(pointer: coarse)').matches; let touched = 0;
+const spare = (now: number) => phone && S.quality !== 'max' && now > last && now - last < 10.5 && !down?.moved && !stage.spinning;
+/** 首頁的方塊開著面板、或二十秒沒人碰時，一秒三十格就夠 */
+const dozing = (now: number) => phone && !S.fps && S.quality !== 'max' && !!g?.demo && !down && !splash && (sheetOpen || now - touched > 2e4);
 function loop(now: number) {
-  raf = 0; idle = false;
+  if (spare(now)) { raf = 0; try { if (duel.on) { paintFps(now); duel.frame(now); } back.tick(now, idle); } finally { wakeUp(); } return; }
+  raf = 0; idle = false; stage.doze = dozing(now);
   paintFps(now);
-  try { idle = !(run(now) || S.fps || splash || !sheetOpen && (g?.level.layer || rush)); back.tick(now, idle); }
+  try { idle = !((run(now) && !stage.doze) || S.fps || splash || !sheetOpen && (g?.level.layer || rush)); back.tick(now, idle); }
   finally { if (idle) nap = window.setTimeout(wakeUp, 20); else wakeUp(); } // 丟例外也要排下一格
 }
 /** 做完這一格，回傳 3D 有沒有在動 */

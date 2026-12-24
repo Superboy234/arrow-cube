@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.33.0', date: '2026-12-25',
+    zh: ['煉獄的核心戰音符變多，用鍵盤或兩根拇指打大約多一到三成，滑鼠少一點。其他難度不變，被震開之後也照樣會變簡單', '手機上轉方塊比較跟手，不會手指滑一點就轉過頭；想要以前的速度，把設定的「轉動靈敏度」調高就好', '手機上方塊還在滑的時候，點到走得了的箭會直接放出去，不用等它停', '手機比較省電：高更新率的螢幕上，方塊自己動的時候改成一秒六十格，手指在轉時和音符照樣全速；首頁開著面板或二十秒沒碰，降到三十格。畫質選「最高」就不降', '音樂關著的時候，安靜時的耗電少很多'],
+    en: ['The Inferno core fight has more notes: roughly 10 to 30 percent more on a keyboard or with two thumbs, a little less with a mouse. Other difficulties are unchanged, and it still gets easier after you are knocked back', 'Turning the cube on a phone follows your finger more closely instead of overshooting. For the old speed, raise Turn sensitivity in Settings', 'On a phone, tapping an arrow that can move now works while the cube is still gliding', 'Phones use less power. On high refresh rate screens the cube runs at 60 frames per second when it moves by itself, while turning it and the notes stay at full speed. The home screen drops to 30 with a panel open or after 20 seconds untouched. Set Quality to Best to turn this off', 'With music off, the game uses much less power when nothing is making a sound'] },
   { v: '1.32.1', date: '2026-12-24',
     zh: ['四軌的高級數改排法，難度差不多但不再單調：開頭先熱身，不會一直是同兩組鍵輪流，每四小節鬆一口氣', '四軌「極限」以上，連擊數字調淡、「完美」不再寫字；早了、晚了、漏了才提示，不會馬上被下一個音蓋掉'],
     en: ['Rearranged the higher Four Lanes charts. They are about as hard but less repetitive: a warm-up at the start, no more endless swapping between the same two pairs of keys, and a breather every four bars', 'In Four Lanes from Extreme up, the combo number is fainter and Perfect is no longer spelled out. Only early, late and miss show up, and the next note no longer wipes them right away'] },

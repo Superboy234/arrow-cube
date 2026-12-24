@@ -994,6 +994,8 @@ export class Stage {
   // ── 手勢 ──
   /** 設定：轉動靈敏度、放手後的滑行 */
   sense = 1; glide = true;
+  /** 手指直接按在方塊上，轉得比手指快太多會覺得抓不住，所以比滑鼠慢一點 */
+  grip = 1; /** 首頁沒人理的時候刻意只畫三十格，不能算成跟不上 */ doze = false;
   private quality: 'auto' | 'save' | 'max' = 'auto';
   setGlass(a: number) { this.glass = a; this.haze(); this.poke(); }
   setQuality(q: 'auto' | 'save' | 'max') { if (q === this.quality) return; this.quality = q; this.until = this.fails = 0; this.need = 8; this.trial = 0; this.slow = this.good = 0; if (this.W) this.resize(); }
@@ -1005,7 +1007,7 @@ export class Stage {
   }
   private shift(dx: number, dy: number) {
     if (this.isBox) {
-      const k = this.sense * 2.6 / (this.unit * this.zoom * Math.hypot(...this.dims()) * 0.5);
+      const k = this.sense * this.grip * 2.6 / (this.unit * this.zoom * Math.hypot(...this.dims()) * 0.5);
       this.turn(dx * k, dy * k);
     } else if (this.zoomT > 1.02) {
       const px = this.worldH() / this.H;
@@ -1019,7 +1021,7 @@ export class Stage {
     this.tiltTX = this.tiltTY = 0;
     if (!this.glide) { this.velX = this.velY = 0; this.poke(); return; }
     if (this.isBox) {
-      const k = this.sense * 2.6 / (this.unit * this.zoom * Math.hypot(...this.dims()) * 0.5), c = (v: number) => Math.max(-14, Math.min(14, v * k));
+      const k = this.sense * this.grip * 2.6 / (this.unit * this.zoom * Math.hypot(...this.dims()) * 0.5), c = (v: number) => Math.max(-14, Math.min(14, v * k));
       this.velX = c(vx); this.velY = c(vy);
       // 會甩過頭就煞得早一點，剛好滑到底，不會撞牆急停
       const room = Math.max(0.001, MAXP - Math.sign(this.velY) * this.pitch); this.dampY = this.calm ? GLIDE : Math.max(GLIDE, Math.abs(this.velY) / room);
@@ -1590,7 +1592,7 @@ export class Stage {
   private adapt(wall: number) {
     // 改畫布大小那一格會頓一下：往上調只在剛換關、畫面本來就在換的時候做
     if (this.fresh) { this.fresh = false; if (this.owe >= 0 && this.quality === 'auto') { if (this.owe) { this.need = Math.min(600, this.need * 3); this.rose = true; } this.size(this.owe); } }
-    const now = performance.now(); if (this.quality !== 'auto' || wall > 0.25 || ++this.frames < 40 || now < this.settle) return;
+    const now = performance.now(); if (this.doze || this.quality !== 'auto' || wall > 0.25 || ++this.frames < 40 || now < this.settle) return;
     this.dtAvg += (wall - this.dtAvg) * 0.05;
     const step = this.steps(), at = step.findIndex(v => v <= this.dpr + 0.01), set = (i: number) => this.size(i);
     const next = step.findIndex(v => v < this.dpr - 0.01);
