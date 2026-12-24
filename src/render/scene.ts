@@ -400,7 +400,7 @@ const formOf = (() => { const made: Form[] = []; return (id: number): Form => ma
 class Core {
   readonly group = new Group();
   private u = { uCol: { value: new Color() }, uHot: { value: new Color() }, uGap: { value: 0 }, uBurst: { value: 0 }, uFlash: { value: 0 }, uAwake: { value: 0 }, uN: { value: formOf(0).planes }, uC: { value: formOf(0).count } }; private inner = 1;
-  private burst = -1; private t = 0; private size = 0; private sizeV = 0; private gapT = 0; awake = false;
+  private burst = -1; private full = 1.25; private t = 0; private size = 0; private sizeV = 0; private gapT = 0; awake = false;
   constructor() {
     this.group.add(
       // 切割寶石：每一片用折射光線找到背後那一片，明暗在面內分格，隨著轉動流動。gl_VertexID 當重心座標，所以幾何不能有索引
@@ -438,7 +438,7 @@ class Core {
   }
   tint(col: Color, hot: Color) { this.u.uCol.value.copy(col); this.u.uHot.value.copy(hot).lerp(WHITE, 0.3); }
   /** 還在殼裡時縮著，隔著半透明的殼隱約看得到 */
-  reset(on: boolean, form = 0) { this.setForm(form); this.squeeze = 0; this.burst = -1; this.u.uBurst.value = 0; this.group.children[1].scale.setScalar(this.inner); this.group.visible = on; this.awake = false; this.t = this.gapT = this.sizeV = 0; this.size = 0.5; this.group.scale.setScalar(0.5); this.u.uGap.value = this.u.uFlash.value = this.u.uAwake.value = 0; }
+  reset(on: boolean, form = 0) { this.setForm(form); this.full = 1.25; this.squeeze = 0; this.burst = -1; this.u.uBurst.value = 0; this.group.children[1].scale.setScalar(this.inner); this.group.visible = on; this.awake = false; this.t = this.gapT = this.sizeV = 0; this.size = 0.5; this.group.scale.setScalar(0.5); this.u.uGap.value = this.u.uFlash.value = this.u.uAwake.value = 0; }
   /** 換一種形狀 */
   setForm(form: number) { const f = formOf(form); (this.group.children[0] as Mesh).geometry = f.geo; this.u.uN.value = f.planes; this.u.uC.value = f.count; this.inner = Math.min(1, f.inner * 0.9 / 0.72); this.group.children[1].scale.setScalar(this.inner); }
   /** 變形前縮緊多少 0..1，越緊轉越快 */
@@ -451,6 +451,11 @@ class Core {
   /** 最後一下：外殼的每一片往外滑開、縮到不見，裡面的光收掉 */
   blow() { this.awake = false; this.burst = 0; this.u.uFlash.value = 1; }
   get bursting() { return this.burst >= 0; }
+  /** 散開之後重新凝聚：從一點長到 k 成大，再叫一次就再大一截 */
+  gather(k: number) {
+    if (this.burst >= 0 || !this.awake) { this.burst = -1; this.u.uBurst.value = this.u.uGap.value = this.gapT = this.size = this.sizeV = 0; this.group.children[1].scale.setScalar(this.inner); this.group.visible = this.awake = true; }
+    this.full = 1.25 * k; this.u.uFlash.value = 1; this.t = 0;
+  }
   /** 沒人碰就轉半分鐘後停下，不耗電 */
   get busy() { return this.group.visible && (this.burst >= 0 || (this.awake && this.t < 30)); }
   step(dt: number, calm: boolean) {
@@ -460,7 +465,7 @@ class Core {
       this.group.children[1].scale.setScalar(this.inner * Math.max(0.001, 1 + this.burst * 1.2 - (this.burst * 2.4) ** 2)); if (this.burst >= 1) this.group.visible = false;
       return;
     }
-    const u = this.u, goal = 1.25 * (1 - 0.62 * this.squeeze); if (this.squeeze) this.t = 0;
+    const u = this.u, goal = this.full * (1 - 0.62 * this.squeeze); if (this.squeeze) this.t = 0;
     this.sizeV += ((goal - this.size) * 90 - this.sizeV * (calm ? 19 : 9)) * dt;
     // 連續挨打又掉幀時，不能一路縮成一點：小到這裡就停住往回彈（剛現身時本來就比較小，從那裡往上長）
     const low = this.awake && !this.squeeze ? Math.min(this.size, 0.68) : 0; this.size += this.sizeV * dt; if (this.size < low) { this.size = low; this.sizeV = Math.max(0, this.sizeV); }
@@ -586,7 +591,7 @@ export class Stage {
   /** 掉格時先問問別人能不能讓，真的不行才降方塊的解析度 */
   relief = () => false;
   private trial = 0; private dtAvg = 0.016; private dtWas = 0;
-  private hold: { i: number; blocked: number; k?: number; t: number } | null = null;
+  private hold: { i: number; blocked: number; k?: number; bad?: number; t: number } | null = null;
   private hint = -1;
   private dotOf = new Map<number, number>(); private show!: InstancedBufferAttribute;
   calm = false; private skin: Skin = SKINS[0];
@@ -963,10 +968,11 @@ export class Stage {
 
   /** 開場朝向是哪一個四分之一圈；「回正」也回到這裡 */
   private side = 0;
-  /** 回到預設視角；立方體為三面可見的等角姿態 */
-  home(smooth = true) {
+  /** 回到預設視角；立方體為三面可見的等角姿態。here：擺正目前這一側，不轉回開場那面（開場那面最早清空） */
+  home(smooth = true, here = false) {
     this.zoomT = 1; this.panTX = this.panTY = 0;
-    const v = this.isBox ? { yaw: this.near(YAW + this.side * Math.PI / 2), pitch: 0.56 } : { yaw: 0, pitch: 0 };
+    const q = Math.PI / 2, y0 = YAW + this.side * q;
+    const v = this.isBox ? { yaw: here ? y0 + Math.round((this.yaw - y0) / q) * q : this.near(y0), pitch: 0.56 } : { yaw: 0, pitch: 0 };
     if (smooth) this.viewT = { ...v, soft: true }; else { this.yaw = v.yaw; this.pitch = v.pitch; this.orient(); this.viewT = null; }
     this.velX = this.velY = 0;
     this.poke();
@@ -1049,8 +1055,8 @@ export class Stage {
   }
 
   /** 螢幕座標 → 最近的箭。容許手指偏差約 26px，直接命中永遠優先。 */
-  /** 放手後還在快速滑行 */
-  get spinning() { return Math.hypot(this.velX, this.velY) > 1.5; }
+  /** 還在快速轉動：放手後的滑行，或按了提示、回正自己轉過去。這時點下去會打到剛好轉過來的那支 */
+  get spinning() { const v = this.viewT; return Math.hypot(this.velX, this.velY) > 1.5 || (!!v && !this.tween && (v.soft && !this.calm ? Math.hypot(this.turnX, this.turnY) : 6 * Math.hypot(v.yaw - this.yaw, v.pitch - this.pitch)) > 0.6); }
   /** strict：只認直接點在箭身上的 */
   pick(x: number, y: number, strict = false): number {
     if (!this.level) return -1;
@@ -1095,19 +1101,23 @@ export class Stage {
     });
     return best >= 0 || strict ? best : this.nearest(x, y);
   }
+  /** 手指偏一點點，點到走不了的箭：螢幕上差不到 3 px 就有一支走得了的，當成是要點那支。斜著的面上，手指偏 7 px 就是一整格 */
+  forgive(x: number, y: number, i: number, ok: (i: number) => boolean): number {
+    if (!this.isBox) return i; const own = this.near2(x, y, k => k === i, 40).d, o = this.near2(x, y, ok, 26); return o.i >= 0 && o.d <= own + 3 ? o.i : i;
+  }
   /** 手指落在方塊外或稜線另一側：改用螢幕上的距離，26 px 內最近的那支 */
-  private nearest(x: number, y: number): number {
-    if (!this.isBox) return -1;
-    const fr: Frame = { p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] }, v = new Vector3(), n = new Vector3(), eye = this.cam.position; let best = -1, bd = 26;
+  private nearest(x: number, y: number): number { return this.isBox ? this.near2(x, y, () => true, 26).i : -1; }
+  private near2(x: number, y: number, ok: (i: number) => boolean, far: number): { i: number; d: number } {
+    const fr: Frame = { p: [0, 0, 0], t: [0, 0, 0], n: [0, 0, 0] }, v = new Vector3(), n = new Vector3(), eye = this.cam.position; let best = -1, bd = far;
     this.items.forEach((it, i) => {
-      if (!onBoard(it) || this.covered(i)) return;
+      if (!onBoard(it) || this.covered(i) || !ok(i)) return;
       for (let s = -0.1; s <= it.track.body + TIP; s += 0.12) {
         it.track.at(s, fr); v.set(...fr.p).applyMatrix4(this.spin.matrixWorld);
         if (n.set(...fr.n).transformDirection(this.spin.matrixWorld).dot(v.clone().sub(eye).normalize()) > -0.12) continue; // 背對鏡頭
         v.project(this.cam); const q = Math.hypot((v.x + 1) / 2 * this.W - x, (1 - v.y) / 2 * this.H - y); if (q < bd) { bd = q; best = i; }
       }
     });
-    return best;
+    return { i: best, d: bd };
   }
 
   // ── 棋局動作 ──
@@ -1247,6 +1257,10 @@ export class Stage {
     this.gem!.wake(); this.spanT = 3; this.poke(2); if (this.calm) return;
     this.halo(3); this.punchV += 2;
   }
+  /** 極限 Boss 復活：心跳一下，核心就長大一截 */
+  gatherCore(k: number) { this.gem!.gather(k); this.poke(2); if (!this.calm) this.halo(1.5 + 2 * k); }
+  /** 新的殼從核心往外撐開，不要一格就整顆冒出來 */
+  burstShell() { if (this.calm) return; this.swell = 0.3; this.swellV = 0; this.poke(1.5); }
   /** 正對鏡頭盪開一圈細細的光 */
   private halo(R: number, col = this.theme.accent) { const v = new Vector3(0, 0, 1).applyQuaternion(this.spin.quaternion.clone().invert()); this.rings.add([0, 0, 0], [v.x, v.y, v.z], new Color(col), R, 0.035); }
   /** 點到核心了嗎；範圍放寬，手指好點 */
@@ -1275,7 +1289,8 @@ export class Stage {
   private pair: number[] = [];
   private bends = new Map<number, Set<number>>();
   setPair(ids: number[]) { if (ids.join() === this.pair.join()) return; for (const i of [...this.pair, ...ids]) if (this.items[i]) this.items[i].dirty = true; this.pair = ids; this.poke(0.3); }
-  setHold(h: { i: number; blocked: number; k?: number } | null) {
+  /** bad：自己的路是通的，但另一支走不了，整條路線畫成紅的、那一支也亮紅 */
+  setHold(h: { i: number; blocked: number; k?: number; bad?: number } | null) {
     if (this.hold && this.hold.i !== h?.i) this.items[this.hold.i].dirty = true;
     this.hold = h ? { ...h, t: this.clock } : null;
     if (this.tiles) (this.tiles.material as ShaderMaterial).uniforms.uSel.value = this.selFold(h ? this.folds.findIndex(f => f.users.some(u => u.has(h.i))) : -1);
@@ -1285,6 +1300,7 @@ export class Stage {
   celebrate() {
     if (this.level?.topo.lay) return; // Boss 由核心散開收尾
     for (let n = 0; n < 6; n++) { this.sweep[n] = -0.09 * n - 0.001; this.openT[n] = 1; }
+    if (this.tiles) { const at = this.tiles.geometry.getAttribute('aOut') as BufferAttribute, now = this.clock + 0.1; for (let v = 0; v < at.count; v++) at.setXY(v, Math.min(at.getX(v), now), Math.min(at.getY(v), now)); at.needsUpdate = true; } // 彎道的磚不留在清空的方塊上
     this.poke(1.5);
     if (this.calm) return;
     const R = Math.max(...this.dims()) * 0.5, N = 130, th = this.theme;
@@ -1335,17 +1351,22 @@ export class Stage {
     const t = this.level!.topo, a = this.level!.arrows[i], c = at ?? a.cells[a.cells.length - 1];
     if (this.isBox) {
       const n = new Vector3(...DIRS[t.nor[c]]).applyQuaternion(this.rot);
-      if (n.z > 0.62) return;
+      if (n.z > 0.62) { this.fitIn(c, this.view); return; }
       const l = DIRS[t.nor[c]];
       if (l[1]) this.viewT = { yaw: this.yaw, pitch: l[1] * 1.0, soft: true };
       else { const a = -Math.atan2(l[0], l[2]), p = this.near(a + 0.35), q = this.near(a - 0.35); this.viewT = { yaw: Math.abs(p - this.yaw) < Math.abs(q - this.yaw) ? p : q, pitch: 0.42, soft: true }; }
-      if (at !== undefined && this.calm) { this.yaw = this.viewT!.yaw; this.pitch = this.viewT!.pitch; this.orient(); this.viewT = null; } // 減少動態：直接換到那一面
+      this.fitIn(c, this.viewT!); if (at !== undefined && this.calm) { this.yaw = this.viewT!.yaw; this.pitch = this.viewT!.pitch; this.orient(); this.viewT = null; } // 減少動態：直接換到那一面
       this.velX = this.velY = 0;
     } else if (this.zoomT > 1.02) {
       const f = this.fit * this.zoomT;
       this.panTX = -t.pos[c][0] * f; this.panTY = -t.pos[c][1] * f; this.clampPan();
     }
     this.poke(1);
+  }
+  /** 放大時，轉過去之後那一格還在畫面外，就縮回原來的大小 */
+  private fitIn(c: number, v: { yaw: number; pitch: number }) {
+    if (this.zoomT <= 1.02) return; const p = new Vector3(...this.level!.topo.pos[c]).applyQuaternion(new Quaternion().setFromAxisAngle(X, v.pitch).multiply(new Quaternion().setFromAxisAngle(Y, v.yaw))), k = this.fit * this.zoomT * this.H / this.worldH();
+    if (Math.abs(p.x) * k > this.W / 2 - 20 || Math.abs(p.y) * k > (this.H - this.insT.top - this.insT.bottom) / 2 + 10) this.zoomT = 1;
   }
   /** 格子的螢幕座標（教學手指與鎖的數字用）；front=false 表示背對鏡頭 */
   project(cell: number): { x: number; y: number; front: boolean } {
@@ -1426,7 +1447,7 @@ export class Stage {
       if (it.mode === 'gone') { if (it.dirty) { this.arrows.hide(i); it.dirty = false; busy = true; } continue; }
       let shift = 0, scale = 1, side = 0;
       const beat = this.calm ? 0.5 : 0.5 + 0.5 * Math.sin(this.clock * 5);
-      const target = this.hold?.i === i ? 0.75 : this.hold?.blocked === i ? -0.75 : this.hint === i ? 0.3 + 0.6 * beat : this.picking && !it.dim ? 0.12 + 0.35 * beat : this.pair.includes(i) ? 0.55 : 0;
+      const target = this.hold?.i === i ? 0.75 : this.hold?.blocked === i || this.hold?.bad === i ? -0.75 : this.hint === i ? 0.3 + 0.6 * beat : this.picking && !it.dim ? 0.12 + 0.35 * beat : this.pair.includes(i) ? 0.55 : 0;
       if (it.glow !== target) { it.glow += (target - it.glow) * Math.min(1, dt * 20); if (Math.abs(it.glow - target) < 0.01) it.glow = target; it.dirty = true; }
       if (this.hold?.i === i || this.hint === i || (this.picking && !it.dim)) busy = true;
       if (it.flash > 0) { it.flash = Math.max(0, it.flash - dt * 3.2); it.dirty = true; }
@@ -1576,6 +1597,6 @@ export class Stage {
     }
     this.guide.count = n; this.guide.visible = n > 0; this.guide.instanceMatrix.needsUpdate = true;
     const u = (this.guide.material as ShaderMaterial).uniforms;
-    u.uCol.value.set(h.blocked >= 0 ? this.theme.bad : this.theme.ink);
+    u.uCol.value.set(h.blocked >= 0 || h.bad !== undefined ? this.theme.bad : this.theme.ink);
   }
 }
