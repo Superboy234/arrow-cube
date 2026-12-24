@@ -97,6 +97,7 @@ export function* build(id: string, tune: Tune, proto: object, level: number, sty
   // 分配：容量大的小節多一點，但壓過差距，而且不超過平均的 1.25 倍
   const cap = bars.map(i => room(i, GAP, level) * (1 + duo0)), lid = total / bars.length * 1.25, share = (k: number) => cap.map(v => Math.min(v, lid, k * v ** 0.45)); let k0 = 0, k1 = 60; for (let t = 0; t < 30; t++) { const k = (k0 + k1) / 2; if (share(k).reduce((a, b) => a + b, 0) < total) k0 = k; else k1 = k; }
   const quota = share(k1), mid = bars.length / 2, part = (f: (i: number) => boolean) => quota.reduce((v, q, i) => v + (f(i) ? q : 0), 0), late = part(i => i >= mid) / part(i => i < mid); if (late > 1.12) quota.forEach((q, i) => { if (i >= mid) quota[i] = q * 1.12 / late; }); // 後半段只比前半段多一點
+  /** 四軌開頭兩小節先熱身 */ const warm = (i: number) => (arrow || level < 3 || i > 1 ? 1 : i ? 0.8 : 0.6); quota.forEach((q, i) => { quota[i] = q * warm(i); });
   const pick: number[] = [], extra = new Set<number>(), tri = new Set<number>(), chosen = new Set(c.notes.filter(n => n.path).map(n => n.s)); let debt = 0;
   for (const i of bars) {
     const a = i * S, want = quota[i] + debt, duo = arrow ? want * r.pair : want * duo0 / (1 + duo0), n = Math.max(1, Math.round(want - duo)), q = Array.from({ length: S }, (_, k) => a + k).filter(s => worth(s) > 0 && !chosen.has(s)).sort((x, y) => worth(y) - worth(x) || x - y); let got = 0;
@@ -104,16 +105,25 @@ export function* build(id: string, tune: Tune, proto: object, level: number, sty
     debt = Math.max(-1, Math.min(1, want - duo - got)); // 四捨五入的零頭留給下一小節
   }
   pick.sort((a, b) => a - b); yield;
-  // 四軌：前半放不滿額度的歌，後半會顯得太擠，先抽掉後半最不重要的，疊鍵也兩半分開算
-  const half = len / 2, tail = (l: number[]) => l.filter(s => s >= half).length, room2 = [Infinity, Infinity];
+  // 四軌：前半放不滿額度的歌，後半會顯得太擠，先抽掉後半最不重要的
+  const half = len / 2, tail = (l: number[]) => l.filter(s => s >= half).length;
   if (!arrow) { const cut = tail(pick) - Math.floor((pick.length - tail(pick)) * 1.15); if (cut > 0) { const out = new Set(pick.filter(s => s >= half).sort((x, y) => worth(x) - worth(y) || y - x).slice(0, cut)); pick.splice(0, pick.length, ...pick.filter(s => !out.has(s))); } }
   // 疊鍵：銅鈸與小節頭優先，彼此隔開
-  { const need = arrow ? total * r.pair : total * duo0 / (1 + duo0), far = arrow ? st(level > 5 ? 0.3 : level > 3 ? 0.42 : 0.6) : level > 3 ? (duo0 > 0.4 ? 1 : 2) : st(0.36), late = tail(pick) / pick.length; if (!arrow) { room2[0] = need * (1 - late); room2[1] = need * late; } const bold = (s: number) => (cells[s].hit === 1 ? 3 : 0) + (cells[s].hit >= 0.6 ? 1.5 : 0) + (s % S === 0 ? 1.2 : s % 8 === 0 ? 0.8 : s % 4 === 0 ? 0.4 : 0) + (cells[s].lead ? 0.3 : 0); for (const s of pick.filter(s => arrow || level < 4 ? cells[s].hit >= 0.6 && s % 2 === 0 : true).sort((x, y) => bold(y) - bold(x) || x - y)) { if (extra.size >= need) break; let ok = true; for (const o of extra) if (Math.abs(o - s) < far) { ok = false; break; } if (ok && room2[+(s >= half)]-- > 0) extra.add(s); }
-    // 每一格都疊了還不夠，就從重音開始壓三軌
-    if (!arrow && level > 4) { const n2 = tail([...extra]), more = [need * (1 - late) - (extra.size - n2), need * late - n2]; for (const s of [...extra].sort((x, y) => bold(y) - bold(x) || x - y)) { const h = +(s >= half); if (more[h] < 1) continue; let ok = s % 2 === 0; for (let d = 1; d < 3 && ok; d++) ok = !tri.has(s - d) && !tri.has(s + d); if (ok) { tri.add(s); more[h]--; } } } }
+  const bold = (s: number) => (cells[s].hit === 1 ? 3 : 0) + (cells[s].hit >= 0.6 ? 1.5 : 0) + (s % S === 0 ? 1.2 : s % 8 === 0 ? 0.8 : s % 4 === 0 ? 0.4 : 0) + (cells[s].lead ? 0.3 : 0), rank = (l: number[]) => l.sort((x, y) => bold(y) - bold(x) || x - y);
+  if (arrow) { const need = total * r.pair, far = st(level > 5 ? 0.3 : level > 3 ? 0.42 : 0.6); for (const s of rank(pick.filter(s => cells[s].hit >= 0.6 && s % 2 === 0))) { if (extra.size >= need) break; let ok = true; for (const o of extra) if (Math.abs(o - s) < far) { ok = false; break; } if (ok) extra.add(s); } }
+  else {
+    // 照小節分，每四小節鬆一口氣。兩個疊鍵要隔到同一根手指回得來，中間夾單音：連著疊的話，手按得出來的只剩兩組輪流
+    const far = level > 3 ? Math.max(1, Math.ceil(r.jack / six - 0.06)) : st(0.36), hot = (i: number) => warm(i) * (calm(i) ? 0.7 : rush(i) ? 1.1 : 1) * (i % 4 === 3 ? 0.8 : 1), own = bars.map(i => pick.filter(s => Math.floor(s / S) === i)), sum = own.reduce((v, q, i) => v + q.length * hot(i), 0), need = total * duo0 / (1 + duo0); let left = 0;
+    own.forEach((q, i) => {
+      left = Math.min(2, left) + need * q.length * hot(i) / sum; const mine: number[] = [];
+      for (const s of rank(q.filter(s => level > 3 || (level > 2 && six > 0.15) || (cells[s].hit >= 0.6 && s % 2 === 0)))) { if (left < 1) break; let ok = true; for (let d = 1; d < far && ok; d++) ok = !extra.has(s - d) && !extra.has(s + d); if (ok) { extra.add(s); mine.push(s); left--; } }
+      if (level > 4) for (const s of mine) { if (left < 1) break; let ok = true; for (let d = 1; d < Math.max(3, far) && ok; d++) ok = !tri.has(s - d) && !tri.has(s + d); if (ok) { tri.add(s); left--; } } // 還不夠就從重音開始壓三軌
+    });
+  }
 
   // ── 排軌：半小節一種配置。旋律往上排上行階梯，往下排下行，來回排交互，同音排縱連，其餘照這首歌的本子輪 ──
-  const book = BOOKS[tune.seed % BOOKS.length], recent: Fall[] = []; let turn = tune.seed % 4, last: Form | '' = '', p = 0; const load = (l: number) => recent.reduce((v, o) => v + (o.lane === l ? 1 : 0), 0), put = (n: Fall) => { board.add(n); recent.push(n); if (recent.length > 9) recent.shift(); };
+  const book = BOOKS[tune.seed % BOOKS.length], recent: Fall[] = []; let turn = tune.seed % 4, last: Form | '' = '', p = 0; const load = (l: number) => recent.reduce((v, o) => v + (o.lane === l ? 1 : 0), 0), put = (n: Fall) => { board.add(n); recent.push(n); if (recent.length > 9) recent.shift(); if (seen.at(-1)?.[0] === n.s) seen.at(-1)![1] |= 1 << n.lane; else seen.push([n.s, 1 << n.lane]); };
+  /** 每一格按了哪幾軌。同兩組輪流三次以上就要換，stale 是該避開的那一組 */ const seen: [number, number][] = [], stale = (back: number) => { const m = (k: number) => seen.at(-back - k)?.[1] ?? 0; return !arrow && level > 3 && m(0) && m(0) === m(2) && m(1) === m(3) && m(1) & (m(1) - 1) ? m(1) : 0; };
   for (let a = 0; a < len; a += S / 2) {
     const q: number[] = []; while (p < pick.length && pick[p] < a + S / 2) q.push(pick[p++]); if (!q.length) continue;
     const h = q.map(s => cells[s].lead).filter(Boolean), up = h.slice(1).filter((x, j) => x > h[j]).length, down = h.slice(1).filter((x, j) => x < h[j]).length, same = h.slice(1).filter((x, j) => x === h[j]).length, back = h.slice(2).filter((x, j) => x === h[j] && x !== h[j + 1]).length;
@@ -122,11 +132,11 @@ export function* build(id: string, tune: Tune, proto: object, level: number, sty
     q.forEach((s, j) => {
       const x = cells[s], n: Fall = { s, lane: 0, pitch: x.lead, ...(x.hit === 1 && { heavy: true }) }, w = seq[(from + j) % seq.length], want = flip ? 3 - w : w, held = board.held(s);
       const slow = held ? { ...r, hand: Math.max(r.hand, level > (arrow ? 6 : 4) ? 0.11 : 0.14) } : r, free = (l: number, end?: number) => fits(board.near(s, end ?? s), { ...n, lane: l, ...(end && { end }) }, six, slow);
-      const lane = [0, 1, 2, 3].sort((u, v) => (u === want ? -9 : load(u)) - (v === want ? -9 : load(v)) || Math.abs(u - want) - Math.abs(v - want)).find(l => free(l)); if (lane === undefined) return;
+      const old = stale(1), cost = (l: number) => (old >> l & 1 ? 20 : 0) + (l === want ? -9 : load(l)), lane = [0, 1, 2, 3].sort((u, v) => cost(u) - cost(v) || Math.abs(u - want) - Math.abs(v - want)).find(l => free(l)); if (lane === undefined) return;
       // 拖長的旋律音改成長條，另一隻手繼續打
       const long = Math.min(x.dur - 1, 8), end = s + long; if (level > 1 && x.lead && long * six > 0.42 && long > 3 && !held && end < len - 2 && s % 4 === 0 && !extra.has(s) && rnd() < (arrow || level < 4 ? 0.2 + level * 0.06 : 0.3) && free(lane, end)) { put({ ...n, lane, end }); return; }
       put({ ...n, lane }); if (held || !extra.has(s)) return; // 最高一級的銅鈸壓三軌
-      const also = [3 - lane, (lane + 2) % 4, lane ^ 1].filter(l => !arrow || hand(l) !== hand(lane)).sort((u, v) => load(u) - load(v)); let m = tri.has(s) || (!arrow && level > 5 && x.hit === 1 && s % 8 === 0) ? 2 : 1; if (!arrow && level > 5) also.splice(0, 3, ...[0, 1, 2, 3].filter(l => l !== lane).sort((u, v) => load(u) - load(v))); for (const l of also) if (m && free(l)) { put({ ...n, lane: l }); m--; }
+      const also = [3 - lane, (lane + 2) % 4, lane ^ 1].filter(l => !arrow || hand(l) !== hand(lane)).sort((u, v) => load(u) - load(v)); let m = tri.has(s) ? 2 : 1; if (!arrow && level > 5) also.splice(0, 3, ...[0, 1, 2, 3].filter(l => l !== lane).sort((u, v) => load(u) - load(v))); for (const l of old ? also.sort((u, v) => (old >> u & 1) - (old >> v & 1)) : also) if (m && free(l)) { put({ ...n, lane: l }); m--; }
     });
     if (a % (4 * S) === 0) yield;
   }

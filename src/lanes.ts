@@ -190,7 +190,7 @@ export class LaneGame {
   }
   private reset() {
     const c = this.c; this.swing = (SONGS[c.id as TrackId] as { swing?: number }).swing ?? 0; const at = (x: number) => (x + (x % 2 ? this.swing : 0)) * c.six; // 搖擺的歌，弱拍會晚一點才響
-    this.perfect = this.good = this.miss = this.combo = this.top = 0; this.errs = []; this.fx = []; this.word.t = -9e9; this.stopAt = 0; this.first = 0;
+    this.perfect = this.good = this.miss = this.combo = this.top = 0; this.errs = []; this.fx = []; this.word.t = this.pop = -9e9; this.stopAt = 0; this.first = 0;
     this.live = c.notes.map(n => ({ n, t: at(n.s), end: at(n.end ?? n.s), got: 0, tail: 0, grip: false, late: false, wait: 0, path: (n.path ?? []).map(p => ({ t: at(p.s), lane: p.lane, dir: p.dir })), k: 0, by: 0 }));
   }
   pause() {
@@ -258,11 +258,13 @@ export class LaneGame {
   }
   private tail(l: Live, p: boolean) { l.tail = p ? 2 : 1; l.grip = false; this.hit(l, p, 0, 'bend'); }
   private hit(l: Live, p: boolean, e: number, part: 'tap' | 'hold' | 'bend' | 'twin' | 'swipe', lane = l.path.length && part === 'bend' ? l.path[l.path.length - 1].lane : l.n.lane) {
-    if (p) this.perfect++; else this.good++; this.top = Math.max(this.top, ++this.combo); this.fx.push({ t: this.perf, lane, big: p, live: l, part }); if (this.fx.length > 24) this.fx.shift(); this.word = { k: p ? 2 : 1, t: this.perf, side: p || part === 'bend' ? 0 : Math.sign(e) }; this.glow[lane] = 1;
+    if (p) this.perfect++; else this.good++; this.top = Math.max(this.top, ++this.combo); this.fx.push({ t: this.perf, lane, big: p, live: l, part }); if (this.fx.length > 24) this.fx.shift(); this.pop = this.perf; if (!p || !this.dense || this.word.k > 1 || this.perf - this.word.t > 600) this.word = { k: p ? 2 : 1, t: this.perf, side: p || part === 'bend' ? 0 : Math.sign(e) }; this.glow[lane] = 1;
     this.h.sound.strike(part, p, l.n.pitch, (lane - 1.5) * 0.4); this.h.sound.leadTo(1.1); if (part !== 'tap' && part !== 'bend') haptics.strike(part, p); else haptics.peek(); this.paint();
   }
   /** 漏掉：斷連擊、主旋律悶一下，不扣血也不會提早結束 */
   private lose(l: Live, tail: boolean) { if (tail) l.tail = -1; else l.got = -1; this.slip(); }
+  /** 四軌的高級數：音符很密，字會擋譜。完美不寫字，連擊調淡；早了、晚了、漏了才寫，而且留到看得清楚，不被下一個完美蓋掉 */
+  private get dense() { return !this.arrow && this.c.level > 3; } private pop = -9e9;
   private slip() { this.miss++; if (this.combo > 9) this.h.sound.slip(); this.combo = 0; this.word = { k: -1, t: this.perf, side: 0 }; this.h.sound.leadTo(0.4); haptics.miss(); this.paint(); }
   private paint() { const o = this.box.querySelector('.lnbar output'); if (o) o.textContent = this.perfect + this.good + this.miss ? pct(this.acc()) : ''; }
 
@@ -368,10 +370,10 @@ export class LaneGame {
   private put(parts: string[], y: number, px: number, col: string, k = 1) { const g = this.g, q = parts.map(s => this.glyph(s, px, col)), w = (c: HTMLCanvasElement) => (c.width / this.dpr - 8) * k; let x = this.W / 2 - q.reduce((v, c) => v + w(c), 0) / 2; for (const c of q) { const h = c.height / this.dpr * k; g.drawImage(c, x - 4 * k, y - h / 2, c.width / this.dpr * k, h); x += w(c); } }
   /** 連擊、判定與預備拍的倒數；位置固定，蓋在長條上、壓在音符底下 */
   private words(perf: number, cy: number) {
-    const g = this.g, th = this.h.theme(), big = Math.round(Math.min(64, this.H * 0.1)), age = perf - this.word.t, w = this.word, ink = this.arrow ? '#fff' : th.ink;
+    const g = this.g, th = this.h.theme(), big = Math.round(Math.min(64, this.H * 0.1)), age = perf - this.word.t, w = this.word, dense = this.dense, ink = this.arrow ? '#fff' : th.ink;
     if (this.count) { g.globalAlpha = 0.9; this.put([String(this.count)], cy, Math.round(big * 1.3), ink); return; }
-    if (this.combo > 2) { g.globalAlpha = 0.62; this.put([...String(this.combo)], cy, big, ink, S.calm ? 1 : 1 + Math.max(0, 1 - age / 110) * 0.07); }
-    if (age < 600) { g.globalAlpha = Math.min(1, (1 - age / 600) * 2.4); this.put([t(w.k === 2 ? 'fine' : w.k === 1 ? 'good' : 'ln_miss') + (w.side ? ` ${t(w.side < 0 ? 'ln_early' : 'ln_late')}` : '')], cy + big * 0.86, Math.round(big * 0.42), w.k === 2 ? (this.arrow ? (th.dark && !th.panel ? th.vivid[0] : '#ffd98a') : th.accent) : w.k === 1 ? ink : this.arrow ? '#c9d3d6' : th.soft); }
+    if (this.combo > 2) { g.globalAlpha = dense ? 0.32 : 0.62; this.put([...String(this.combo)], cy, big, ink, S.calm ? 1 : 1 + Math.max(0, 1 - (perf - this.pop) / 110) * 0.07); }
+    if (age < 600 && !(dense && w.k > 1)) { g.globalAlpha = Math.min(1, (1 - age / 600) * 2.4); this.put([t(w.k === 2 ? 'fine' : w.k === 1 ? 'good' : 'ln_miss') + (w.side ? ` ${t(w.side < 0 ? 'ln_early' : 'ln_late')}` : '')], cy + big * 0.86, Math.round(big * 0.42), w.k === 2 ? (this.arrow ? (th.dark && !th.panel ? th.vivid[0] : '#ffd98a') : th.accent) : w.k === 1 ? ink : this.arrow ? '#c9d3d6' : th.soft); }
   }
   /** 總判定數；測試用 */
   get total() { return count(this.c.notes); }

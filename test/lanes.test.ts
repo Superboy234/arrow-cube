@@ -31,8 +31,15 @@ test('難度：每級多得差不多，沒有突然爆密的一秒，後半段�
   }
   RANKS.forEach((r, l) => { if (l) assert.ok(r.fall < RANKS[l - 1].fall && r.fine <= RANKS[l - 1].fine); }); assert.deepEqual(make('soda', 7), make('soda', 7));
 });
+test('四軌：開頭先熱身，不會一直是同兩組鍵輪流', () => {
+  for (const x of four) for (const l of [4, 5, 6, 7]) {
+    const c = x[l], q = rows(c).map(([s, l]) => [s, l.reduce((v, k) => v | 1 << k, 0)]), t = c.notes.map(n => n.s * c.six), head = t.filter(v => v < t[0] + 2).length / 2, rate = t.length / (c.len * c.six); let run = 0, top = 0;
+    for (let i = 2; i < q.length; i++) { run = q[i][1] === q[i - 2][1] && q[i][1] !== q[i - 1][1] && (q[i][0] - q[i - 2][0]) * c.six < 0.45 ? run + 1 : 0; top = Math.max(top, run + 2); }
+    assert.ok(top <= 10, `${c.id} ${l} 同兩組輪流 ${top} 次`); assert.ok(head < rate * 1.2, `${c.id} ${l} 開頭每秒 ${head}，平均 ${rate.toFixed(1)}`);
+  }
+});
 test('四軌：Boss 快歌從「狂熱」起有三段的密度，「絕境」再往上', () => {
-  for (const id of ['boss', 'whitenight', 'overload', 'lantern', 'comet'] as TrackId[]) { const nps = [5, 6, 7].map(l => { const c = make(id, l); return c.notes.length / (c.len * c.six); }); assert.ok(nps[0] > 12 && nps[1] > 13.5 && nps[2] > 15, `${id} ${nps.map(x => x.toFixed(1))}`); }
+  for (const id of ['boss', 'whitenight', 'overload', 'lantern', 'comet'] as TrackId[]) { const nps = [5, 6, 7].map(l => { const c = make(id, l); return c.notes.length / (c.len * c.six); }); assert.ok(nps[0] > 12 && nps[1] > 13.5 && nps[2] > 14.5, `${id} ${nps.map(x => x.toFixed(1))}`); }
 });
 test('箭頭：點、滑、跟著走、雙押都有，四個方向都用到，彎在長條裡面', () => {
   for (const x of arrow) x.forEach((c, l) => {

@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.32.1', date: '2026-12-24',
+    zh: ['四軌的高級數改排法，難度差不多但不再單調：開頭先熱身，不會一直是同兩組鍵輪流，每四小節鬆一口氣', '四軌「極限」以上，連擊數字調淡、「完美」不再寫字；早了、晚了、漏了才提示，不會馬上被下一個音蓋掉'],
+    en: ['Rearranged the higher Four Lanes charts. They are about as hard but less repetitive: a warm-up at the start, no more endless swapping between the same two pairs of keys, and a breather every four bars', 'In Four Lanes from Extreme up, the combo number is fainter and Perfect is no longer spelled out. Only early, late and miss show up, and the next note no longer wipes them right away'] },
   { v: '1.32.0', date: '2026-12-24',
     zh: ['四軌音遊全部重新排譜，難很多：對照 osu!mania 的段位，Boss 快歌的「狂熱」大約三段，「超限」與「絕境」再往上；「入門」維持原樣', '四軌的判定跟著變嚴，成績重新記，舊成績留在存檔裡', '自選的「Boss 音遊」多了四軌下落，跟新版、舊版箭頭三選一'],
     en: ['Every Four Lanes chart is new and much harder. Measured against osu!mania dan ranks, Frenzy on the fast boss songs is around 3rd dan, with Beyond and Nightmare above that. Beginner stays as it was', 'Four Lanes timing is stricter and scores start fresh. Old scores stay in your save', 'Boss Rhythm in Free Play now offers falling lanes next to the new version and classic arrows'] },
