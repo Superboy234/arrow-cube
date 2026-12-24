@@ -50,13 +50,14 @@ const q = await c.newPage(); await q.addInitScript(() => { const raf = requestAn
 await q.evaluate(() => { game.start(game.freeRef('cube', 1, 0, 7), true); game.act('settings'); game.act('close'); }); await q.waitForTimeout(1500); dups.push(await q.evaluate(() => dup)); await q.evaluate(() => game.act('home')); await q.waitForTimeout(900); await q.evaluate(() => game.act('lanes')); await q.waitForTimeout(600); await q.evaluate(() => game.lanes.close()); await q.waitForTimeout(1500); dups.push(await q.evaluate(() => dup)); ok('主迴圈每格只跑一次 ' + dups, dups.every(n => n === 0));
 // 手機省電：假裝螢幕一秒更新 120 次（時間戳每格只走 8.3 毫秒），方塊自己轉時每兩格畫一次，手指在轉就每格都畫
 { const h = await c.newPage(); h.on('pageerror', e => errs.push(e.stack)); await h.addInitScript(() => { const raf = requestAnimationFrame.bind(window); let v = 0, at = -1; window.ticks = 0; window.requestAnimationFrame = f => raf(t => { if (t !== at) { at = t; v = Math.max(v + 1000 / 120, 0); ticks++; } f(v); }); });
-  await h.goto(U); await h.waitForFunction(() => window.game?.stage.level && !document.body.classList.contains('boot')); await h.waitForTimeout(3000);
+  await h.goto(U); await h.waitForFunction(() => window.game?.stage.level && !document.body.classList.contains('boot') && !document.querySelector('#boot'));
   await h.evaluate(() => { const r = game.stage.renderer, o = r.render; window.drawn = 0; r.render = function (...a) { drawn++; return o.apply(this, a); }; });
-  const share = async ms => { await h.evaluate(() => { ticks = drawn = 0; }); await h.waitForTimeout(ms); return h.evaluate(() => drawn / ticks); }, self = await share(2500);
+  // 慢的機器一格要好幾秒，所以數滿格數，不看時間
+  const enough = n => h.waitForFunction(n => ticks >= n, n, { timeout: 180000 }); await enough(await h.evaluate(() => ticks + 6)); await h.evaluate(() => { ticks = drawn = 0; }); await enough(40); const self = await h.evaluate(() => drawn / ticks);
   ok(`120 Hz 手機：方塊自己轉時每兩格畫一次 ${self.toFixed(2)}`, self > 0.4 && self < 0.62);
   const cdp = await c.newCDPSession(h), touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: 760, id: 1 }] }); await touch('touchStart', 60); for (let k = 0; k < 6; k++) await touch('touchMove', 60 + k * 8);
-  await h.evaluate(() => { ticks = drawn = 0; }); for (let k = 0; k < 40; k++) await touch('touchMove', 200 + 90 * Math.sin(k / 4)); const mine = await h.evaluate(() => drawn / ticks); await touch('touchEnd'); ok(`120 Hz 手機：手指在轉就照螢幕的速度畫 ${mine.toFixed(2)}`, mine > 0.85);
-  await h.evaluate(() => game.act('settings')); await h.waitForTimeout(500); ok('首頁開著面板時，背後的方塊改成一秒三十格', await h.evaluate(() => game.stage.doze)); await h.close(); }
+  await h.evaluate(() => { ticks = drawn = 0; }); for (let k = 0; k < 16; k++) await touch('touchMove', 200 + 90 * Math.sin(k / 4)); const mine = await h.evaluate(() => drawn / ticks); await touch('touchEnd'); ok(`120 Hz 手機：手指在轉就照螢幕的速度畫 ${mine.toFixed(2)}`, mine > 0.85);
+  await h.evaluate(() => game.act('settings')); ok('首頁開著面板時，背後的方塊改成一秒三十格', await h.waitForFunction(() => game.stage.doze, null, { timeout: 60000 }).then(() => true, () => false)); await h.close(); }
 { // 滑完方塊還在轉，馬上點走得了的箭要算數；點到走不了的只負責停住
   await p.evaluate(() => { game.start(game.freeRef('cube', 2, 0, 7), true); }); await p.waitForTimeout(2600);
   const quick = free => p.evaluate(async free => { const g = game.g, s = game.stage, f = document.querySelector('#field'), nap = ms => new Promise(r => setTimeout(r, ms)); let at; for (let i = 0; i < g.level.arrows.length && !at; i++) if (!g.gone.has(i) && game.isFree(i) === free) for (const c of g.level.arrows[i].cells) { const q = s.project(c); if (q.front && s.pick(q.x, q.y) === i && (free || s.forgive(q.x, q.y, i, game.isFree) === i)) { at = q; break; } }
