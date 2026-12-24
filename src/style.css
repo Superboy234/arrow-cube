@@ -447,7 +447,7 @@ body:has(.big) .np { opacity: 0; } body:is(.duel, .won) .tools, body:is(.duel, .
   .home { --c: min(400px, 44vw); max-width: 1240px; display: grid; grid-template-columns: 1fr var(--c); grid-template-rows: 1fr auto auto 1.1fr; padding: 40px 48px; }
   .home header { display: contents; } .home header > div:first-child { grid-area: 2 / 2; margin-bottom: 26px; } .home nav { grid-area: 3 / 2; }
   .home .acts { position: absolute; top: 28px; right: 48px; flex-direction: row; }
-  .logo { font-size: 74px; } .home header p { font-size: 18px; margin-top: 14px; }
+  .logo { font-size: min(74px, 8.8vw); } .home header p { font-size: 18px; margin-top: 14px; }
   .go { min-height: 76px; font-size: 27px; } .tri { gap: 10px; margin-top: 10px; } .tri button { min-height: 70px; font-size: 18px; }
   /* 首頁開的面板都落在選單那一欄，左邊的方塊留著完整一顆 */
   #ui:has(.home) .sheet { left: auto; right: max(48px, calc(50vw - 572px)); top: 50%; bottom: auto; translate: 0 -50%; margin: 0; width: min(400px, 44vw); max-width: none; border-radius: 30px; max-height: min(86%, 760px); }

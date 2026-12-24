@@ -95,7 +95,7 @@ export class Duel {
   // ── 手指 ──
   /** solo：滑鼠這種只有一個點的，不分左右手，雙押按一下就算 */
   down(id: number, x: number, y: number, stamp: number, solo = false) {
-    if (!this.on) return false; const t = this.at(stamp); this.hand0 = { x, y }; if (solo) this.track(x, y, t, true); this.fingers.set(id, { x, y, t, raw: t + this.lag, hist: [{ x, y, t }], used: null }); if (!solo) this.flash[x < this.W / 2 ? 0 : 1] = 1; if (!this.shut) { this.taps.push(t + this.lag); this.learn(); }
+    if (!this.on) return false; const t = this.at(stamp); this.expire(t); if (!this.on) return false; /* 收漏的那一下可能剛好被震開 */ this.hand0 = { x, y }; if (solo) this.track(x, y, t, true); this.fingers.set(id, { x, y, t, raw: t + this.lag, hist: [{ x, y, t }], used: null }); if (!solo) this.flash[x < this.W / 2 ? 0 : 1] = 1; if (!this.shut) { this.taps.push(t + this.lag); this.learn(); }
     this.fx.push({ k: 'touch', t: this.perf, at: CORNER[0], c: this.look.ink, big: 0.6, x, y });
     if (this.shut) { if (!this.skipped) { this.skipped = true; this.io.scene(false, 0, true); } return false; } // 過場點一下就跳掉
     // 普通以上要用對的那隻手；正中間一條兩邊都算
@@ -122,7 +122,7 @@ export class Duel {
     m.used = ang; this.hand0 = { x, y }; const e = s.n.last ? 0 : t - s.t; this.judge(s, e); if (s.need > 0) this.judge(s, e); return true;
   }
   move(id: number, x: number, y: number, stamp: number, solo = false) {
-    if (!this.on) return false; const f = this.fingers.get(id), t = this.at(stamp); if (!f) return solo && this.sweep(x, y, t); if (solo) { this.track(x, y, t, true); if (t - f.hist[f.hist.length - 1].t > REST) f.used = null; } f.x = x; f.y = y; f.hist.push({ x, y, t }); while (f.hist.length > 2 && t - f.hist[0].t > 0.12) f.hist.shift();
+    if (!this.on) return false; const f = this.fingers.get(id), t = this.at(stamp); this.expire(t); if (!this.on) return false; if (!f) return solo && this.sweep(x, y, t); if (solo) { this.track(x, y, t, true); if (t - f.hist[f.hist.length - 1].t > REST) f.used = null; } f.x = x; f.y = y; f.hist.push({ x, y, t }); while (f.hist.length > 2 && t - f.hist[0].t > 0.12) f.hist.shift();
     for (const l of this.live) if (l.id === id && l.path) { const p = l.path[l.k]; if (p?.dir) l.far = Math.max(l.far, (x - l.ax) * p.dir); if (p?.dir && (x - l.ax) * p.dir < 0) l.ax = x; }
     const a = f.hist[0], dx = x - a.x, dy = y - a.y, dist = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
     if (f.used !== null && (dist < 7 || (dist > 14 && turnBy(ang, f.used) > 1.2))) f.used = null;
@@ -133,16 +133,24 @@ export class Duel {
     if (turnBy(ang, ANGLE[s.n.dir!]) > (this.c.level.pairs ? 0.96 : 1.2)) { if (!s.n.last && this.teach < 0 && !this.c.level.lax) this.lose(s); return false; }
     this.hand0 = { x, y }; const e = s.n.last || (a.t <= s.t && t >= s.t) ? 0 : t < s.t ? t - s.t : a.t - s.t; this.judge(s, e); if (solo && s.need > 0) this.judge(s, e); return true;
   }
-  up(id: number, stamp: number) { const t = this.at(stamp); if (this.mouse) this.mouse.on = false; for (const l of this.live) if (l.id === id) { if (l.path && !l.dead && l.k === l.path.length - 1 && t >= l.end - this.c.level.ok) this.nodes(l, l.end); l.id = -1; } this.fingers.delete(id); }
+  up(id: number, stamp: number) { const t = this.at(stamp); if (this.on) this.expire(t); if (this.mouse) this.mouse.on = false; for (const l of this.live) if (l.id === id) { if (l.path && !l.dead && l.k === l.path.length - 1 && t >= l.end - this.c.level.ok) this.nodes(l, l.end); l.id = -1; } this.fingers.delete(id); }
   /** 鍵盤：D F J K 或空白鍵是點與按住，方向鍵是滑 */
   key(code: string, press: boolean, stamp: number): boolean {
     const lane = KEYS[code] ?? (code === 'Space' || code === 'Enter' ? 1 : -1), dir = ARROWS[code];
     if (lane < 0 && !dir) return false; this.mouse = null; const id = 900 + (dir ? 9 : lane);
-    if (dir) { if (press) { const t = this.at(stamp), s = this.live.find(l => !l.got && l.n.kind === 'swipe' && (l.n.last ? t > l.t - this.c.level.ok : Math.abs(l.t - t) <= l.w)); if (s && (s.n.dir === dir || s.n.last)) { s.need = 1; this.hand0 = null; this.judge(s, s.n.last ? 0 : t - s.t); } for (const l of this.live) if (l.path && l.id >= 0 && ANGLE[dir] % Math.PI === 0) l.far = 99; } return true; }
+    if (dir) { if (press) { const t = this.at(stamp); this.expire(t); if (!this.on) return true; const s = this.live.find(l => !l.got && l.n.kind === 'swipe' && (l.n.last ? t > l.t - this.c.level.ok : Math.abs(l.t - t) <= l.w)); if (s && (s.n.dir === dir || s.n.last)) { s.need = 1; this.hand0 = null; this.judge(s, s.n.last ? 0 : t - s.t); } for (const l of this.live) if (l.path && l.id >= 0 && ANGLE[dir] % Math.PI === 0) l.far = 99; } return true; }
     if (press) { this.down(id, this.laneX(lane), this.H + 200, stamp); for (const l of this.live) if (l.id === id) l.far = 99; } else this.up(id, stamp); return true;
   }
 
   // ── 判定 ──
+  /** t 以前過了判定窗的都算漏。事件照順序到：手指動作的時刻已經過了，就不用再等。不先收掉，這一下會被算到前一顆頭上 */
+  private expire(t: number, late = 0) {
+    for (const l of this.live) {
+      if (l.t > t || !this.on) break;
+      if (!l.got && !l.n.last && t > l.t + l.w + late) { if (l.dead) l.got = 1; else this.lose(l); }
+      if (l.path && l.got && l.k < l.path.length) this.nodes(l, t, late);
+    }
+  }
   private judge(l: Live, err: number) {
     const good = Math.abs(err) <= this.c.level.fine * (this.o.calm ? 1.5 : 1), first = !l.got && l.need === (l.n.twin === undefined ? 1 : 2);
     l.need--; const twin = l.n.twin !== undefined, lane = twin && !first ? l.n.twin! : l.n.lane, part: Part = twin ? 'twin' : l.n.kind;
@@ -163,14 +171,14 @@ export class Duel {
     if (++this.ring < this.c.level.ring) return; if (this.c.level.safe) { this.ring = this.c.level.ring - 1; return; } this.ring = 0; this.undo = 0; this.grace = this.now + this.c.steps * this.c.six; this.io.lash();
   }
   /** 按住的箭：依序看每個彎與尾巴。彎只看手指有沒有往那邊帶，或本來就在那一軌 */
-  private nodes(l: Live, t: number) {
+  private nodes(l: Live, t: number, late = 0) {
     const w = this.c.level.ok, f = this.fingers.get(l.id);
     while (l.path && l.k < l.path.length) {
       const p = l.path[l.k], last = l.k === l.path.length - 1, held = l.id >= 0;
       if (p.dir && !last && t < p.t - w) { if (f) { l.ax = f.x; l.far = 0; } return; }
       if (!p.dir || last) { if (t < p.t - (last ? 0.02 : 0)) return; }
       const ok = held && (last || !p.dir || l.far >= 14 || (!!f && (f.x < this.W / 2) === left(p.lane) && t >= p.t - 0.04));
-      if (!ok && t <= p.t + w + LATE) return;
+      if (!ok && t <= p.t + w + late) return;
       if (ok) { this.score(true); const part = last ? 'hold' : 'bend'; this.strike(p.lane, l.n, true, part, { ...l.n, pitch: this.c.cells[Math.round(p.t / this.c.six)]?.lead ?? l.n.pitch }); }
       else this.slip(p.lane, l.n);
       l.k++; l.far = 0; if (f) l.ax = f.x; if (l.k >= l.path.length) { l.dead = 1; l.id = -1; }
@@ -212,10 +220,8 @@ export class Duel {
       if (l.t - t > 0.3) break;
       if (this.auto && !l.got && !l.dead && t >= l.t - 0.008) { this.hand0 = null; this.judge(l, 0); if (l.need > 0) this.judge(l, 0); if (l.path) l.id = 990; }
       if (this.auto && l.id === 990) l.far = 99;
-      if (!l.got && l.n.last) continue;
-      if (!l.got && heard > l.t + l.w + LATE) { if (l.dead) l.got = 1; else { this.lose(l); } }
-      if (l.path && l.got && l.k < l.path.length) this.nodes(l, heard);
     }
+    this.expire(heard, LATE); if (!this.on) return;
     this.draw(perf);
   }
 

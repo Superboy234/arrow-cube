@@ -688,6 +688,7 @@ export class Stage {
   }
   /** 過場：鏡頭推近、核心縮緊，wait 秒後炸開換成新的形狀 */
   morph(form: number, wait: number) { this.cut = { t: 0, wait, form, done: false }; this.poke(wait * 2 + 1); }
+  coreForm(form: number) { this.gem?.setForm(form); this.poke(1); }
   get filming() { return !!this.cut; }
   /** 還有箭正在長出來 */
   get arriving() { return this.items.some(it => it.mode === 'intro'); }
@@ -1293,6 +1294,7 @@ export class Stage {
   private bends = new Map<number, Set<number>>();
   setPair(ids: number[]) { if (ids.join() === this.pair.join()) return; for (const i of [...this.pair, ...ids]) if (this.items[i]) this.items[i].dirty = true; this.pair = ids; this.poke(0.3); }
   /** bad：自己的路是通的，但另一支走不了，整條路線畫成紅的、那一支也亮紅 */
+  get held() { return this.hold; }
   setHold(h: { i: number; blocked: number; k?: number; bad?: number } | null) {
     if (this.hold && this.hold.i !== h?.i) this.items[this.hold.i].dirty = true;
     this.hold = h ? { ...h, t: this.clock } : null;

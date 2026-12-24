@@ -644,7 +644,7 @@ function tap(i: number, at = performance.now()) {
   if (locked(i)) {
     const k = g.level.arrows[i].key; stage.wiggle(i); sound.locked(); haptics.locked(); toast(t('lockT'));
     // 鑰匙自己也走不了時不能亮成提示，玩家照著點會扣愛心：改成畫出它被誰擋住
-    if (isFree(k)) stage.setHint(k); else { stage.setHold(route(k)); setTimeout(() => { if (!down) stage.setHold(null); }, 1600); }
+    if (isFree(k)) stage.setHint(k); else { stage.setHold(route(k)); const h = stage.held; setTimeout(() => { if (stage.held === h) stage.setHold(null); }, 1600); }
     if (!stage.project(headCell(k)).front) stage.focus(k); return;
   }
   // 連動：任一邊被擋，就由被擋的那支去撞
@@ -916,6 +916,7 @@ function coreLoop(live: boolean) {
     coreAtHit = 0; if (!coreAt) coreAt = now + 900; if (now < coreAt) return;
     const mouse = matchMedia('(hover: hover) and (pointer: fine)').matches; solo = mouse && !data.seen.duelKey;
     const c = chartNow(), th = theme; document.body.classList.add('duel'); insets(true); const from = Math.min(Math.max(first(), g.block), c.blocks.length - 1); sound.duel(c.lead, c.blocks.slice(from).flatMap(b => b.bars)); // 只播這一段以後的，不然要從頭聽到這裡才有音符
+    stage.coreForm(formNow()[c.blocks[from].from * c.steps >= c.shield[1] ? 1 : 0]); // 從過場之後接著打，核心要已經是第二種樣子
     duel.start(c, { ink: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#fff', soft: th.soft, accent: th.accent, bad: th.bad, arrows: th.vivid, form: formNow()[0], next: formNow()[1] }, { from, teach: !data.seen.duel, zen: S.zen, calm: S.calm, mouse });
   }
 }
@@ -958,6 +959,8 @@ canvas.addEventListener('webglcontextlost', () => {
 canvas.addEventListener('webglcontextrestored', () => { clearInterval(lostT); if ($('[data-k=lost]', ui)) closeSheet(); });
 /** 第一次撞到的寬限到什麼時候；還在連點就往後延。比的是點下去的時刻：動畫在慢的手機上走得慢，用撞到的時刻比會誤扣 */
 let mercy = 0;
+/** 新規則剛放過的那一支：手抖再點一下也不扣 */
+let spared = -1;
 /** 每支箭最後一次被點的時刻 */
 const tapped = new Map<number, number>();
 stage.ev = {
@@ -972,9 +975,10 @@ stage.ev = {
     if (b && !wall && S.autoTurn && !rush && !g.atk && !down?.moved && !stage.facing(g.level.rays[i][b.k])) stage.focus(b.by, g.level.rays[i][b.k]); // 擋路的在背面：轉過去看；Boss 出招時不轉，免得鎖定的箭跑到背面
     // 這輩子第一次撞到只解釋，不扣愛心，接著一秒內的連點也不扣；擋路的能走就圈出來
     const now = performance.now(), first = !wall && once('block');
-    if (first || (!wall && (tapped.get(i) ?? now) < mercy)) { mercy = now + 1000; if (first) setCoach('block', 'c2', b && isFree(b.by) ? headCell(b.by) : -1, 5500); return; }
-    // 新規則第一次撞到也只解釋：外牆、連動、翻稜各一次
-    if (wall ? forgiven('wall') : g.level.arrows[i].link >= 0 ? forgiven('pair') : g.level.rays[i].some(c => g.level.topo.bend[c] >= 0) && forgiven('fold')) { if (!wall) mercy = now + 1000; return; }
+    if (first || ((!wall || i === spared) && (tapped.get(i) ?? now) < mercy)) { mercy = now + 1000; if (first) setCoach('block', 'c2', b && isFree(b.by) ? headCell(b.by) : -1, 5500); return; }
+    // 新規則第一次撞到也只解釋：外殼、連動、翻稜、轉彎各一次
+    const { rays, topo, arrows } = g.level, path = b ? rays[i].slice(0, b.k + 1) : rays[i], side = topo.nor[headCell(i)];
+    if (wall ? forgiven('wall') : arrows[i].link >= 0 ? forgiven('pair') : path.some(c => topo.nor[c] !== side) ? forgiven('fold') : path.some(c => topo.bend[c] >= 0) && forgiven('bend')) { spared = i; mercy = now + 1000; return; }
     if (g.failed.has(i)) return; // 同一支箭只罰一次
     g.failed.add(i); stage.markFailed(i); penalty();
   },
@@ -1063,6 +1067,7 @@ function sheet(html: string, dismiss = true) {
 /** 從設定點進來的那幾頁，關掉要回到設定原本捲到的地方 */
 let under: number | null = null;
 const nest = () => { under = $('.sheet [data-a=defaults]', ui) ? $('.scroll', ui).scrollTop : null; };
+const unnest = () => { const y = under!; settingsSheet(); $('.scroll', ui).scrollTop = y; under = null; };
 function closeSheet(refocus = true) { under = null; if (!sheetOpen) return; const look = !!$('[data-k=look]', ui); bye(...ui.querySelectorAll('.veil,.sheet')); sheetOpen = false; if (look) insets(); if (refocus) music.closed(); if (refocus) (backTo?.isConnected ? backTo : backTo?.dataset?.a ? $(`[data-a="${backTo.dataset.a}"]`, ui) : null)?.focus({ preventScroll: true }); }
 const head = (k: Key) => `<header><h2>${t(k)}</h2><button class="round" data-a="close" aria-label="${t('close')}">${ic(I.x)}</button></header>`;
 
@@ -1198,7 +1203,7 @@ function act(a: string) {
     case 'free': freeSheet(); break;
     case 'levels': levelSheet(); break;
     case 'settings': settingsSheet(); break;
-    case 'close': if (g.over && !g.demo && result) sheet(result, false); else if (under !== null) { const y = under; settingsSheet(); $('.scroll', ui).scrollTop = y; under = null; break; } else closeSheet(); if (g.demo && history.state === 'sheet') { popping = true; history.back(); } break;
+    case 'close': if (g.over && !g.demo && result) sheet(result, false); else if (under !== null) { unnest(); break; } else closeSheet(); if (g.demo && history.state === 'sheet') { popping = true; history.back(); } break;
     case 'log': nest(); logSheet(); break;
     case 'reload': location.reload(); break;
     case 'home': if (history.state === 'game') history.back(); else goHome(); break;
@@ -1277,6 +1282,7 @@ addEventListener('popstate', () => {
   const to = parseRef(location.hash.slice(1)); // 在已開啟的分頁貼上分享連結
   if (lanes.on) { if (to) lanes.close(); else { if (lanes.back()) history.pushState('lanes', ''); return; } }
   if (to) { history.replaceState(null, '', location.pathname + location.search); goHome(); start(to); return; }
+  if (sheetOpen && under !== null) { unnest(); if (!g.demo) history.pushState('game', ''); return; }
   if (g.demo) { closeSheet(); return; }
   if (sheetOpen && !g.over) { closeSheet(); history.pushState('game', ''); return; }
   goHome();
@@ -1292,7 +1298,7 @@ let shot: { x: number; y: number; t: number } | null = null;
 let hist: { x: number; y: number; t: number }[] = [];
 let hitTap = false, pinchD = 0;
 /** 還沒教過按住看路線之前，按久一點仍然算點 */
-const holdMs = () => !data.seen.hold && data.next < 3 && S.hold === 'mid' ? 900 : ({ short: 250, mid: 380, long: 600 })[S.hold] ?? 380;
+const holdMs = () => coach !== 'hold' && !data.seen.hold && data.next < 3 && S.hold === 'mid' ? 900 : ({ short: 250, mid: 380, long: 600 })[S.hold] ?? 380; // 正在教按住時照一般的算，不然照著做反而放箭
 let armed = -1;
 const slop = (e: PointerEvent) => (e.pointerType === 'mouse' ? 5 : 11);
 
