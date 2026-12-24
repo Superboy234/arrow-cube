@@ -28,7 +28,7 @@ import { songName, t, type Key } from './i18n.ts';
 import { isReady, prepare, take } from './maker.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
-const ui = $('#ui'), canvas = $<HTMLCanvasElement>('#c'), field = $<HTMLLabelElement>('#field'), badges = $('#badges'), live = $('#live'), fpsEl = $('#fps');
+const ui = $('#ui'), canvas = $<HTMLCanvasElement>('#c'), field = $<HTMLLabelElement>('#field'), badges = $('#badges'), live = $('#live'), fpsEl = $('#fps'), swEl = $('#sw');
 let raf = 0, nap = 0, idle = false;
 const S = data.settings;
 const sound = new Sound();
@@ -884,7 +884,7 @@ const duel = new Duel($('#duel'), {
     document.body.classList.toggle('cine', on && !S.calm); if (!on) { stage.morphEnd(); if (skip) haptics.unlock(); return; }
     const wait = Math.max(0.05, secs / 2), me = g; stage.morph(formNow()[1], wait); sound.shield(); setTimeout(() => { if (!here(me) || !duel.on || !stage.filming) return; sound.ignite(); sound.thud(1); sound.pierce(); haptics.smash(); back.pulse('win', 1); }, wait * 1000);
   },
-  block(k) { g.block = k; store(); const n = duelBlocks(); stage.crackCore(Math.min(2.6, k * 3 / n), false); sound.pierce(); sound.thud(0.8); haptics.smash(); back.pulse('win', 0.6); },
+  block(k) { clipOff = performance.now() + 1100; clipCore(); g.block = k; store(); const n = duelBlocks(); stage.crackCore(Math.min(2.6, k * 3 / n), false); sound.pierce(); sound.thud(0.8); haptics.smash(); back.pulse('win', 0.6); },
   beat(k) { stage.thump(k < 0 ? 1.4 : 1); if (k < 0 && k >= -4) { sound.fuse(-k); haptics.count(); } },
   taught() { data.seen.duel = 1; persist(); sound.unlockChime(); haptics.unlock(); },
   finish() {
@@ -921,6 +921,22 @@ function revive() {
   }, 3200);
 }
 let coreAt = 0;
+/** 核心戰時 3D 那一層也只露出盤面那一塊；碎光會噴很遠的那一秒，和打完之後，整張都露出來 */
+let clipOff = 0, clipped = '';
+function clipCore() {
+  const b = duel.box, on = duel.on && !lite && b.w > 0 && performance.now() > clipOff && !document.body.classList.contains('cine'), v = on ? `inset(${b.y}px ${Math.max(0, W - b.x - b.w)}px ${Math.max(0, H - b.y - b.h)}px ${b.x}px)` : '';
+  if (v !== clipped) canvas.style.clipPath = clipped = v;
+}
+/** 核心戰要跟著拍子，掉到 50 fps 以下就一段一段讓：3D 只算盤面那一塊（看不出差別）、背景停住、盤面與核心用一倍解析度、收掉背景圖。畫質設成「最高」只做第一段，再提醒一句 */
+const soft = stage.soft; let lite = soft ? 1 : 0, liteT = 0, liteN = 0;
+function lighten(dt: number) {
+  const end = S.quality === 'max' ? 1 : 4; if (!duel.on) { liteT = liteN = 0; return; } if (duel.teaching || document.hidden || dt > 0.25) return;
+  if (lite) stage.part = duel.box.w ? duel.box : null; liteT += dt; if (++liteN < 45) return;
+  const slow = liteT / liteN > 0.02; liteT = liteN = 0; if (!slow) return;
+  if (lite && !data.seen.lite) { data.seen.lite = 1; calls.note('lite', t(soft ? 'liteSoft' : end < 2 ? 'liteMax' : 'liteD')); } if (lite < end) { lite++; setLite(); }
+}
+/** 只在核心戰裡讓；離開就全部還回去，下一場直接從上次的程度開始 */
+function setLite() { const n = duel.on ? Math.min(lite, S.quality === 'max' ? 1 : 4) : 0; back.rest = n > 1; duel.most = n > 2 ? 1 : 3; stage.cap = n > 2 ? 1 : 9; if (!n) stage.part = null; document.body.classList.toggle('plain', n > 3); }
 /** 開面板、切到別的分頁就停；回來從這一段的開頭重來，前面有預備拍 */
 function coreLoop(live: boolean) {
   const now = performance.now();
@@ -931,10 +947,10 @@ function coreLoop(live: boolean) {
     const mouse = mouseOnly(); solo = mouse && !data.seen.duelKey;
     const c = chartNow(), th = theme; document.body.classList.add('duel'); insets(true); const from = Math.min(Math.max(first(), g.block), c.blocks.length - 1); sound.duel(c.lead, c.blocks.slice(from).flatMap(b => b.bars)); // 只播這一段以後的，不然要從頭聽到這裡才有音符
     stage.coreForm(formNow()[c.blocks[from].from * c.steps >= c.shield[1] ? 1 : 0]); // 從過場之後接著打，核心要已經是第二種樣子
-    duel.start(c, { ink: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#fff', soft: th.soft, accent: th.accent, bad: th.bad, arrows: th.vivid, form: formNow()[0], next: formNow()[1] }, { from, teach: !data.seen.duel, zen: S.zen, calm: S.calm, mouse, keys: mouse || document.body.classList.contains('typed') ? coreKeys().map(label) : [] });
+    duel.start(c, { ink: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#fff', soft: th.soft, accent: th.accent, bad: th.bad, arrows: th.vivid, form: formNow()[0], next: formNow()[1] }, { from, teach: !data.seen.duel, zen: S.zen, calm: S.calm, mouse, keys: mouse || document.body.classList.contains('typed') ? seatKeys() : [] }); setLite();
   }
 }
-function stopDuel() { duel.stop(); sound.endDuel(); coreAt = 0; if (document.body.classList.contains('duel')) { document.body.classList.remove('duel'); if (g?.core && !g.over) insets(true); } }
+function stopDuel() { duel.stop(); setLite(); clipCore(); sound.endDuel(); coreAt = 0; if (document.body.classList.contains('duel')) { document.body.classList.remove('duel'); if (g?.core && !g.over) insets(true); } }
 let medalQ = 0;
 function award() {
   const d = { ...data, streak: streak() }; // 只算一次，天天玩的人這一項最花時間
@@ -1100,7 +1116,7 @@ function settingsSheet() {
     ${sec('s_sound')}${range('music')}${range('sfx')}${hapticKind === 'tick' ? `<p class="note" style="margin:0">${t('silent')}</p>` : ''}${opt('tune')}${tog('np')}${tog('haptic', hapticKind === 'tick' ? 'hTick' : hapticKind === 'none' ? 'hNone' : undefined)}
     ${sec('s_ctrl')}${range('sense', 50, 200)}${tog('glide')}${opt('hold')}${tog('twice', 'twiceD')}${tog('askRestart')}${go('keys', 'keys').replace('class="row"', 'class="row kbo"')}
     ${sec('s_play')}${opt('pace')}${tog('autoTurn', 'autoTurnD')}${tog('autoNext')}${tog('zen', 'zenD')}
-    ${sec('s_view')}${opt('glass')}${tog('combo')}${tog('faceText')}${tog('clock')}${tog('fps', 'fpsD')}${tog('calm')}${opt('quality')}${navigator.wakeLock ? tog('awake') : ''}${document.fullscreenEnabled ? go('full', 'full') : ''}
+    ${sec('s_view')}${opt('glass')}${tog('combo')}${tog('faceText')}${tog('clock')}${tog('fps', soft ? 'softD' : 'fpsD')}${tog('calm')}${opt('quality')}${navigator.wakeLock ? tog('awake') : ''}${document.fullscreenEnabled ? go('full', 'full') : ''}
     ${sec('s_more')}<div class="row">${t('lang')}<div class="chips" style="margin:0"><button class="chip" aria-pressed="${S.lang === 'zh'}" data-a="lang:zh">中文</button><button class="chip" aria-pressed="${S.lang === 'en'}" data-a="lang:en">English</button></div></div>
     ${go('backup', 'backup', wiped ? t('wipeS') : undefined)}${go('log', 'log', `v${VERSION}`)}
     <button class="row" data-a="defaults">${t('defaults')}</button><button class="row danger" data-a="wipe">${t('wipe')}</button></div>`);
@@ -1133,9 +1149,11 @@ const lanes = new LaneGame({ ic, sound, theme: () => theme, leave() { last = per
 function openLanes(go?: { song: string; level: number }) { history[history.state === 'sheet' ? 'replaceState' : 'pushState']('lanes', ''); closeSheet(false); clearTimeout(nap); cancelAnimationFrame(raf); raf = 0; lanes.open(go); void keepAwake(); }
 let waiting: Action | null = null; /** 正在改核心戰的第幾個鍵：前四個是位子，後四個是滑的方向；跟音遊共用一組 */ let waitCore = -1;
 const coreKeys = () => [...S.lanes.keys, ...S.lanes.dirs];
+/** 印在位子上的鍵名：空白鍵沒被拿去用時，四個方向都印空白鍵 */
+const seatKeys = () => coreKeys().map((k, i) => label(i > 3 && !coreKeys().includes('Space') ? 'Space' : k));
 const bindCore = (i: number, code: string) => { const k = coreKeys(), o = k.indexOf(code); if (o >= 0) k[o] = k[i]; k[i] = code; S.lanes.keys = k.slice(0, 4); S.lanes.dirs = k.slice(4); };
 function keySheet() {
-  sheet(`${head('keys')}<div class="scroll"><p class="note">${t('keysD')}</p>${ACTIONS.map(a => `<div class="row"><span>${t(('k_' + a) as Key)}</span><button class="kb ${waiting === a ? 'wait' : ''}" data-a="bind:${a}">${waiting === a ? t('press') : label(keyOf(a))}</button></div>`).join('')}<h3>${t('coreKeys')}</h3>${coreKeys().map((k, i) => `<div class="row"><span>${i < 4 ? t(`ck${i}` as Key) : t(`ln_dir${i - 4}` as Key)}</span><button class="kb ${waitCore === i ? 'wait' : ''}" data-a="cbind:${i}">${waitCore === i ? t('press') : label(k)}</button></div>`).join('')}<button class="cta alt" style="margin-top:10px" data-a="keyreset">${t('keyReset')}</button></div>`);
+  sheet(`${head('keys')}<div class="scroll"><p class="note">${t('keysD')}</p>${ACTIONS.map(a => `<div class="row"><span>${t(('k_' + a) as Key)}</span><button class="kb ${waiting === a ? 'wait' : ''}" data-a="bind:${a}">${waiting === a ? t('press') : label(keyOf(a))}</button></div>`).join('')}<h3>${t('coreKeys')}</h3>${coreKeys().includes('Space') ? '' : `<p class="note">${t('thumbD')}</p>`}${coreKeys().map((k, i) => `<div class="row"><span>${i < 4 ? t(`ck${i}` as Key) : t(`ln_dir${i - 4}` as Key)}</span><button class="kb ${waitCore === i ? 'wait' : ''}" data-a="cbind:${i}">${waitCore === i ? t('press') : label(k)}</button></div>`).join('')}<button class="cta alt" style="margin-top:10px" data-a="keyreset">${t('keyReset')}</button></div>`);
 }
 /** 鍵盤選箭：在看得到的箭之間循環 */
 let sel = -1, musicWas = 0.7;
@@ -1332,14 +1350,14 @@ const holdMs = () => coach !== 'hold' && !data.seen.hold && data.next < 3 && S.h
 let armed = -1;
 const slop = (e: PointerEvent) => (e.pointerType === 'mouse' ? 5 : 11);
 
-canvas.addEventListener('pointerdown', e => {
-  if (g.core && !g.demo) { if (!sheetOpen && (e.pointerType !== 'mouse' || e.button === 0)) { if (e.pointerType === 'mouse' && duel.on) delete data.seen.duelKey; try { canvas.setPointerCapture(e.pointerId); } catch { /* 同下 */ } if (duel.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, e.pointerType === 'mouse')) hitTap = true; } return; }
+field.addEventListener('pointerdown', e => {
+  if (g.core && !g.demo) { if (!sheetOpen && (e.pointerType !== 'mouse' || e.button === 0)) { if (e.pointerType === 'mouse' && duel.on) delete data.seen.duelKey; try { field.setPointerCapture(e.pointerId); } catch { /* 同下 */ } if (duel.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, e.pointerType === 'mouse')) hitTap = true; } return; }
   if (sheetOpen || (e.pointerType === 'mouse' && e.button !== 0) || pts.size > 1) return; // 第三指不理
   const press = (i: number): Press => ({ id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, i, moved: false, peek: 0, multi: false });
   const show = (i: number) => stage.setHold(route(i));
   // 用手指時：點到走不了的，旁邊幾乎一樣近就有走得了的，算那支
   const pick = (strict = false) => { const i = stage.pick(e.clientX, e.clientY, strict); return i < 0 || strict || g.skill || e.pointerType === 'mouse' || isFree(i) ? i : stage.forgive(e.clientX, e.clientY, i, isFree); };
-  try { canvas.setPointerCapture(e.pointerId); } catch { /* 合成事件沒有真實 pointer */ }
+  try { field.setPointerCapture(e.pointerId); } catch { /* 合成事件沒有真實 pointer */ }
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 1) {
     const halt = stage.spinning, again = !!shot && e.timeStamp - shot.t < 350 && Math.hypot(e.clientX - shot.x, e.clientY - shot.y) < 14;
@@ -1356,14 +1374,14 @@ canvas.addEventListener('pointerdown', e => {
     const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); 
   }
 });
-canvas.addEventListener('pointerleave', () => { if (!pts.size) pairUp(-1); });
+field.addEventListener('pointerleave', () => { if (!pts.size) pairUp(-1); });
 /** 滑鼠移到箭上換游標，看得出會點到哪支；只換游標，不重畫 */
 let hoverF = 0;
 function hover(x: number, y: number) {
   if (hoverF || !g) return;
   hoverF = requestAnimationFrame(() => { hoverF = 0; if (!pts.size) { const off = (g.over && !g.demo) || sheetOpen || !ready(), i = off || g.core ? -1 : stage.pick(x, y); canvas.style.cursor = off ? '' : i >= 0 || (g.demo && held && onCube(x, y)) ? 'pointer' : 'grab'; if (!g.demo) pairUp(i); } });
 }
-canvas.addEventListener('pointermove', e => {
+field.addEventListener('pointermove', e => {
   if (duel.on) { if (duel.move(e.pointerId, e.clientX, e.clientY, e.timeStamp, e.pointerType === 'mouse')) hitTap = true; return; }
   const p = pts.get(e.pointerId);
   if (!p || !down) { if (e.pointerType === 'mouse') hover(e.clientX, e.clientY); return; }
@@ -1427,15 +1445,15 @@ const click = (d: Press, e: PointerEvent, cancel: boolean) => {
     if (who >= 0) { data.stats.guests |= 1 << who; [0, 2, 4].forEach((n, k) => setTimeout(() => sound.star(n), k * 120)); haptics.star(); award(); persist(); }
   }
 };
-canvas.addEventListener('pointerup', e => up(e, false));
-canvas.addEventListener('pointercancel', e => up(e, true));
-canvas.addEventListener('contextmenu', e => e.preventDefault());
+field.addEventListener('pointerup', e => up(e, false));
+field.addEventListener('pointercancel', e => up(e, true));
+field.addEventListener('contextmenu', e => e.preventDefault());
 /** iPhone 的系統手勢只能在 touchstart 擋：從左右邊緣滑會變成上一頁；核心戰點一下馬上再按住會跳放大鏡。擋了就沒有輕觸感，所以其他時候不擋 */
 let touchAt = 0;
-canvas.addEventListener('touchstart', e => { const x = e.changedTouches[0].clientX, again = e.timeStamp - touchAt < 500; touchAt = e.timeStamp; if (e.cancelable && (x < 20 || x > innerWidth - 20 || (duel.on && again))) e.preventDefault(); }, { passive: false });
+field.addEventListener('touchstart', e => { const x = e.changedTouches[0].clientX, again = e.timeStamp - touchAt < 500; touchAt = e.timeStamp; if (e.cancelable && (x < 20 || x > innerWidth - 20 || (duel.on && again))) e.preventDefault(); }, { passive: false });
 // 只有真的點中箭才讓 label 切換 switch（= iOS 的觸感）
-canvas.addEventListener('click', e => { if (!hitTap) e.preventDefault(); hitTap = false; });
-canvas.addEventListener('wheel', e => { e.preventDefault(); if (sheetOpen) return; stage.pinch(e.ctrlKey ? Math.max(0.8, Math.min(1.25, Math.exp(-e.deltaY * 0.01))) : Math.exp(-e.deltaY * 0.0016), e.clientX, e.clientY, false); /* 觸控板捏合會帶 ctrlKey，數值小很多 */ clearTimeout(wheelT); wheelT = window.setTimeout(() => stage.endPinch(), 260); }, { passive: false });
+field.addEventListener('click', e => { if (e.target === swEl) return; /* 標籤轉過去的那一下 */ if (!hitTap) e.preventDefault(); hitTap = false; });
+field.addEventListener('wheel', e => { e.preventDefault(); if (sheetOpen) return; stage.pinch(e.ctrlKey ? Math.max(0.8, Math.min(1.25, Math.exp(-e.deltaY * 0.01))) : Math.exp(-e.deltaY * 0.0016), e.clientX, e.clientY, false); /* 觸控板捏合會帶 ctrlKey，數值小很多 */ clearTimeout(wheelT); wheelT = window.setTimeout(() => stage.endPinch(), 260); }, { passive: false });
 let wheelT = 0;
 for (const n of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(n, e => e.preventDefault());
 
@@ -1514,7 +1532,7 @@ function wakeUp() { clearTimeout(nap); if (!raf && !lanes.on) raf = requestAnima
 let fpsN = 0, fpsAt = 0;
 function paintFps(now: number) {
   if (!S.fps) return; const d = now - fpsAt; fpsN++;
-  if (d < 500) return; if (d < 2000) fpsEl.textContent = `${Math.round(fpsN * 1000 / d)} fps · ${+stage.res.toFixed(2)}×`; fpsAt = now; fpsN = 0;
+  if (d < 500) return; if (d < 2000) fpsEl.textContent = `${Math.round(fpsN * 1000 / d)} fps · ${+stage.res.toFixed(2)}×${soft ? ` · ${t('fpsSoft')}` : ''}`; fpsAt = now; fpsN = 0;
 }
 for (const n of ['pointerdown', 'keydown', 'wheel']) addEventListener(n, wakeUp, { capture: true, passive: true });
 function loop(now: number) {
@@ -1539,7 +1557,7 @@ function run(now: number): boolean {
     if (rush.left <= 0) endRush();
   }
   if (S.clock && !g.demo) paintLeft();
-  paintBars(); bossLoop(dt); duel.frame(now);
+  paintBars(); bossLoop(dt); duel.frame(now); clipCore(); lighten(dt);
   const moved = stage.frame(dt);
   if (moved) {
     if (splash) unveil();

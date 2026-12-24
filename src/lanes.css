@@ -1,7 +1,7 @@
 /* 四軌音遊。面板沿用 style.css 的 .sheet、.chip、.cta，這裡只管版位 */
 #lanes { position: fixed; inset: 0; z-index: 4; padding: var(--st) var(--sr) var(--sb) var(--sl); touch-action: none; }
 #lanes[hidden] { display: none; }
-#lanes > canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#lanes > canvas { position: absolute; top: 0; height: 100%; pointer-events: none; } .lnpad { position: absolute; inset: 0; touch-action: none; }
 .lnui { position: absolute; inset: 0; pointer-events: none; }
 /* 上面那張收觸控，下面那張放不會動的 */
 /* 首頁停住：背景留著最後一格，方塊與介面先藏起來 */

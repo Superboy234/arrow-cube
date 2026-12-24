@@ -6,6 +6,7 @@
 // 全程沒有文字：第一次由一根示範的手指帶著做，之後靠形狀、亮度與聲音。
 
 import { endOf, fit, type Chart, type Note } from './core/chart.ts';
+import { Follow } from './core/clock.ts';
 
 export type Part = 'tap' | 'swipe' | 'hold' | 'bend' | 'twin';
 export interface Look { ink: string; accent: string; bad: string; soft: string; arrows: string[]; /** 拍子圈與核心外圈的形狀：0 圓、1 六角、2 方、3 菱、4 刺；過場之後換成 next */ form: number; next: number }
@@ -32,6 +33,7 @@ export const ANGLE: Record<string, number> = { R: 0, D: Math.PI / 2, L: Math.PI,
 /** 點與按住的四個角：左下、左上、右上、右下；滑的四邊 */
 const CORNER: Seat[] = [{ x: -0.74, y: 0.72 }, { x: -0.74, y: -0.72 }, { x: 0.74, y: -0.72 }, { x: 0.74, y: 0.72 }], EDGE: Record<string, Seat> = { R: { x: 1, y: 0, dir: 'R' }, L: { x: -1, y: 0, dir: 'L' }, U: { x: 0, y: -1, dir: 'U' }, D: { x: 0, y: 1, dir: 'D' } }, SEATS = [...CORNER, ...Object.values(EDGE)];
 const TAU = Math.PI * 2;
+const NONE = { x: 0, y: 0, w: 0, h: 0 };
 /** 滑多遠才算：手指、按著滑鼠、沒按就劃過去 */
 const FLICK = { touch: 22, drag: 16, sweep: 36 };
 /** 滑鼠停這麼久再動就是新的一劃；只看位移的話，停一下再用力甩，第一步就超過門檻，會一直當成上一劃 */
@@ -53,7 +55,7 @@ export class Duel {
   constructor(el: HTMLCanvasElement, io: Io) { this.el = el; this.io = io; this.g = el.getContext('2d')!; new ResizeObserver(() => { this.resized = true; }).observe(el); addEventListener('resize', () => { this.resized = true; }); try { this.lag = Math.max(-0.06, Math.min(0.36, +(localStorage.getItem(LAG) ?? 0) || 0)); } catch { /* 沒有儲存空間就每次重新對時 */ } }
 
   start(c: Chart, look: Look, o: Opt) {
-    this.resized = true; this.c = c; this.look = look; this.ink = this.inks(look.arrows); this.o = o; this.on = true; this.block = o.from; this.ring = 0; this.grace = -1; this.synced = false; this.fx = []; this.fingers.clear(); this.beatAt = -99; this.taps = []; this.undo = 0; this.shut = this.skipped = false; this.cutV = 0; this.cx = -1; this.mouse = null; this.birth = performance.now();
+    this.resized = true; this.c = c; this.look = look; this.ink = this.inks(look.arrows); this.o = o; this.on = true; this.block = o.from; this.ring = 0; this.grace = -1; this.synced = false; this.fx = []; this.fingers.clear(); this.beatAt = -99; this.taps = []; this.undo = 0; this.shut = this.skipped = false; this.cutV = 0; this.cx = -1; this.mouse = null; this.wide = false; this.birth = performance.now();
     if (!o.from) { this.perfect = this.hits = this.total = this.streak = 0; }
     this.from = c.blocks[o.from].from * c.steps; this.teach = o.teach ? 0 : -1; this.lesson = -1; this.live = []; if (o.from) this.grace = (this.from + 2 * c.steps) * c.six; // 重來的頭兩小節不罰，讓手先跟上
     if (this.teach < 0) { this.build(); this.io.go(); }
@@ -78,14 +80,12 @@ export class Duel {
   }
 
   // ── 時間 ──
-  /** 小節表只從這一段開始播，所以 body 要加上這一段的起點。音訊時鐘一塊一塊跳，用畫面時鐘接起來再慢慢對準；差太多才直接跳過去 */
-  private now = 0; private perf = 0;
+  /** 小節表只從這一段開始播，所以 body 要加上這一段的起點。怎麼對準見 core/clock.ts */
+  private clock = new Follow(); private now = 0; private perf = 0;
   private sync(perf: number) {
     const p = this.io.place(), raw = (this.teach >= 0 ? p.lead : p.body) * this.c.six;
     if (!Number.isFinite(raw)) { this.now = -9; this.synced = false; return; }
-    const want = raw + (this.teach >= 0 ? 0 : this.from * this.c.six) - perf / 1000, off = want - this.base;
-    if (!this.synced || Math.abs(off) > 0.06) { this.base = want; this.synced = true; } else this.base += off * 0.06;
-    this.now = perf / 1000 + this.base; this.perf = perf;
+    if (!this.synced) this.clock.reset(); this.now = this.clock.step(raw + (this.teach >= 0 ? 0 : this.from * this.c.six), performance.now() / 1000, perf / 1000); this.base = this.clock.base; this.synced = true; this.perf = perf;
   }
   /** 按下的時刻換成譜面秒數。對時只動判定、不動畫面：畫面要是跟著挪，看著畫面打的人會跟著它越追越慢 */
   private at(stamp: number) { return (Math.abs(stamp - this.perf) < 1500 ? stamp / 1000 + this.base : this.now) - this.lag; }
@@ -132,12 +132,12 @@ export class Duel {
     this.hand0 = { x, y }; const e = s.n.last || (a.t <= s.t && t >= s.t) ? 0 : t < s.t ? t - s.t : a.t - s.t; this.judge(s, e); if (solo && s.need > 0) this.judge(s, e); return true;
   }
   up(id: number, stamp: number) { const t = this.at(stamp); if (this.on) this.expire(t); if (this.mouse) this.mouse.on = false; for (const l of this.live) if (l.id === id) { if (l.path && !l.dead && l.k === l.path.length - 1 && t >= l.end - this.c.level.ok) this.nodes(l, l.end); l.id = -1; } this.fingers.delete(id); }
-  /** 鍵盤：四個位子的鍵是點與按住，四個方向的鍵是滑，玩家可以改；空白鍵與 Enter 沒被拿去用時也能點 */
+  /** 鍵盤：四個位子的鍵是點與按住，四個方向的鍵是滑，玩家可以改。兩隻手擺在位子鍵上就沒手按方向了，所以空白鍵（拇指）哪個方向的箭都算 */
   binds = (): { keys: string[]; dirs: string[] } => ({ keys: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'], dirs: ['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'] });
   key(code: string, press: boolean, stamp: number): boolean {
-    const { keys, dirs } = this.binds(), dir = 'LDUR'[dirs.indexOf(code)], at = keys.indexOf(code), lane = at >= 0 || dir ? at : code === 'Space' || code === 'Enter' ? 1 : -1;
-    if (lane < 0 && !dir) return false; this.mouse = null; const id = 900 + (dir ? 9 : lane);
-    if (dir) { if (press) { const t = this.at(stamp); this.expire(t); if (!this.on) return true; const s = this.live.find(l => !l.got && l.n.kind === 'swipe' && (l.n.last ? t > l.t - this.c.level.ok : Math.abs(l.t - t) <= l.w)); if (s && (s.n.dir === dir || s.n.last)) { s.need = 1; this.hand0 = null; this.judge(s, s.n.last ? 0 : t - s.t); } for (const l of this.live) if (l.path && l.id >= 0 && ANGLE[dir] % Math.PI === 0) l.far = 99; } return true; }
+    const { keys, dirs } = this.binds(), dir = 'LDUR'[dirs.indexOf(code)], at = keys.indexOf(code), thumb = code === 'Space' && at < 0 && !dir, lane = at >= 0 || dir ? at : code === 'Enter' ? 1 : -1;
+    if (lane < 0 && !dir && !thumb) return false; this.mouse = null; const id = 900 + (dir ? 9 : lane);
+    if (dir || thumb) { if (press) { const t = this.at(stamp); this.expire(t); if (!this.on) return true; const s = this.live.find(l => !l.got && l.n.kind === 'swipe' && (l.n.last ? t > l.t - this.c.level.ok : Math.abs(l.t - t) <= l.w)); if (s && (thumb || s.n.dir === dir || s.n.last)) { s.need = 1; this.hand0 = null; this.judge(s, s.n.last ? 0 : t - s.t); } for (const l of this.live) if (l.path && l.id >= 0 && dir && ANGLE[dir] % Math.PI === 0) l.far = 99; } return true; }
     if (press) { this.down(id, this.laneX(lane), this.H + 200, stamp); for (const l of this.live) if (l.id === id) l.far = 99; } else this.up(id, stamp); return true;
   }
 
@@ -226,16 +226,34 @@ export class Duel {
 
   // ── 畫面 ──
   /** 打完就把畫布縮到最小：三倍螢幕的全螢幕畫布占 12 MB，不還回去會一直留著 */
-  private clear() { this.el.width = this.el.height = 1; this.W = 0; this.el.style.background = this.shade = ''; this.drawn = false; }
+  private clear() { this.el.width = this.el.height = 1; this.W = 0; this.box = NONE; this.dark = null; this.drawn = false; }
   /** 視窗大小只在變了之後才讀：每格讀 innerWidth，剛改過文字的那一格就會被迫當場排版 */
   private resized = true;
-  private size() { if (!this.resized) return; this.resized = false; const W = innerWidth, H = innerHeight, d = Math.min(devicePixelRatio || 1, 3); if (W === this.W && H === this.H && d === this.dpr) return; this.W = W; this.H = H; this.dpr = d; this.el.width = Math.round(W * d); this.el.height = Math.round(H * d); }
+  /** 畫面跟不上時由外面壓低，平常不動 */ most = 3;
+  private size() { const d = Math.min(devicePixelRatio || 1, this.most); if (!this.resized && d === this.dpr) return; this.resized = false; const W = innerWidth, H = innerHeight; if (W === this.W && H === this.H && d === this.dpr) return; this.W = W; this.H = H; this.dpr = d; this.box = NONE; }
+  /** 畫布只蓋住盤面那一塊。鋪滿整個螢幕的話，瀏覽器每一格都要把一大片透明疊上去，沒有顯示卡加速時光這樣就掉到二十幾格 */
+  box = NONE; private wide = false; private dark: { c: HTMLCanvasElement; a: number } | null = null;
+  private crop() {
+    const { W, H, cx, cy, S } = this, m = this.mouse, out = (x: number, y: number) => x < this.box.x + 24 || x > this.box.x + this.box.w - 24 || y < this.box.y + 24 || y > this.box.y + this.box.h - 24;
+    if (!this.wide && this.box.w && (m && out(m.x, m.y) || [...this.fingers.values()].some(f => f.y < H && out(f.x, f.y)))) this.wide = true; // 游標或手指跑到外面，就整張都畫，免得軌跡被切掉
+    const all = this.wide || this.teach >= 0, hw = Math.max(this.rx * 1.6, this.rx + S * 1.8), hh = Math.max(this.ry * 1.5, this.ry + S * 1.8), x0 = all ? 0 : Math.max(0, cx - hw), y0 = all ? 0 : Math.max(0, cy - hh), x1 = all ? W : Math.min(W, cx + hw), y1 = all ? H : Math.min(H, cy + hh), b = this.box;
+    if (b.w && x0 >= b.x && y0 >= b.y && x1 <= b.x + b.w && y1 <= b.y + b.h && b.w * b.h < (x1 - x0) * (y1 - y0) * 1.3) return;
+    const pad = all ? 0 : 16, x = Math.max(0, Math.floor(x0 - pad)), y = Math.max(0, Math.floor(y0 - pad)), w = Math.min(W, Math.ceil(x1 + pad)) - x, h = Math.min(H, Math.ceil(y1 + pad)) - y; this.box = { x, y, w, h }; this.dark = null;
+    this.el.width = Math.round(w * this.dpr); this.el.height = Math.round(h * this.dpr); this.el.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+  }
+  /** 墊一塊往外淡掉的暗面，音符跟背景分得開。先畫好一張，每一格整張蓋上去，順便當成清畫面 */
+  private shadow() {
+    const { box: b, dpr: d } = this, a = Math.round((1 - this.cutV) * Math.min(1, (this.perf - this.birth) / 450) * 8) / 8 * 0.62; if (this.dark?.a === a) return this.dark.c;
+    const c = this.dark?.c ?? document.createElement('canvas'); c.width = this.el.width; c.height = this.el.height; const g = c.getContext('2d')!, X = this.rx * 1.6, Y = this.ry * 1.5; this.dark = { c, a };
+    if (a) { g.setTransform(d * X, 0, 0, d * Y, d * (this.cx - b.x), d * (this.cy - b.y)); const q = g.createRadialGradient(0, 0, 0, 0, 0, 1); q.addColorStop(0, '#0000'); q.addColorStop(0.18, '#0000'); q.addColorStop(0.34, `rgb(0 0 0 / ${a})`); q.addColorStop(0.55, `rgb(0 0 0 / ${a})`); q.addColorStop(1, '#0000'); g.fillStyle = q; g.fillRect(-1, -1, 2, 2); }
+    return c;
+  }
   private gap() { return Math.min(this.W * 0.2, 200); }
   /** 四個位置在螢幕上大概的橫座標；鍵盤與示範的手指用 */
   private laneX(l: number) { return this.W / 2 + (l - 1.5) * this.gap(); }
   private pan(l: number) { return (l - 1.5) / 1.5 * 0.7; }
   // 版面：位子圍著核心排成橢圓，直式高、橫式寬。核心被打得晃動時位子不跟著晃，才對得準
-  private cx = -1; private cy = 0; private rx = 140; private ry = 180; private R = 70; private S = 52; private unit = new Float32Array(72); private flash = [0, 0]; private shade = '';
+  private cx = -1; private cy = 0; private rx = 140; private ry = 180; private R = 70; private S = 52; private unit = new Float32Array(72); private flash = [0, 0];
   /** 最近一次出手的地方；鍵盤與自動打沒有 */
   private hand0: { x: number; y: number } | null = null; private mouse: Mouse | null = null;
   private seatUp(calm: boolean) {
@@ -243,8 +261,7 @@ export class Duel {
     this.ry = land ? Math.min(H * (H < 480 ? 0.31 : 0.26), 270) : Math.min(H * 0.21, W * 0.47); this.rx = land ? Math.min(W * 0.3, this.ry * 1.5) : W * 0.37;
     if (H > 480) this.ry = Math.max(90, Math.min(this.ry, this.cy - 166)); // 上面的箭不碰到連擊數
     this.S = Math.max(38, Math.min(70, Math.min(this.rx, this.ry) * 0.345));
-    // 墊一塊往外淡掉的暗面，音符跟背景分得開；交給樣式畫，不佔每一格的時間
-    const a = Math.round((1 - this.cutV) * Math.min(1, (this.perf - this.birth) / 450) * 8) / 8 * 0.62, s = `radial-gradient(${Math.round(this.rx * 1.6)}px ${Math.round(this.ry * 1.5)}px at ${Math.round(this.cx / 4) * 4}px ${Math.round(this.cy / 4) * 4}px, #0000 18%, rgb(0 0 0 / ${a}) 34%, rgb(0 0 0 / ${a}) 55%, #0000)`; if (s !== this.shade) this.el.style.background = this.shade = s;
+    this.crop();
   }
   private u(t: number) { return 1 - (t - this.now) / this.c.level.fall; }
   private seat(lane: number, n: Note): Seat { return n.kind === 'swipe' ? EDGE[n.dir!] : CORNER[lane]; }
@@ -294,11 +311,10 @@ export class Duel {
     if (!q.dir) { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, s * 0.13, 0, TAU); g.fill(); }
   }
   private draw(perf: number) {
-    this.size(); this.drawn = true; const dt = Math.min(0.25, Math.max(0, perf - this.drew) / 1000), fade = Math.exp(-dt * 9); this.drew = perf; const g = this.g, { W, H } = this, t = this.now, c = this.c, L = this.look, calm = this.o.calm, S = this.S;
+    this.size(); this.drawn = true; const dt = Math.min(0.25, Math.max(0, perf - this.drew) / 1000), fade = Math.exp(-dt * 9); this.drew = perf; const g = this.g, t = this.now, c = this.c, L = this.look, calm = this.o.calm, S = this.S;
     this.seatUp(calm); const past = t / c.six >= (c.shield[0] + c.shield[1]) / 2, intro = Math.min(1, (perf - this.birth) / 450);
     this.shape(past ? L.next : L.form, perf); this.cutV += ((this.shut && !this.skipped ? 1 : 0) - this.cutV) * (calm ? 1 : 1 - fade); if (this.cutV < 0.004) this.cutV = 0; const see = intro * (1 - this.cutV);
-    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, W, H); g.lineCap = g.lineJoin = 'round'; g.globalAlpha = 1; this.pulse *= Math.exp(-dt * 6.3); for (const k of [0, 1]) this.flash[k] *= fade;
-    if (this.cutV) { const h = H * 0.12 * this.cutV; g.fillStyle = '#000'; if (!calm) { g.fillRect(0, 0, W, h); g.fillRect(0, H - h, W, h); } }
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'copy'; g.drawImage(this.shadow(), 0, 0); g.globalCompositeOperation = 'source-over'; g.setTransform(this.dpr, 0, 0, this.dpr, -this.box.x * this.dpr, -this.box.y * this.dpr); g.lineCap = g.lineJoin = 'round'; g.globalAlpha = 1; this.pulse *= Math.exp(-dt * 6.3); for (const k of [0, 1]) this.flash[k] *= fade;
     if (see <= 0.01) return;
     // 每小節從核心盪出一圈細線，跟音符同速
     if (this.synced) for (let b = Math.ceil((t - 0.02) / (4 * c.six)); ; b++) { const u = this.u(b * 4 * c.six); if (u < 0) break; if (u > 1) continue; if (b % (c.steps / 4)) continue; g.globalAlpha = 0.24 * Math.min(1, u * 4) * see; g.strokeStyle = L.ink; g.lineWidth = 1.6; g.beginPath(); this.ripple(u); g.stroke(); }

@@ -350,7 +350,7 @@ export class Backdrop {
   setView(yaw: number, pitch: number) { this.yaw = Math.sin(yaw); this.pitch = Math.sin(pitch); }
   setProgress(p: number) { p = Math.min(1, Math.max(0, p || 0)); if (p !== this.goal) { this.goal = p; this.touch(); } }
   pulse(kind: 'launch' | 'hit' | 'face' | 'win', strength: number, x = this.w / 2, y = this.h / 2) {
-    if (!this.gl || this.calm || this.paused) return;
+    if (!this.gl || this.calm || this.paused || this.held2) return;
     if (kind === 'launch') { this.rings.push({ x: (x - this.w / 2) / this.h, y: 1 - y / this.h, s: strength, t: 0 }); if (this.rings.length > 3) this.rings.shift(); }
     else if (kind === 'hit') this.hit = Math.max(this.hit, Math.min(1, strength));
     else if (kind === 'face') this.face = 0;
@@ -415,7 +415,9 @@ export class Backdrop {
     this.job = null; gl.useProgram(d.copy); gl.drawArrays(gl.TRIANGLES, 0, 3); this.canvas.style.opacity = '';
   }
 
-  private get still() { return this.calm || this.paused || this.stuck; }
+  /** 核心戰跟不上時停住 */
+  set rest(b: boolean) { if (b !== this.held2) { this.held2 = b; this.fresh(); this.touch(); } } private held2 = false;
+  private get still() { return this.calm || this.paused || this.stuck || this.held2; }
   private touch() { this.dirty = true; if (this.gl && !this.raf) { this.prev = 0; this.raf = 1; } }
   /** 由主迴圈呼叫，同一格只送一次畫面；idle 是靜止時一秒三十格 */
   tick = (now: number, idle = false) => {

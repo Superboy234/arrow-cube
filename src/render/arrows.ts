@@ -115,17 +115,20 @@ const PT = 6; // 參數貼圖每支箭幾格
  * 軌道貼圖：每節兩格，圓弧起點與弧長；前進方向、轉向後方向、法線（-1 為翻稜）、半徑
  */
 const HEADER = /* glsl */`
-attribute vec4 aO; attribute vec4 aQ; attribute vec3 aN; attribute vec3 aT; attribute vec4 aS; attribute float aId;
+attribute vec4 aO; attribute vec4 aQ; attribute vec4 aN; attribute vec3 aT; attribute vec4 aS; attribute float aId;
 uniform highp sampler2D uPar; uniform highp sampler2D uPath; uniform int uMove; uniform vec2 uSk;
-vec3 gP, gN, gT; vec4 gU, gS, gC, gF; float gH, gK; bool gOff; // 位置、法線、前進方向、面法線與影子濃度、（弧長、橫向、影子濃淡、身 0..1 頭 1..2）、顏色與強調、狀態、離面高度、縮放
-vec3 fP, fT, fN;
+vec3 gP, gN, gT; vec4 gU, gS, gC, gF; float gH, gK, gE; bool gOff; // gE：離最近的翻稜多遠，貼著是 1、一格半外是 0。 位置、法線、前進方向、面法線與影子濃度、（弧長、橫向、影子濃淡、身 0..1 頭 1..2）、顏色與強調、狀態、離面高度、縮放
+vec3 fP, fT, fN; float fE;
 vec3 axis(float k){ float a = floor(k * 0.5); return vec3(equal(vec3(a), vec3(0.0, 1.0, 2.0))) * (1.0 + 4.0 * a - 2.0 * k); }
 vec4 node(int j, int k){ j = j * 2 + k; return texelFetch(uPath, ivec2(j & 255, j >> 8), 0); }
+// s 離第 j 節的翻稜多遠；那一節不是翻稜就當作很遠
+float gap(int j, float s){ if (node(j, 1).z >= 0.0) return 9.0; float a = node(j, 0).w; return max(0.0, max(a - s, s - a - node(j, 1).w * 1.5707963268)); }
 // 軌道上弧長 s 處的位置與方向；j 為不會超過的節，往後找到真正那一節
 void at(float s, int j, int last){
   vec4 a = node(j, 0);
   for (int k = 0; k < 8; k++) { if (j >= last) break; vec4 b = node(j + 1, 0); if (b.w > s) break; a = b; j++; }
   vec4 d = node(j, 1); vec3 t = axis(d.x), v = axis(d.y); float r = d.w, u = s - a.w, L = r * 1.5707963268;
+  fE = min(j > 0 ? gap(j - 1, s) : 9.0, min(gap(j, s), j < last ? gap(j + 1, s) : 9.0));
   bool fold = d.z < 0.0; vec3 n = fold ? -v : axis(d.z);
   if (r > 0.0 && u < L) { float c = cos(u / r), k = sin(u / r); fP = a.xyz + r * (t * k + v * (1.0 - c)); fT = t * c + v * k; fN = fold ? n * c + t * k : n; }
   else { fP = a.xyz + r * (t + v) + v * (u - L); fT = v; fN = fold ? t : n; }
@@ -133,10 +136,10 @@ void at(float s, int j, int last){
 void arrow(){
   int id = int((uMove > 0 ? aId : aS.w * 32767.0) + 0.5);
   vec4 A = texelFetch(uPar, ivec2(0, id), 0); gOff = uMove == 0 && A.z < 0.5;
-  gP = gT = vec3(0.0); gN = vec3(0.0, 0.0, 1.0); gU = gS = gC = gF = vec4(0.0); gH = 0.0; gK = A.x; if (gOff) return;
+  gP = gT = vec3(0.0); gN = vec3(0.0, 0.0, 1.0); gU = gS = gC = gF = vec4(0.0); gH = gE = 0.0; gK = A.x; if (gOff) return;
   vec4 B = texelFetch(uPar, ivec2(1, id), 0), C = texelFetch(uPar, ivec2(2, id), 0); float hs = C.w;
   if (uMove == 0) {
-    gP = position + aO.xyz * A.x + aN * 0.012; gN = aQ.xyz; gT = aT; gU = vec4(aN, aO.w); gH = dot(aO.xyz, aN) * A.x + 0.012;
+    gP = position + aO.xyz * A.x + aN.xyz * 0.012; gN = aQ.xyz; gT = aT; gU = vec4(aN.xyz, aO.w); gH = dot(aO.xyz, aN.xyz) * A.x + 0.012; gE = aN.w;
     gS = vec4(aS.x * 32.0, aS.y, aQ.w, aS.z * 2.0); hs = 1.0;
   } else {
     vec4 D = texelFetch(uPar, ivec2(3, id), 0), E = texelFetch(uPar, ivec2(4, id), 0), F = texelFetch(uPar, ivec2(5, id), 0);
@@ -165,7 +168,7 @@ void arrow(){
     vec3 bi = cross(fT, fN); float up = max(0.0, over);
     gH = aO.y * k + 0.012 + up * up * 0.012; // 離面後微微上揚
     gP = fP + bi * (aO.x * k + A.w) + fN * gH + fT * position.z * k + D.xyz - fN * dot(D.xyz, fN); // 被撞的位移只留在面內
-    gN = bi * aQ.x + fN * aQ.y + fT * aQ.z; gT = fT;
+    gN = bi * aQ.x + fN * aQ.y + fT * aQ.z; gT = fT; gE = max(0.0, 1.0 - fE / 1.5);
     gU = vec4(fN, max(0.0, 1.0 - max(0.0, over + 0.2) * 1.1)); // 離開面之後沒有影子
     gS = vec4(s - (${TAIL}), aO.z, aQ.w, u);
   }
@@ -179,17 +182,20 @@ const arrowMat = () => new ShaderMaterial({
   side: DoubleSide,
   uniforms: { uSkin: { value: 0 }, uFaceC: { value: new Color() }, uLock: { value: new Color() }, uLight: { value: new Vector3() }, uGlint: { value: new Vector3(-0.24, 0.56, 0.80).normalize() }, uHalf: { value: 0 } },
   vertexShader: HEADER + /* glsl */`
-    varying vec3 vC; varying vec3 vN; varying float vG; varying float vH; varying vec4 vS; varying vec4 vF; varying vec3 vP; varying vec3 vT; varying vec4 vU; varying vec3 vO;
+    uniform vec3 uGlint; varying vec3 vL; vec3 ease(vec3 v){ return normalize(v * abs(v) + 1e-6); }
+    varying vec3 vC; varying vec3 vN; varying float vG; varying float vH; varying vec4 vS; varying vec4 vF; varying vec3 vP; varying vec3 vT; varying vec4 vU; varying vec4 vO;
     void main(){
       arrow(); vC = gC.rgb; vG = gC.a; vH = gH; vS = gS; vF = gF;
       vN = normalize(normalMatrix * gN); vT = normalMatrix * gT; vU = vec4(normalMatrix * gU.xyz, gU.w);
-      vO = gP;
+      vO = vec4(gP, gE);
       vec4 mv = modelViewMatrix * vec4(gP, 1.0); vP = mv.xyz; ${OUT}
+      // 高光在截面上的位置（橫向、朝外、沿管身）。照真正的方向算，直的一接上圓弧就突然開始轉，反光會折一角；平方過的方向進彎、出彎都是慢慢來
+      vec3 T = normalize(normalMatrix * ease(gT)), U = normalize(normalMatrix * ease(gU.xyz)), H = normalize(uGlint + normalize(-vP)); vL = vec3(dot(H, cross(T, U)), dot(H, U), 0.08 * dot(H, T));
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: /* glsl */`
-    uniform vec3 uLight; uniform vec3 uGlint; uniform vec3 uFaceC; uniform vec3 uLock; uniform int uSkin; uniform float uHalf;
-    varying vec3 vC; varying vec3 vN; varying float vG; varying float vH; varying vec4 vS; varying vec4 vF; varying vec3 vP; varying vec3 vT; varying vec4 vU; varying vec3 vO; uniform mat4 modelViewMatrix;
+    uniform vec3 uLight; uniform vec3 uFaceC; uniform vec3 uLock; uniform int uSkin; uniform float uHalf;
+    varying vec3 vC; varying vec3 vN; varying float vG; varying float vH; varying vec4 vS; varying vec4 vF; varying vec3 vP; varying vec3 vT; varying vec4 vU; varying vec4 vO; varying vec3 vL; uniform mat4 modelViewMatrix;
     void main(){
       // 箭管底部沒有封口，所以兩面都要畫；但面朝鏡頭時，管子內側整片被外側蓋住，光影不必算。輪廓邊上會露出零星的取樣點，照算
       vec3 look = normalize(-vP); float face = dot(normalize(vU.xyz), look);
@@ -214,7 +220,12 @@ const arrowMat = () => new ShaderMaterial({
         base = mix(base, dk < 0.09 ? mix(base, vec3(0.62, 0.6, 0.6), 0.45) : base * 0.26, max(scar, crack * 0.85));
       }
 
-      float back = uHalf > 0.0 ? smoothstep(0.02, -0.20, face) * smoothstep(0.2, 0.9, vU.w) : 0.0;
+      float back = uHalf > 0.0 ? smoothstep(0.02, -0.20, face) * smoothstep(0.2, 0.9, vU.w) : 0.0, veil = 1.0;
+      // 背面的箭伸出方塊輪廓的那一截，視線沒有穿過殼。別的箭要淡掉，不然像沿著邊緣掛了一圈色屑；剛從正面翻過稜線的那支連著正面，照樣是實心的，往後才慢慢淡
+      if (back > 0.0) {
+        float k = length(modelViewMatrix[0].xyz); vec3 eye = -(transpose(mat3(modelViewMatrix)) * modelViewMatrix[3].xyz) / (k * k), vD = vO.xyz - eye, a = (-uHalf - eye) / vD, b = (uHalf - eye) / vD, near = min(a, b), far = max(a, b);
+        veil = smoothstep(0.0, 0.45, (min(min(far.x, min(far.y, far.z)), 1.0) - max(near.x, max(near.y, near.z))) * length(vD)); back *= 1.0 - (1.0 - veil) * smoothstep(0.10, 0.60, vO.w);
+      }
       bool plain = back >= 1.0 && uSkin != 1; // 隔著殼看的背面只留底色，光影不用算
       float d = 0.0, nz = 0.0, nh = 0.0, ground = 0.0, neck = 0.0, ao = 0.0, shade = 0.0;
       if (!plain || vF.y > 0.0 || vF.z > 0.5) {
@@ -245,14 +256,14 @@ const arrowMat = () => new ShaderMaterial({
         c += base * smoothstep(0.1, 0.9, 0.55 - d) * 0.35 * (1.0 - ground * 0.5);
         c += vec3(1.0) * (smoothstep(0.965, 0.985, nh) * 0.75 + pow(nh, 9.0) * 0.12);
       } else {                 // 圓潤：釉面。影面往更飽和走而不是變灰，高光沿著管身走
-        vec3 V = look, H = normalize(uGlint + V), T = normalize(vT); float nv = clamp(dot(n, V), 0.0, 1.0);
+        vec3 T = normalize(vT), U = normalize(vU.xyz); float nv = clamp(dot(n, look), 0.0, 1.0);
         float crown = head ? smoothstep(0.130, 0.172, vH) : 0.0;                 // 箭頭頂面的兩塊斜板收成一個圓枕
-        vec3 g = normalize(mix(n, normalize(vU.xyz), 0.35 * crown));
-        float na = max(dot(g, normalize(H - T * dot(T, H) * 0.92)), 0.0);        // 半角向量扳到垂直管身，朝哪個方向的箭都有同一條高光
+        vec3 g = normalize(mix(n, U, 0.35 * crown));
+        float na = max(dot(vec3(dot(g, cross(T, U)), dot(g, U), dot(g, T)), normalize(vL)), 0.0); // 沿管身那一項只留一點，朝哪個方向的箭都有同一條高光
         float form = smoothstep(-0.45, 0.95, dot(g, uLight)) * mix(0.80, 1.0, smoothstep(0.0, 0.60, nv));
         c = mix(pow(base, vec3(1.32)) * 0.80, base * 1.05, form) * ao;
         vec3 tone = mix(vec3(1.0), base / max(max(base.r, base.g), max(base.b, 0.02)), dk < 0.10 ? 0.60 : 0.30);
-        c += tone * (0.32 + 0.68 * sqrt(dk)) * (smoothstep(0.962, 0.992, na) * 0.17 + pow(na, 14.0) * 0.07) * (1.0 - 0.65 * crown) * smoothstep(0.25, 0.65, nv);
+        c += tone * (0.32 + 0.68 * sqrt(dk)) * (smoothstep(0.962, 0.992, na) * 0.17 + pow(na, 14.0) * 0.07) * (1.0 - 0.65 * crown) * smoothstep(0.25, 0.65, nv) * (head ? 1.0 : smoothstep(0.08, 0.40, s)); // 尾端淡掉，不在圓頭前面切斷
       }
       // 隔著殼看的背面只留底色，高光碎點不會透過來搶戲
       c = mix(c, base, back);
@@ -276,13 +287,7 @@ const arrowMat = () => new ShaderMaterial({
       }
       c = mix(c, uFaceC, vF.w * 0.7);
       c = mix(c, c * 1.12 + mix(vC, vec3(1.0), 0.5) * 0.16, vG < 0.0 ? -vG * 0.45 : vG);
-      // 背面的箭伸出方塊輪廓的那一截：視線沒有穿過殼，不淡掉就會像沿著邊緣掛了一圈色屑
-      float al = 1.0;
-      if (back > 0.0) {
-        float k = length(modelViewMatrix[0].xyz); vec3 eye = -(transpose(mat3(modelViewMatrix)) * modelViewMatrix[3].xyz) / (k * k), vD = vO - eye, a = (-uHalf - eye) / vD, b = (uHalf - eye) / vD, near = min(a, b), far = max(a, b);
-        float thick = (min(min(far.x, min(far.y, far.z)), 1.0) - max(near.x, max(near.y, near.z))) * length(vD);
-        al = mix(1.0, mix(0.22, 1.0, smoothstep(0.0, 0.45, thick)), back);
-      }
+      float al = mix(1.0, mix(0.22, 1.0, veil), back);
       gl_FragColor = vec4(c, 1.0);${COLOR_OUT}
       gl_FragColor *= al;
     }`,
@@ -431,23 +436,23 @@ export class Arrows {
     });
     const P = new Float32Array(verts * 3), O = new Int16Array(verts * 4), Q = new Int16Array(verts * 4), N = new Int8Array(verts * 4), T = new Int8Array(verts * 4), S = new Int16Array(verts * 4);
     const rows = (verts - list.length * HV) / K - list.length, Big = verts > 65535 ? Uint32Array : Uint16Array, I = new Big(rows * RING.length + list.length * HEAD.length), J = new Big(rows * LOW.length + list.length * HEAD_LOW.length);
-    let v = 0, a = 0, b = 0;
+    let v = 0, a = 0, b = 0, near = 0; /** 離最近的翻稜多遠，跟著色器的 gE 同一個算法 */ const edge = (tk: Track, s: number) => { let d = 9; for (const g of tk.segs) if (g.n2 && dirOf(g.n) !== dirOf(g.n2)) d = Math.min(d, Math.max(0, g.s - s, s - g.s - g.len)); return Math.round(Math.max(0, 1 - d / 1.5) * 127); };
     const one = (s: number, x: number, y: number, dz: number, c: number, nx: number, ny: number, nz: number, soft: number, u: number, id: number, up: number) => {
       const { p, t, n } = fr, bx = t[1] * n[2] - t[2] * n[1], by = t[2] * n[0] - t[0] * n[2], bz = t[0] * n[1] - t[1] * n[0], q = v * 4;
       P[v * 3] = p[0]; P[v * 3 + 1] = p[1]; P[v * 3 + 2] = p[2];
       O[q] = i16(bx * x + n[0] * y + t[0] * dz); O[q + 1] = i16(by * x + n[1] * y + t[1] * dz); O[q + 2] = i16(bz * x + n[2] * y + t[2] * dz); O[q + 3] = i16(up);
       Q[q] = i16(bx * nx + n[0] * ny + t[0] * nz); Q[q + 1] = i16(by * nx + n[1] * ny + t[1] * nz); Q[q + 2] = i16(bz * nx + n[2] * ny + t[2] * nz); Q[q + 3] = i16(soft);
-      for (let k = 0; k < 3; k++) { N[q + k] = Math.round(n[k] * 127); T[q + k] = Math.round(t[k] * 127); }
+      N[q + 3] = near; for (let k = 0; k < 3; k++) { N[q + k] = Math.round(n[k] * 127); T[q + k] = Math.round(t[k] * 127); }
       S[q] = i16((s - TAIL) / 32); S[q + 1] = i16(c); S[q + 2] = i16(u / 2); S[q + 3] = id; v++;
     };
     for (const { i, at } of list) {
       const tk = this.tracks[i], tip = tk.body + TIP, len = tip - hl - TAIL, shade = (s: number) => Math.max(0, 1 - Math.max(0, s - tk.exit + 0.2) * 1.1);
-      const ring = (s: number, r: Float32Array) => { tk.at(s, fr); const u = Math.min(1, Math.max(0, (s - TAIL) / len)), up = shade(s); for (let q = 0; q < r.length; q += RV) one(s, r[q], r[q + 1], r[q + 2], r[q + 3], r[q + 4], r[q + 5], r[q + 6], r[q + 7], u, i, up); };
+      const ring = (s: number, r: Float32Array) => { tk.at(s, fr); near = edge(tk, s); const u = Math.min(1, Math.max(0, (s - TAIL) / len)), up = shade(s); for (let q = 0; q < r.length; q += RV) one(s, r[q], r[q + 1], r[q + 2], r[q + 3], r[q + 4], r[q + 5], r[q + 6], r[q + 7], u, i, up); };
       const o = v, rs = at.length + CAP * 2;
       tail.forEach((r, k) => ring(TAIL + tailAt[k], r)); for (const s of at) ring(s, mid); front.forEach((r, k) => ring(at[at.length - 1] + frontAt[k], r));
       for (let r = 0; r < rs - 1; r++) { const w = o + r * K; for (const x of RING) I[a++] = w + x; for (const x of LOW) J[b++] = w + x; }
       const h = v; for (const x of HEAD) I[a++] = h + x; for (const x of HEAD_LOW) J[b++] = h + x;
-      for (let k = 0; k < HV; k++) { const s = tip - hl + head.z[k]; tk.at(s, fr); one(s, head.x[k], head.y[k], 0, head.x[k] / hw, head.n[k * 3], head.n[k * 3 + 1], head.n[k * 3 + 2], k < LOOP ? 0 : 1, Math.max(1.01, 1 + head.z[k] / hl), i, shade(s)); }
+      for (let k = 0; k < HV; k++) { const s = tip - hl + head.z[k]; tk.at(s, fr); near = edge(tk, s); one(s, head.x[k], head.y[k], 0, head.x[k] / hw, head.n[k * 3], head.n[k * 3 + 1], head.n[k * 3 + 2], k < LOOP ? 0 : 1, Math.max(1.01, 1 + head.z[k] / hl), i, shade(s)); }
     }
     const g = new BufferGeometry(), low = new BufferGeometry();
     for (const [k, at] of [['position', new BufferAttribute(P, 3)], ['aO', new BufferAttribute(O, 4, true)], ['aQ', new BufferAttribute(Q, 4, true)], ['aN', new BufferAttribute(N, 4, true)], ['aT', new BufferAttribute(T, 4, true)], ['aS', new BufferAttribute(S, 4, true)]] as const) { g.setAttribute(k, at); low.setAttribute(k, at); }

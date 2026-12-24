@@ -27,7 +27,7 @@ await p.evaluate(() => game.act('home')); await p.waitForTimeout(900); await p.e
 ok('備份碼是完整存檔', JSON.parse(code).v === 1);
 await p.fill('.code', '{"v":1,"stars":{"<img>":1}}'); await p.evaluate(() => game.act('restore')); ok('壞的備份會擋下', await p.evaluate(() => !game.data.stars['<img>']));
 const d = JSON.parse(code); d.next = 42; await p.fill('.code', JSON.stringify(d)); await Promise.all([p.waitForNavigation(), p.evaluate(() => game.act('restore'))]); await p.waitForTimeout(1000); ok('還原備份', await p.evaluate(() => game.data.next === 42));
-await p.evaluate(() => game.act('tog:fps')); await p.waitForFunction(() => /^\d+ fps · [\d.]+×$/.test(document.querySelector('#fps').textContent), null, { timeout: 30000 }); ok('顯示 FPS', await p.evaluate(() => { const e = document.querySelector('#fps'), on = !e.hidden; game.act('tog:fps'); return on && e.hidden; }));
+await p.evaluate(() => game.act('tog:fps')); await p.waitForFunction(() => /^\d+ fps · [\d.]+×( · 沒用到顯示卡)?$/.test(document.querySelector('#fps').textContent), null, { timeout: 30000 }); ok('顯示 FPS', await p.evaluate(() => { const e = document.querySelector('#fps'), on = !e.hidden; game.act('tog:fps'); return on && e.hidden; }));
 // 存檔與離開：每種模式各留一局，離開後不會冒出上一局的面板
 await p.evaluate(() => { game.data.saves = {}; game.data.settings.zen = false; game.data.settings.autoNext = false; game.start(game.journeyRef(3), true); }); await p.waitForTimeout(1500); await p.evaluate(() => { game.tap(game.bestFree()); game.start(game.dailyRef(), true); }); await p.waitForTimeout(1500);
 await p.evaluate(() => { game.tap(game.bestFree()); game.act('home'); }); await p.waitForTimeout(900);

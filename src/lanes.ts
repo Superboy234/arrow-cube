@@ -7,6 +7,7 @@
 
 import './lanes.css';
 import { build, count, lanes, rankOf, type Fall, type Lanes, type Rank, type Style } from './core/lanes.ts';
+import { Follow } from './core/clock.ts';
 import { ArrowView, type Shot } from './lanes-arrow.ts';
 import { ANGLE, turnBy } from './rhythm.ts';
 import { baseOf, BOSS_IDS, hasArr, hasRemix, SONG_IDS, SONGS, Sound, type BossId, type SongId, type TrackId } from './audio.ts';
@@ -44,15 +45,15 @@ export class LaneGame {
   private wait4 = -1; private taps: number[] = []; private typed = false; private count = 0; private said = ''; private saidT = 0; private to: Screen = 'pick'; private memo = new Map<string, Lanes>(); private making = new Map<string, Promise<Lanes>>();
 
   constructor(h: Host) {
-    this.h = h; this.root = document.createElement('div'); this.root.id = 'lanes'; this.root.hidden = true; this.root.innerHTML = '<canvas aria-hidden="true"></canvas><canvas aria-hidden="true"></canvas><div class="lnui"></div>';
-    [this.under, this.el] = [...this.root.querySelectorAll('canvas')]; this.box = this.root.querySelector('.lnui')!; this.g = this.el.getContext('2d')!; document.body.append(this.root);
+    this.h = h; this.root = document.createElement('div'); this.root.id = 'lanes'; this.root.hidden = true; this.root.innerHTML = '<canvas aria-hidden="true"></canvas><div class="lnpad" aria-hidden="true"></div><div class="lnui"></div>';
+    this.el = this.root.querySelector('canvas')!; this.under = document.createElement('canvas'); const pad = this.root.querySelector<HTMLElement>('.lnpad')!; /* 畫布只有軌道那麼寬，手勢另外由鋪滿的透明墊子接 */ this.box = this.root.querySelector('.lnui')!; this.g = this.el.getContext('2d')!; document.body.append(this.root);
     this.root.addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-l]'); if (b) this.act(b.dataset.l!); });
     this.root.addEventListener('input', e => { const x = e.target as HTMLInputElement, k = x.dataset.v as 'speed' | 'lag' | 'judge' | undefined; if (!k) return; S.lanes[k] = k === 'speed' ? +x.value / 10 : +x.value; x.style.setProperty('--v', this.fill(x)); x.closest('.row')!.querySelector('output')!.textContent = this.say(k); });
     this.root.addEventListener('change', () => persist());
-    this.el.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button) return; e.preventDefault(); if (this.screen === 'tap') { this.beat(e.timeStamp); return; } if (this.screen !== 'play') return; try { this.el.setPointerCapture(e.pointerId); } catch { /* 合成事件沒有真實 pointer */ } this.press(this.laneAt(e.clientX), e.pointerId, e.timeStamp, e.clientX, e.clientY); });
-    this.el.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false }); // iPhone：點一下馬上再按住會跳放大鏡，從邊緣滑會變成上一頁
-    this.el.addEventListener('pointermove', e => { if (this.arrow && this.screen === 'play') this.move(e.pointerId, e.clientX, e.clientY, e.timeStamp); });
-    for (const n of ['pointerup', 'pointercancel'] as const) this.el.addEventListener(n, e => this.lift(e.pointerId, e.timeStamp));
+    pad.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button) return; e.preventDefault(); if (this.screen === 'tap') { this.beat(e.timeStamp); return; } if (this.screen !== 'play') return; try { pad.setPointerCapture(e.pointerId); } catch { /* 合成事件沒有真實 pointer */ } this.press(this.laneAt(e.clientX), e.pointerId, e.timeStamp, e.clientX, e.clientY); });
+    pad.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false }); // iPhone：點一下馬上再按住會跳放大鏡，從邊緣滑會變成上一頁
+    pad.addEventListener('pointermove', e => { if (this.arrow && this.screen === 'play') this.move(e.pointerId, e.clientX, e.clientY, e.timeStamp); });
+    for (const n of ['pointerup', 'pointercancel'] as const) pad.addEventListener(n, e => this.lift(e.pointerId, e.timeStamp));
     addEventListener('keydown', e => this.key(e), true); addEventListener('keyup', e => { if (!this.on) return; const l = S.lanes.keys.indexOf(e.code); if (l >= 0) this.lift(-1 - l, e.timeStamp); if (this.eat === e.code) { this.eat = ''; e.preventDefault(); } }, true);
     addEventListener('blur', () => { if (this.on) this.pause(); }); document.addEventListener('visibilitychange', () => { if (this.on && document.hidden) this.pause(); });
     addEventListener('resize', () => { if (this.on) { this.size(); if (this.screen === 'pause') this.draw(performance.now()); else if (this.screen !== 'play') this.clear(); } });
@@ -120,7 +121,7 @@ export class LaneGame {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (this.screen === 'pick') this.act('close'); else if (this.screen === 'pause') this.act('resume'); else this.back(); return; }
     if (this.screen === 'tap') { if (e.key !== 'Tab' && !(e.target as HTMLElement).matches('button:focus-visible')) { e.preventDefault(); if (!e.repeat) this.beat(e.timeStamp); } return; }
-    if (this.screen === 'play') { const l = keys.indexOf(e.code); if (l >= 0) { e.preventDefault(); e.stopPropagation(); this.typed = true; if (!e.repeat) this.press(l, -1 - l, e.timeStamp); return; } const d = this.arrow ? dirs.indexOf(e.code) : -1; if (d >= 0) { e.preventDefault(); e.stopPropagation(); this.typed = true; if (!e.repeat) this.flick(DIRS[d], e.timeStamp); } return; }
+    if (this.screen === 'play') { const l = keys.indexOf(e.code); if (l >= 0) { e.preventDefault(); e.stopPropagation(); this.typed = true; if (!e.repeat) this.press(l, -1 - l, e.timeStamp); return; } const d = this.arrow ? dirs.indexOf(e.code) : -1; if (d >= 0) { e.preventDefault(); e.stopPropagation(); this.typed = true; if (!e.repeat) this.flick(DIRS[d], e.timeStamp); } else if (this.arrow && e.code === 'Space') { e.preventDefault(); e.stopPropagation(); this.typed = true; if (!e.repeat) this.flick('', e.timeStamp); } return; }
     if (e.key === 'Tab') { const f = [...this.box.querySelectorAll<HTMLElement>('button:not([disabled]),input')], a = f.indexOf(document.activeElement as HTMLElement); if (f.length && (e.shiftKey ? a <= 0 : a < 0 || a === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); } }
   }
   private note(s: string) { this.said = s; const n = this.box.querySelector('.lnsay'); if (n) n.textContent = s; clearTimeout(this.saidT); this.saidT = window.setTimeout(() => { this.said = ''; const m = this.box.querySelector('.lnsay'); if (m) m.textContent = ''; }, 3500); }
@@ -155,7 +156,7 @@ export class LaneGame {
         <button class="cta" data-l="go">${t('play')}<small></small></button></footer>`); this.tell();
     } else if (s === 'setup') {
       sheet('setup', `<header>${btn('back', I.back, 'back')}<h2 id="ln-h">${t('settings')}</h2><span></span></header><div class="scroll">${this.range('speed', 5, 20, 1)}
-        <h3 class="kbo">${t('ln_keys')}</h3><p class="note kbo">${t('ln_keysD')}</p><div class="lnkeys kbo">${[...L.keys, ...(L.style === 'arrow' ? L.dirs : [])].map((k, i) => `${i > 3 ? `<span>${this.named(i)}` : ''}<button class="kb ${this.wait4 === i ? 'wait' : ''}" aria-label="${this.named(i)} ${label(k)}" data-l="key:${i}">${this.wait4 === i ? '…' : label(k)}</button>${i > 3 ? '</span>' : ''}`).join('')}</div><p class="lnsay" role="status">${this.said}</p>
+        <h3 class="kbo">${t('ln_keys')}</h3><p class="note kbo">${t('ln_keysD')}${L.style === 'arrow' && ![...L.keys, ...L.dirs].includes('Space') ? `<br>${t('thumbD')}` : ''}</p><div class="lnkeys kbo">${[...L.keys, ...(L.style === 'arrow' ? L.dirs : [])].map((k, i) => `${i > 3 ? `<span>${this.named(i)}` : ''}<button class="kb ${this.wait4 === i ? 'wait' : ''}" aria-label="${this.named(i)} ${label(k)}" data-l="key:${i}">${this.wait4 === i ? '…' : label(k)}</button>${i > 3 ? '</span>' : ''}`).join('')}</div><p class="lnsay" role="status">${this.said}</p>
         ${this.range('lag', -100, 400, 5, 'ln_lagD')}${this.range('judge', -150, 150, 5, 'ln_judgeD')}
         <div class="pair"><button class="cta alt" data-l="tap">${t('ln_tap')}</button><button class="cta alt kbo" data-l="reset">${t('ln_keys')}${S.lang === 'zh' ? '' : ': '}${t('keyReset')}</button></div></div>`);
     } else if (s === 'tap') this.box.innerHTML = `<div class="lnbar">${btn('back', I.back, 'back')}</div><div class="lntap"><h2>${t('ln_tapD')}</h2><div class="dots">${'<i></i>'.repeat(TAPS)}</div></div>`;
@@ -200,11 +201,10 @@ export class LaneGame {
   private tick = () => { this.raf = requestAnimationFrame(this.tick); this.frame(performance.now()); };
 
   // ── 時間 ──
-  /** 音訊時鐘一塊一塊跳，用畫面時鐘接起來再慢慢對準；差太多才直接跳過去 */
+  private clock = new Follow();
   private sync(perf: number) {
     const raw = (this.h.sound.place().body + this.from) * this.c.six - S.lanes.lag / 1000; this.perf = perf; if (!Number.isFinite(raw)) { this.synced = false; return; }
-    const want = raw - perf / 1000, off = want - this.base; if (!this.synced || Math.abs(off) > 0.06) { this.base = want; this.synced = true; } else this.base += off * 0.06;
-    this.now = perf / 1000 + this.base;
+    if (!this.synced) this.clock.reset(); this.now = this.clock.step(raw, performance.now() / 1000, perf / 1000); this.base = this.clock.base; this.synced = true;
   }
   /** 按下的時刻換成譜面秒數，用事件自己的時間，掉格也不會算晚 */
   private at(stamp: number) { return (Math.abs(stamp - this.perf) < 1500 ? stamp / 1000 + this.base : this.now) - S.lanes.judge / 1000; }
@@ -231,7 +231,8 @@ export class LaneGame {
     if (best) this.strike(best, j - best.t, id); else if (lost) { lost.grip = true; lost.by = id; if (lost.wait) lost.wait = 0; else lost.late = true; }
   }
   /** 鍵盤的方向鍵：雙押的兩支箭一下就算兩邊 */
-  private flick(dir: string, stamp: number) { if (!this.synced) return; const j = this.at(stamp); let s = -1; for (let i = this.first; i < this.live.length; i++) { const l = this.live[i]; if (l.t - j > this.r.ok) break; if (!l.got && l.n.dir === dir && j - l.t <= this.r.ok && (s < 0 || l.n.s === s)) { s = l.n.s; this.strike(l, j - l.t, 0); } } }
+  /** 給空字串是空白鍵：哪個方向都算 */
+  private flick(dir: string, stamp: number) { if (!this.synced) return; const j = this.at(stamp); let s = -1; for (let i = this.first; i < this.live.length; i++) { const l = this.live[i]; if (l.t - j > this.r.ok) break; if (!l.got && l.n.dir && (!dir || l.n.dir === dir) && j - l.t <= this.r.ok && (s < 0 || l.n.s === s)) { s = l.n.s; this.strike(l, j - l.t, 0); } } }
   /** 手指移動：帶著長帶轉彎，或是滑。起手到滑完那段時間蓋到拍點就算準 */
   private move(id: number, x: number, y: number, stamp: number) {
     const f = this.fingers.get(id); if (!f || !this.synced) return; const j = this.at(stamp); f.x = x; f.hist.push({ x, y, t: j }); while (f.hist.length > 2 && j - f.hist[0].t > 0.2) f.hist.shift(); // 手機忙的時候事件很疏，窗太短會把起點丟掉
@@ -303,9 +304,11 @@ export class LaneGame {
   private W = 0; private H = 0; private dpr = 1; private fw = 0; private x0 = 0; private y0 = 0; private y1 = 0; private nh = 20; private grad: CanvasGradient[] = []; private font = ''; private touch = false; private ink = new Map<string, HTMLCanvasElement>();
   private size() {
     const W = this.W = innerWidth, H = this.H = innerHeight, d = this.dpr = Math.min(devicePixelRatio || 1, 3), low = H <= 480 && W > H, css = getComputedStyle(this.root), top = parseFloat(css.paddingTop) || 0, bot = parseFloat(css.paddingBottom) || 0;
-    for (const c of [this.under, this.el]) { c.width = Math.round(W * d); c.height = Math.round(H * d); } this.fw = low ? Math.min(W * 0.6, 560) : Math.min(W, W > 700 ? 460 : 560); this.x0 = (W - this.fw) / 2; this.y0 = low ? 0 : top + 62; this.y1 = Math.round(H - bot - (low ? 66 : clamp(H * 0.17, 92, 150))); this.nh = low ? 18 : W < 700 ? 24 : 22; this.font = getComputedStyle(document.body).fontFamily; this.touch = matchMedia('(pointer: coarse)').matches; this.ink.clear();
-    this.view.resize(W, H, low ? 0 : top, bot); if (this.screen === 'play' || this.screen === 'pause') this.still();
+    this.fw = low ? Math.min(W * 0.6, 560) : Math.min(W, W > 700 ? 460 : 560); this.x0 = (W - this.fw) / 2; this.y0 = low ? 0 : top + 62; this.y1 = Math.round(H - bot - (low ? 66 : clamp(H * 0.17, 92, 150))); this.nh = low ? 18 : W < 700 ? 24 : 22; this.font = getComputedStyle(document.body).fontFamily; this.touch = matchMedia('(pointer: coarse)').matches; this.ink.clear();
+    this.view.resize(W, H, low ? 0 : top, bot); const half = this.arrow ? this.view.gap * 3 : this.fw / 2 + 48, x = this.left = Math.max(0, Math.floor(W / 2 - half)), w = Math.min(W, Math.ceil(W / 2 + half)) - x; this.el.style.cssText = `left:${x}px;width:${w}px`; for (const c of [this.under, this.el]) { c.width = Math.round(w * d); c.height = Math.round(H * d); }
+    if (this.screen === 'play' || this.screen === 'pause') this.still();
   }
+  /** 畫布的左邊在畫面上的哪裡 */ private left = 0;
   /** 畫面上的橫座標是哪一軌；軌道外面算最靠近的那一軌，拇指擱在邊緣也按得到 */
   private laneAt(x: number) { return this.arrow ? this.view.laneAt(x) : clamp(Math.floor((x - this.x0) / this.fw * 4), 0, 3); }
   private clear() { for (const c of [this.under, this.el]) { const g = c.getContext('2d')!; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); } }
@@ -316,7 +319,7 @@ export class LaneGame {
   private slab(x: number, y: number, w: number, h: number, r: number, g = this.g) { g.beginPath(); g.roundRect(x, y, w, h, Math.min(r, h / 2, w / 2)); }
   /** 不會動的部分：軌道、判定線、落點、鍵名。開打、改尺寸、第一次按鍵盤時各畫一次 */
   private still() {
-    this.clear(); const g = this.under.getContext('2d')!, { H, fw, x0, y0, y1, nh } = this, th = this.h.theme(), ink = th.ink, lw = fw / 4, span = y1 - y0; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.globalAlpha = 1; g.lineCap = 'round';
+    this.clear(); const g = this.under.getContext('2d')!, { H, fw, x0, y0, y1, nh } = this, th = this.h.theme(), ink = th.ink, lw = fw / 4, span = y1 - y0; g.setTransform(this.dpr, 0, 0, this.dpr, -this.left * this.dpr, 0); g.globalAlpha = 1; g.lineCap = 'round';
     if (this.arrow) this.view.still(g, th); else {
       const f = g.createLinearGradient(0, 0, 0, H); f.addColorStop(0, this.floor + '00'); f.addColorStop(Math.max(0.12, (y0 + 30) / H), this.floor + 'd9'); f.addColorStop(1, this.floor + 'f2'); g.fillStyle = f; g.fillRect(x0, 0, fw, H);
       g.strokeStyle = ink; g.lineWidth = 1; for (let l = 0; l < 5; l++) { g.globalAlpha = l % 4 ? 0.14 : 0.3; g.beginPath(); g.moveTo(x0 + l * lw, y0); g.lineTo(x0 + l * lw, H); g.stroke(); }
@@ -329,8 +332,8 @@ export class LaneGame {
   }
   private draw(perf: number) {
     if (this.typed && !this.shown) { this.shown = true; this.still(); }
-    const g = this.g, { W, H, fw, x0, y0, y1, nh } = this, th = this.h.theme(), ink = th.ink, lw = fw / 4, calm = S.calm, fall = this.r.fall / S.lanes.speed, now = this.now, span = y1 - y0, y = (s: number) => y1 - (s - now) / fall * span, pad = 5, bar = this.c.steps * this.c.six, end = this.c.len * this.c.six;
-    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, W, H); for (const l of [0, 1, 2, 3]) this.glow[l] = this.held[l].size ? 1 : this.glow[l] * 0.84;
+    const g = this.g, { H, fw, x0, y0, y1, nh } = this, th = this.h.theme(), ink = th.ink, lw = fw / 4, calm = S.calm, fall = this.r.fall / S.lanes.speed, now = this.now, span = y1 - y0, y = (s: number) => y1 - (s - now) / fall * span, pad = 5, bar = this.c.steps * this.c.six, end = this.c.len * this.c.six;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'copy'; g.drawImage(this.under, 0, 0); g.globalCompositeOperation = 'source-over'; g.setTransform(this.dpr, 0, 0, this.dpr, -this.left * this.dpr, 0); for (const l of [0, 1, 2, 3]) this.glow[l] = this.held[l].size ? 1 : this.glow[l] * 0.84;
     while (this.fx.length && perf - this.fx[0].t > 300) this.fx.shift();
     const top = this.arrow ? this.y0 : y0; g.globalAlpha = 0.9; g.fillStyle = th.accent; g.fillRect(x0, top - 3, fw * clamp(now / end, 0, 1), 3);
     let from = this.first; while (from > 0 && this.live[from - 1].t > now - 0.4) from--;

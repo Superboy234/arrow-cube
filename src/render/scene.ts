@@ -728,8 +728,17 @@ export class Stage {
   private lastFull = 0;
   private fullDpr() { if (this.quality === 'save') return 1; if (this.quality === 'max') return Math.max(1, Math.min(Math.max(devicePixelRatio || 1, 2), 3, Math.sqrt(1.2e7 / (this.W * this.H)))); return Math.max(1, Math.min(Math.max(devicePixelRatio || 1, 1.5), 2.5, Math.sqrt(6.5e6 / (this.W * this.H)))); }
   private sized = '';
+  /** 核心戰跟不上時由外面壓低，跟平常的檔位分開；下一次要畫之前才真的改，改了會清空畫布 */
+  set cap(v: number) { if (v !== this.most) { this.most = v; this.recap = true; this.poke(); } } private most = 9; private recap = false;
+  /** 只畫畫面上的這一塊，位置與大小都不變；null 是整張 */
+  set part(b: { x: number; y: number; w: number; h: number } | null) { const k = b ? `${b.x},${b.y},${b.w},${b.h}` : ''; if (k !== this.partKey) { this.partKey = k; this.piece = b; this.recap = true; this.poke(); } } private piece: { x: number; y: number; w: number; h: number } | null = null; private partKey = '';
+  /** 瀏覽器沒有用顯示卡，全部靠處理器畫 */
+  get soft() { const gl = this.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return /swiftshader|llvmpipe|software|basic render/i.test(String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER))); }
   private applySize() {
-    const k = [this.W, this.H, this.dpr].join(); if (k !== this.sized) { this.sized = k; this.renderer.setDrawingBufferSize(this.W, this.H, this.dpr); } // 重設尺寸會清空並重配畫布，沒變就不要動
+    const d = Math.min(this.dpr, this.most), b = this.piece, k = [this.W, this.H, d, this.partKey].join(); if (k !== this.sized) {
+      this.sized = k; const s = this.renderer.domElement.style; this.renderer.setDrawingBufferSize(b?.w ?? this.W, b?.h ?? this.H, d); if (b) this.renderer.setViewport(-b.x, b.y + b.h - this.H, this.W, this.H);
+      s.left = b ? b.x + 'px' : ''; s.top = b ? b.y + 'px' : ''; s.width = b ? b.w + 'px' : ''; s.height = b ? b.h + 'px' : '';
+    } // 重設尺寸會清空並重配畫布，沒變就不要動
     this.cam.aspect = this.W / this.H; this.cam.updateProjectionMatrix();
     this.poke();
   }
@@ -1521,6 +1530,7 @@ export class Stage {
     if (this.orbs?.busy) { this.orbs.step(dt); busy = true; }
 
     if (!busy && this.wake <= 0) { this.slow = Math.max(0, this.slow - wall); return false; }
+    if (this.recap) { this.recap = false; this.applySize(); }
     this.adapt(wall); // 要在畫之前：改尺寸會清空畫布，畫完才改那一格就是空的
     this.dMat.uniforms.uTime.value = this.clock; if (this.tiles) (this.tiles.material as ShaderMaterial).uniforms.uTime.value = this.clock;
     this.sync(); this.arrows.flush();
@@ -1575,7 +1585,7 @@ export class Stage {
   private steps() { const full = this.fullDpr(); return [full, full * 0.84, full * 0.7].map((v, i) => (i && v < 1.1 ? 1 : v)); }
   private size(i: number) { this.owe = -1; this.tier = i; this.dpr = this.steps()[i]; this.slow = this.good = 0; this.applySize(); this.keep(i, this.need); }
   /** 現在的解析度倍率，給 FPS 顯示用 */
-  get res() { return this.dpr; }
+  get res() { return Math.min(this.dpr, this.most); }
   /** 底線是 60 fps。slow 累計比 57 fps 多花掉的時間：背景先讓，還不夠才分兩段降到七成；順了 need 秒升一段，撐不住就隔三倍久再試，撐過 20 秒就重新從 8 秒算起。wall 是真實經過的秒數 */
   private adapt(wall: number) {
     // 改畫布大小那一格會頓一下：往上調只在剛換關、畫面本來就在換的時候做

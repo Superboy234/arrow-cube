@@ -13,7 +13,7 @@ async function page(b, o, init) {
   return { c, p, errs, go, nap, until, L, enter, at };
 }
 /** 某一軌在畫面上某個秒數的顏色跟底色差多少：直接讀畫布，不信任程式自己說有畫 */
-const shade = ([lane, s]) => { const L = game.lanes, y = L.y1 - (s - L.now) / (L.r.fall / game.data.settings.lanes.speed) * (L.y1 - L.y0), g = L.el.getContext('2d'), px = (x, y) => [...g.getImageData(Math.round(x * L.dpr), Math.round(y * L.dpr), 1, 1).data], w = L.fw / 4, x = L.x0 + (lane + 0.8) * w, a = px(x, y), b = px(L.x0 + (lane + 0.02) * w, y); return { diff: Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]), y, y0: L.y0, y1: L.y1 }; };
+const shade = ([lane, s]) => { const L = game.lanes, y = L.y1 - (s - L.now) / (L.r.fall / game.data.settings.lanes.speed) * (L.y1 - L.y0), g = L.el.getContext('2d'), px = (x, y) => [...g.getImageData(Math.round((x - L.left) * L.dpr), Math.round(y * L.dpr), 1, 1).data], w = L.fw / 4, x = L.x0 + (lane + 0.8) * w, a = px(x, y), b = px(L.x0 + (lane + 0.02) * w, y); return { diff: Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]), y, y0: L.y0, y1: L.y1 }; };
 (async () => {
   const b = await chromium.launch({ args: ARGS });
   if (run('desk')) { // ── 桌機鍵盤 ──
@@ -67,7 +67,7 @@ const shade = ([lane, s]) => { const L = game.lanes, y = L.y1 - (s - L.now) / (L
     ok('手機沒有丟出錯誤', !errs.length, errs[0] ?? ''); await c.close();
   }
   /** 核心射出來的音符在畫面上某一點的顏色：讀會動的那張畫布，有東西才不透明 */
-  const seen = ([lane, s]) => { const L = game.lanes, v = L.view, p = v.spot(lane, 1 - (s - L.now) / (L.r.fall / game.data.settings.lanes.speed)), d = L.g.getImageData(Math.round(p.x * L.dpr), Math.round(p.y * L.dpr), 1, 1).data; return d[3]; };
+  const seen = ([lane, s]) => { const L = game.lanes, v = L.view, p = v.spot(lane, 1 - (s - L.now) / (L.r.fall / game.data.settings.lanes.speed)), d = L.g.getImageData(Math.round((p.x - L.left) * L.dpr), Math.round(p.y * L.dpr), 1, 1).data; return d[3]; };
   /** 下一個符合條件的音：前後都沒有別的音擠著 */
   const want = kind => { const L = game.lanes, i = L.live.findIndex((l, i) => { const k = l.n.end !== undefined ? 'hold' : l.n.dir ? 'swipe' : 'tap'; return !l.got && l.t > L.now + 0.5 && k === kind && (kind !== 'hold' || l.path.length) && L.live[i - 1]?.n.s !== l.n.s && L.live[i + 1]?.n.s !== l.n.s; }), l = L.live[i]; return l && { i, t: l.t, end: l.end, lane: l.n.lane, dir: l.n.dir, path: l.path }; };
   if (run('arrow')) { // ── 箭頭玩法：鍵盤 ──
@@ -80,7 +80,8 @@ const shade = ([lane, s]) => { const L = game.lanes, y = L.y1 - (s - L.now) / (L
     // 彎完到結束最短只有 74 毫秒，慢的機器看到時已經收尾了，所以完美收尾也算
     const last = h.path[h.path.length - 1], mid = Math.min(h.t + 0.6, h.path[0].t - 0.08); await nap(60); ok('長帶從頭畫到遠處', (await go(seen, [h.lane, mid])) > 200); await until(e => game.lanes.now > e - 0.05, last.t + 0.2); ok('按著長帶會跟著轉彎', await go(([i, k]) => { const l = game.lanes.live[i]; return l.k === k && (l.grip || l.tail === 2); }, [h.i, h.path.length])); await at(h.end, 4); await p.keyboard.up(keys[h.lane]); ok('長帶收尾算完美', await go(i => game.lanes.live[i].tail === 2, h.i));
     const w = await go(want, 'swipe'); await at(w.t, 4); await p.keyboard.press(Object.entries(KEY).find(([d]) => d !== w.dir)[1]); ok('按錯方向不算中', await go(i => game.lanes.live[i].got === 0, w.i));
-    await until(t => game.lanes.now > t, w.t + 4); await p.keyboard.press('Escape'); ok('一直漏也不會被趕出去', await go(() => game.lanes.miss > 3 && game.lanes.screen === 'pause')); await L('resume'); ok('暫停接得回來', await until(() => game.lanes.screen === 'play' && game.lanes.now > game.lanes.stopAt)); ok('箭頭鍵盤沒有丟出錯誤', !errs.length, errs[0] ?? ''); await c.close();
+    const sp = await go(want, 'swipe'); await at(sp.t, 4); await p.keyboard.press('Space'); ok('空白鍵打得中任何方向的滑', await go(i => game.lanes.live[i].got > 0, sp.i));
+    await until(t => game.lanes.now > t, sp.t + 4); await p.keyboard.press('Escape'); ok('一直漏也不會被趕出去', await go(() => game.lanes.miss > 3 && game.lanes.screen === 'pause')); await L('resume'); ok('暫停接得回來', await until(() => game.lanes.screen === 'play' && game.lanes.now > game.lanes.stopAt)); ok('箭頭鍵盤沒有丟出錯誤', !errs.length, errs[0] ?? ''); await c.close();
   }
   if (run('swipe')) { // ── 箭頭玩法：手指 ──
     const { c, p, errs, go, nap, until, L, enter, at } = await page(b, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), cdp = await c.newCDPSession(p), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] }), V = { L: [-1, 0], R: [1, 0], U: [0, -1], D: [0, 1] }, X = l => go(l => game.lanes.view.laneX(l), l);
