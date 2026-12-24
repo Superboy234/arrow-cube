@@ -26,7 +26,7 @@ test('重編包：Boss 照順序切三段，核心戰在半速段之後，約一
     const half = s.sections.find(x => x[0] === 'brht')![1]; assert.deepEqual(route.flat(), s.bars.map((_, i) => i)); assert.equal(s.sections.find(x => x[0] === 'br')![1], route[1][0]); assert.equal(route[2][0], half); assert.ok(cut.blocks.every(b => b[1] > half) && cut.lead[0] > half); assert.ok(sec > 45 && sec < 68, `${id} ${sec.toFixed(0)} 秒`); }
 });
 test('重編包：譜面每級都排得出來，獨奏段的十六分音符有抽稀', () => {
-  for (const id of ARRANGED) for (const l of [0, 3, 7]) { const c = lanes(id, tune(id), Sound.prototype, l), nps = c.notes.length / (c.len * c.six); assert.ok(nps > 0.6 && nps < [2.6, 4.6, 9][[0, 3, 7].indexOf(l)], `${id} ${l} 每秒 ${nps.toFixed(1)}`); for (const n of c.notes) assert.ok(n.s === c.len || c.cells[n.s].lead || c.cells[n.s].hit, id); }
+  for (const id of ARRANGED) for (const l of [0, 3, 7]) { const c = lanes(id, tune(id), Sound.prototype, l), nps = c.notes.length / (c.len * c.six); assert.ok(nps > 0.6 && nps < [2.6, 7.5, 19][[0, 3, 7].indexOf(l)], `${id} ${l} 每秒 ${nps.toFixed(1)}`); for (const n of c.notes) assert.ok(n.s === c.len || c.cells[n.s].lead || c.cells[n.s].hit, id); }
 });
 test('重編包：瀏覽器沒裁掉編碼延遲時，量得出要跳過多少', () => {
   const s = score('drive'), sr = 44100, n = Math.round((s.end + 2.5) * sr), at = (lag: number, more = 0) => { const d = new Float32Array(n + lag + more); let r = 1; for (let i = 0; i < d.length; i++) d[i] = ((r = r * 16807 % 2147483647) / 2147483647 - 0.5) * 0.02; s.bars.forEach((b, i) => { for (let k = 0; k < s.steps; k++) if (b[3][k] >= '6') { const a = lag + Math.round((i * s.steps + k) * 15 / s.bpm * sr); for (let j = 0; j < 4000 && a + j < d.length; j++) d[a + j] += Math.sin(j * 0.011) * Math.exp(-j / 1200) * 0.7; } }); return d; };

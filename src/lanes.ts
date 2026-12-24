@@ -33,7 +33,8 @@ const DRUM: TrackId = 'drive', TAPS = 16;
 /** 畫面卡住時，觸控事件會晚幾十毫秒才送到。多等這麼久才宣告漏掉，免得有按到卻先被判漏；按得準不準仍看事件自己的時間 */
 const LATE = 0.1;
 /** 成績的鍵；四軌沿用原本的「曲目:級數」 */
-const bestKey = (id: string, level: number, style: Style) => (style === 'arrow' ? 'arrow/' : '') + `${id}:${level}`;
+/** 四軌在 1.32 換過整套譜，成績另外記；沒有前綴的是舊譜的成績，留在存檔裡不刪 */
+const bestKey = (id: string, level: number, style: Style) => (style === 'arrow' ? 'arrow/' : 'fall/') + `${id}:${level}`;
 const slot = () => new Promise<void>(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 
 export class LaneGame {
@@ -60,11 +61,11 @@ export class LaneGame {
   }
 
   // ── 進出 ──
-  /** 給了 go 就直接用箭頭玩法開打，不先選歌 */
-  open(go?: { song: string; level: number }) {
+  /** 給了 go 就直接開打，不先選歌 */
+  open(go?: { song: string; level: number; style: Style }) {
     if (this.on) return; this.on = true; this.root.hidden = false; document.body.classList.add('lanes'); this.size();
     if (!this.all().includes(S.lanes.song as TrackId)) S.lanes.song = LANES.song;
-    if (go) { S.lanes.style = 'arrow'; S.lanes.level = go.level; if (baseOf(S.lanes.song) !== go.song) S.lanes.song = go.song; persist(); this.show('pick'); this.act('go'); return; }
+    if (go) { S.lanes.style = go.style; S.lanes.level = go.level; if (baseOf(S.lanes.song) !== go.song) S.lanes.song = go.song; persist(); this.show('pick'); this.act('go'); return; }
     this.show('pick'); this.seek(); this.audition();
   }
   /** 捲到目前選的歌 */

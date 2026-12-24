@@ -1,6 +1,9 @@
 /** 更新紀錄，最新的放最前面；第一筆的版本就是現在的版本。每次上線都要加一筆，並同步 package.json。 */
 export interface Release { v: string; date: string; zh: string[]; en: string[] }
 export const LOG: Release[] = [
+  { v: '1.32.0', date: '2026-12-24',
+    zh: ['四軌音遊全部重新排譜，難很多：對照 osu!mania 的段位，Boss 快歌的「狂熱」大約三段，「超限」與「絕境」再往上；「入門」維持原樣', '四軌的判定跟著變嚴，成績重新記，舊成績留在存檔裡', '自選的「Boss 音遊」多了四軌下落，跟新版、舊版箭頭三選一'],
+    en: ['Every Four Lanes chart is new and much harder. Measured against osu!mania dan ranks, Frenzy on the fast boss songs is around 3rd dan, with Beyond and Nightmare above that. Beginner stays as it was', 'Four Lanes timing is stricter and scores start fresh. Old scores stay in your save', 'Boss Rhythm in Free Play now offers falling lanes next to the new version and classic arrows'] },
   { v: '1.31.2', date: '2026-12-24',
     zh: ['修正困難以上的核心戰，最後一下用鍵盤打中會卡死，要切出去才解得開'],
     en: ['Fixed the core fight on Hard and above freezing when the final hit was made with the keyboard'] },

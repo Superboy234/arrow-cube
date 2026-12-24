@@ -147,6 +147,7 @@ await p.evaluate(() => { game.tap(game.bestFree()); }); await p.waitForTimeout(6
     await p.keyboard.press(k); ok(`煉獄收尾用鍵盤（${k}）打中就結束`, twin && await p.waitForFunction(() => !game.duel.on && game.g.over, null, { timeout: 3000 }).then(() => true, () => false));
   }
   await go(() => game.act('home')); await nap(1500); await go(() => game.act('free')); await nap(600); await p.locator('[data-a="fv:1"]').click(); await p.locator('[data-a=fgo]').click(); ok('舊版箭頭直接開打', await p.waitForFunction(() => game.lanes.on && game.lanes.screen === 'play' && game.data.settings.lanes.style === 'arrow' && game.data.settings.lanes.level === 5, null, { timeout: 30000 }).then(() => true, () => false));
+  await go(() => { game.lanes.close(); game.act('home'); }); await nap(1500); await go(() => game.act('free')); await nap(600); await p.locator('[data-a="fv:2"]').click(); await p.locator('[data-a=fgo]').click(); ok('四軌下落直接開打', await p.waitForFunction(() => game.lanes.on && game.lanes.screen === 'play' && game.data.settings.lanes.style === 'lane' && game.data.settings.lanes.level === 5 && game.lanes.c.notes.every(n => !n.dir), null, { timeout: 30000 }).then(() => true, () => false));
   await go(() => { game.lanes.act('pause'); game.lanes.act('pick'); game.lanes.act('close'); }); await nap(1500); }
 // 改鍵：核心戰與音遊共用一組，重複的互換，存得住
 await p.keyboard.press('q'); await p.evaluate(() => { game.act('settings'); game.act('keys'); }); await p.waitForTimeout(500);

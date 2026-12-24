@@ -25,11 +25,14 @@ test('四軌：擋得住手按不出來的排法', () => {
 });
 test('難度：每級多得差不多，沒有突然爆密的一秒，後半段不比前半段密太多', () => {
   const mid = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1], rate = (c: Lanes) => c.notes.length / (c.len * c.six);
-  for (const [name, set, top] of [['四軌', four, 13], ['箭頭', arrow, 9]] as const) for (let l = 0; l < 8; l++) {
-    if (l) { const up = set.map(x => rate(x[l]) / rate(x[l - 1])); up.forEach((v, i) => assert.ok(v > 1.01 && v < 1.32, `${name} ${set[i][l].id} 第 ${l} 級是前一級的 ${v.toFixed(2)} 倍`)); const m = mid(up); assert.ok(m > 1.08 && m < 1.25, `${name} 第 ${l} 級中位 ${m}`); }
+  for (const [name, set, top] of [['四軌', four, 28], ['箭頭', arrow, 9]] as const) for (let l = 0; l < 8; l++) {
+    if (l) { const up = set.map(x => rate(x[l]) / rate(x[l - 1])); up.forEach((v, i) => assert.ok(name === '四軌' ? v > 0.98 && v < 1.95 : v > 1.01 && v < 1.32, `${name} ${set[i][l].id} 第 ${l} 級是前一級的 ${v.toFixed(2)} 倍`)); const m = mid(up); assert.ok(m > (name === '四軌' ? 1.05 : 1.08) && m < (name === '四軌' ? 1.5 : 1.25), `${name} 第 ${l} 級中位 ${m}`); }
     for (const x of set) { const c = x[l], n = c.notes, one = Math.max(...n.map(a => n.filter(b => b.s >= a.s && (b.s - a.s) * c.six < 1 - 1e-6).length)), half = n.filter(a => a.s < c.len / 2).length; assert.ok(one <= top && one <= rate(c) * 2.6 + 1, `${name} ${c.id} ${l} 有一秒 ${one} 個`); assert.ok((n.length - half) / half < 1.25, `${name} ${c.id} ${l} 後半是前半的 ${((n.length - half) / half).toFixed(2)} 倍`); }
   }
   RANKS.forEach((r, l) => { if (l) assert.ok(r.fall < RANKS[l - 1].fall && r.fine <= RANKS[l - 1].fine); }); assert.deepEqual(make('soda', 7), make('soda', 7));
+});
+test('四軌：Boss 快歌從「狂熱」起有三段的密度，「絕境」再往上', () => {
+  for (const id of ['boss', 'whitenight', 'overload', 'lantern', 'comet'] as TrackId[]) { const nps = [5, 6, 7].map(l => { const c = make(id, l); return c.notes.length / (c.len * c.six); }); assert.ok(nps[0] > 12 && nps[1] > 13.5 && nps[2] > 15, `${id} ${nps.map(x => x.toFixed(1))}`); }
 });
 test('箭頭：點、滑、跟著走、雙押都有，四個方向都用到，彎在長條裡面', () => {
   for (const x of arrow) x.forEach((c, l) => {

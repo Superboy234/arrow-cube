@@ -1146,7 +1146,7 @@ function medalSheet() {
 const music = new Music(sound, { ic, head, sheet, redraw, toast, bars: () => BARS });
 /** 四軌音遊：開著的時候首頁的迴圈整個停住，離開時照平常回首頁那樣重來 */
 const lanes = new LaneGame({ ic, sound, theme: () => theme, leave() { last = performance.now(); goHome(); wakeUp(); void keepAwake(); } });
-function openLanes(go?: { song: string; level: number }) { history[history.state === 'sheet' ? 'replaceState' : 'pushState']('lanes', ''); closeSheet(false); clearTimeout(nap); cancelAnimationFrame(raf); raf = 0; lanes.open(go); void keepAwake(); }
+function openLanes(go?: Parameters<LaneGame['open']>[0]) { history[history.state === 'sheet' ? 'replaceState' : 'pushState']('lanes', ''); closeSheet(false); clearTimeout(nap); cancelAnimationFrame(raf); raf = 0; lanes.open(go); void keepAwake(); }
 let waiting: Action | null = null; /** 正在改核心戰的第幾個鍵：前四個是位子，後四個是滑的方向；跟音遊共用一組 */ let waitCore = -1;
 const coreKeys = () => [...S.lanes.keys, ...S.lanes.dirs];
 /** 印在位子上的鍵名：空白鍵沒被拿去用時，四個方向都印空白鍵 */
@@ -1189,7 +1189,7 @@ function hotkey(a: Action) {
   }
 }
 /** 自選：形狀、難度、玩法（CORE_ONLY 是直接打核心）、核心戰的版本、曲子（-1 隨機） */
-const CORE_ONLY = -1; let fk: Kind = 'cube', fd = 1, fm = 0, old2 = false, fs = -1;
+const CORE_ONLY = -1; let fk: Kind = 'cube', fd = 1, fm = 0, fv = 0, fs = -1; // fv：0 新版 1 舊版箭頭 2 四軌下落
 const MODE_ICON: Record<number, string> = { 0: I.go, [MOD.lock]: I.key, [MOD.pair]: I.link, [MOD.turn]: I.bend, [MOD.volley]: I.volley, [MOD.reverse]: I.reverse, [MOD.boss]: I.cube, [CORE_ONLY]: I.gem };
 const freePick = () => (fm === CORE_ONLY ? dealCore(fd) : deal(fm === MOD.boss ? 'cube' : fk, fd, fm));
 const bars5 = (d: number) => `<svg viewBox="0 0 30 22" aria-hidden="true">${[0, 1, 2, 3, 4].map(k => `<rect x="${k * 6 + 0.75}" y="${17 - k * 3.7}" width="4.5" height="${5 + k * 3.7}" rx="1.6" class="${k <= d ? 'on' : ''}"/>`).join('')}</svg>`;
@@ -1197,8 +1197,8 @@ function freeSheet() {
   const core = fm === CORE_ONLY, kept = saved('free'), old = kept && parseRef(kept.key); if (!core) prepare(specFor(freePick()));
   const chip = (a: string, on: boolean, label: string, icon = '') => `<button class="chip" aria-pressed="${on}" data-a="${a}">${icon && ic(icon)}${label}</button>`;
   sheet(`${head('free')}<div class="scroll" data-k="free"><div class="modes" role="group" aria-label="${t('mods')}">${[0, ...MODS.map(m => MOD[m]), CORE_ONLY].map(m => `<button class="mode" aria-pressed="${fm === m}" data-a="fm:${m}">${ic(MODE_ICON[m])}<span>${t(m === CORE_ONLY ? 'mcore' : modKey(m))}</span></button>`).join('')}</div>
-    <p class="note">${t(core ? (old2 ? 'mcoreO' : 'mcoreD') : (modKey(fm) + 'D') as Key)}</p>
-    ${core ? `<div class="chips two" role="group">${chip('fv:0', !old2, t('coreNew'))}${chip('fv:1', old2, t('coreOld'))}</div><div class="chips songs" role="group" aria-label="${t('bossSongs')}">${[-1, ...BOSS_IDS.keys()].map(k => chip(`fs:${k}`, fs === k, t(k < 0 ? 'anySong' : BOSS_IDS[k]))).join('')}</div>`
+    <p class="note">${t(core ? (['mcoreD', 'mcoreO', 'mcoreF'] as const)[fv] : (modKey(fm) + 'D') as Key)}</p>
+    ${core ? `<div class="chips three" role="group">${chip('fv:0', fv === 0, t('coreNew'))}${chip('fv:2', fv === 2, t('coreFall'))}${chip('fv:1', fv === 1, t('coreOld'))}</div><div class="chips songs" role="group" aria-label="${t('bossSongs')}">${[-1, ...BOSS_IDS.keys()].map(k => chip(`fs:${k}`, fs === k, t(k < 0 ? 'anySong' : BOSS_IDS[k]))).join('')}</div>`
     : fm === MOD.boss ? '' : `<div class="chips shapes" role="group">${KINDS.map(k => chip(`fk:${k}`, k === fk, t(k), I[k])).join('')}</div><p class="note">${t((fk + 'D') as Key)}</p>`}</div>
     <div class="diffs" role="group" aria-label="${t('level5')}">${[0, 1, 2, 3, 4].map(d => `<button data-a="fd:${d}" aria-pressed="${d === fd}">${bars5(d)}<span>${t(('d' + d) as Key)}</span></button>`).join('')}</div>
     ${old ? `<div class="pair"><button class="cta alt" data-a="fback">${t('resume')}<small>${t(nameOf(old))}${dot()}${t(('d' + old.diff) as Key)}</small></button><button class="cta" data-a="fgo">${t('play')}</button></div>` : `<button class="cta" data-a="fgo">${t('play')}</button>`}`);
@@ -1266,9 +1266,9 @@ function act(a: string) {
     case 'lanes': if (g.demo) openLanes(); break;
     case 'volley': case 'reverse': if (!g.over && !g.demo && g.ref.mods === MOD[k]) arm(g.skill === k ? null : k); break;
     case 'fd': fd = +v; redraw(freeSheet); break;
-    case 'fv': old2 = v === '1'; redraw(freeSheet); break;
+    case 'fv': fv = +v; redraw(freeSheet); break;
     case 'fs': fs = +v; redraw(freeSheet); break;
-    case 'fgo': if (fm === CORE_ONLY && old2) { openLanes({ song: BOSS_IDS[fs < 0 ? Math.floor(Math.random() * BOSS_IDS.length) : fs], level: fd + 1 }); break; } start(freePick(), true); break;
+    case 'fgo': if (fm === CORE_ONLY && fv) { openLanes({ song: BOSS_IDS[fs < 0 ? Math.floor(Math.random() * BOSS_IDS.length) : fs], level: fd + 1, style: fv === 2 ? 'lane' : 'arrow' }); break; } start(freePick(), true); break;
     case 'fback': { const s = saved('free'), r = s && parseRef(s.key); if (r) start(r); break; }
     case 'lv': start(journeyRef(+v)); break;
     case 'next': shoot(a); start(journeyRef(g.ref.n + 1)); break;
