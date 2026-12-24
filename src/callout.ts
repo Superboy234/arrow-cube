@@ -15,17 +15,22 @@ export class Callouts {
   /** 限時通知：一行字，底線倒數；最多同時兩句，舊的先收 */
   note(key: string, text: string, { ms = 15000, icon = '', steps, cls = '' }: Say = {}) {
     let c = this.notes.get(key); const n = (c?.n ?? 0) + 1;
-    if (!c) { while (this.notes.size > 1) this.drop(this.notes.keys().next().value!); const el = document.createElement('div'); this.host.append(el); c = { el, n, timer: 0 }; this.notes.set(key, c); }
+    if (!c) { while (this.notes.size > 1) this.drop(this.notes.keys().next().value!); const el = document.createElement('div'); this.slide(() => this.host.append(el)); c = { el, n, timer: 0 }; this.notes.set(key, c); }
     c.n = n; const k = heat(n, steps), up = k > heat(n - 1, steps); c.el.className = `note ${cls}${n > 1 ? ' again' : ''}`;
-    c.el.innerHTML = `${icon}<span class="fx${k}${up ? ' up' : ''}" data-t=""></span>${n > 1 ? `<b class="fx${k}">×${n}</b>` : ''}<i style="animation-duration:${ms}ms"></i>`; const s = c.el.querySelector('span')!; s.textContent = s.dataset.t = text;
+    c.el.innerHTML = `${icon}<span class="fx${k}${up ? ' up' : ''}" data-t=""></span>${n > 1 ? `<b class="fx${k}">×${n}</b>` : ''}<i style="--ms:${ms}ms;animation-duration:${ms}ms"></i>`; const s = c.el.querySelector('span')!; s.textContent = s.dataset.t = text;
     clearTimeout(c.timer); c.timer = window.setTimeout(() => this.drop(key), ms); return n;
   }
-  drop(key: string) { const c = this.notes.get(key); if (!c) return; this.notes.delete(key); clearTimeout(c.timer); c.el.classList.add('out'); setTimeout(() => c.el.remove(), 260); }
+  drop(key: string) { const c = this.notes.get(key); if (!c) return; this.notes.delete(key); clearTimeout(c.timer); c.el.classList.add('out'); setTimeout(() => this.slide(() => c.el.remove()), 260); }
+  /** 多一張或少一張時，其他幾張滑到新位置，不要跳 */
+  private slide(change: () => void) {
+    const all = [...this.host.children] as HTMLElement[], was = all.map(e => e.getBoundingClientRect().top); change(); if (document.body.classList.contains('calm')) return;
+    all.forEach((e, i) => { const d = e.isConnected ? was[i] - e.getBoundingClientRect().top : 0; if (d) e.animate([{ translate: `0 ${d}px` }, { translate: '0 0' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.3,1)' }); });
+  }
   /** 大字：短暫出現，次數在 keep 之內會一直往上疊；給 n 就用外面算好的次數 */
   big(key: string, text: string, { ms = 1100, keep = 15000, steps }: Say = {}, n?: number) {
     const now = performance.now(), b = this.bigs.get(key); n ??= b && now - b.at < keep ? b.n + 1 : 1; this.bigs.set(key, { n, at: now }); const k = heat(n, steps);
     // 每次換一個新元素，動畫自然從頭播；以前靠讀 offsetWidth 重播，每打中一個音就逼瀏覽器當場排版一次
-    const old = this.stage.querySelector<HTMLElement>(`.big[data-k="${key}"]`), e = document.createElement('div'); e.className = old ? 'big more' : 'big'; e.dataset.k = key; e.style.animationDuration = `${ms}ms`;
+    const old = this.stage.querySelector<HTMLElement>(`.big[data-k="${key}"]`), e = document.createElement('div'); e.className = old ? 'big more' : 'big'; e.dataset.k = key; e.style.animationDuration = `${ms}ms`; e.style.setProperty('--ms', `${ms}ms`);
     e.innerHTML = `<span class="fx${k}${k > heat(n - 1, steps) && k > 3 ? ' up' : ''}" data-t=""></span>${n > 1 ? `<b class="fx${k}">×${n}</b>` : ''}`; const s = e.querySelector('span')!; s.textContent = s.dataset.t = text;
     this.stage.querySelectorAll('.big').forEach(x => x.remove()); this.stage.append(e); setTimeout(() => e.remove(), ms); return n;
   }

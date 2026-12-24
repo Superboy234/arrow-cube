@@ -720,7 +720,7 @@ export class Stage {
   resize() {
     this.tuck();
     this.W = this.canvas.clientWidth || innerWidth; this.H = this.canvas.clientHeight || innerHeight;
-    if (!this.dpr || this.fullDpr() !== this.lastFull) { this.dpr = this.lastFull = this.fullDpr(); this.trial = 0; this.slow = 0; }
+    if (!this.dpr || this.fullDpr() !== this.lastFull) { this.lastFull = this.fullDpr(); this.dpr = this.quality === 'auto' ? this.steps()[this.tier] : this.lastFull; this.trial = 0; this.slow = 0; }
     this.applySize();
     this.refit();
   }
@@ -826,7 +826,7 @@ export class Stage {
     const old = turn && !this.calm && this.whole ? { size: this.fit * this.zoom * this.swell * this.dims()[0], open: [...this.bMat.uniforms.uOpen.value as number[]], yaw: this.yaw, glow: this.edge } : null;
     const mid = this.fade && !this.calm ? { was: this.dyes(), t: this.fade.t } : null; if (this.fade) this.setTheme(this.theme, true);
     this.outT = -1; this.pop = turn && !this.calm ? 0 : 1; this.tween = null; this.lift = 0; this.pace = pace;
-    this.level = level; this.settle = performance.now() + 3000; this.slow = 0; // 進場那三秒在準備盤面，掉幀不算
+    this.level = level; this.settle = performance.now() + 3000; this.slow = 0; this.fresh = true; // 進場那三秒在準備盤面，掉幀不算
     for (const m of [...this.boxes, this.dots, this.tiles]) if (m) { this.spin.remove(m); if (!this.boxes.includes(m)) m.geometry.dispose(); if (m instanceof InstancedMesh) m.dispose(); }
     this.boxes = []; this.mats.slice(1).forEach(m => m.dispose()); this.mats = [this.bMat]; this.broken.clear(); this.panels?.clear(); if (level.spec.nest) this.bossParts(); this.stopT = this.guardT = 0; if (!old) this.hitV = this.guardV = this.bMat.uniforms.uHit.value = this.bMat.uniforms.uGuard.value = 0; this.gem?.reset(!!level.spec.nest, this.form); this.cut = null; this.cine = 0; this.orbs?.clear(); this.crackT = this.crackV = 0; this.bMat.uniforms.uCrack.value = 0; this.edge = this.edgeT = 0; this.tiles = undefined; this.guide.count = 0; this.guide.visible = false; this.hold = null; this.pair = []; this.hint = -1; this.picking = false; this.heat = 0;
     this.bits.clear(); this.rings.clear(); this.bMat.uniforms.uSweep.value.fill(0); this.bMat.uniforms.uGone.value.fill(0); this.bMat.uniforms.uEdge.value = 0;
@@ -1258,7 +1258,7 @@ export class Stage {
   /** 殼全破了，核心現身 */
   wakeCore() {
     const l = this.sizes.length - 1; for (let f = 0; f < 6; f++) this.shatter(l * 6 + f);
-    this.gem!.wake(); this.spanT = 3; this.poke(2); if (this.calm) return;
+    this.gem!.wake(); this.spanT = 3; this.poke(2); if (this.calm) return; this.slam(0.09, 1, 0.4, -4);
     this.halo(3); this.punchV += 2;
   }
   /** 極限 Boss 復活：心跳一下，核心就長大一截 */
@@ -1547,6 +1547,7 @@ export class Stage {
     if (this.off.length() + this.offV.length() * 0.02 > this.fit * 0.003) on = true; else { this.off.set(0, 0, 0); this.offV.set(0, 0, 0); }
     if (Math.abs(this.punch) + Math.abs(this.punchV) * 0.05 > 0.004) on = true; else this.punch = this.punchV = 0;
     if (Math.abs(this.coreT - this.coreLv) > 0.003) { this.coreLv += (this.coreT - this.coreLv) * Math.min(1, dt * 5); on = true; }
+    if (this.calm && this.span !== this.spanT) { this.span = this.spanT; this.refit(); on = true; } // 減少動態：直接到位
     if (this.span !== this.spanT) { this.span += (this.spanT - this.span) * (1 - Math.exp(-dt * 3.2)); if (Math.abs(this.span - this.spanT) < 0.004) this.span = this.spanT; this.refit(); on = true; }
     if (this.hitV > 0 || this.guardV !== this.guardT) {
       this.hitV *= Math.exp(-dt * 11); if (this.hitV < 0.01) this.hitV = 0;
@@ -1566,27 +1567,37 @@ export class Stage {
   }
 
   private settle = 0; private until = 0; private good = 0; private need = 8; /** 連續幾次降了也沒變快；剛升上來，還不知道撐不撐得住 */ private fails = 0; private rose = false;
+  /** 這台機器適合第幾段、升上去之前要順多久：由外面記著，下次開直接從這裡開始，不必每次都從最重的試起 */
+  tier = 0; keep = (_tier: number, _need: number) => {};
+  remember(tier: number, need: number) { this.tier = Math.min(2, Math.max(0, tier | 0)); this.need = Math.min(180, Math.max(8, need || 8)); }
+  /** 等換關時再調到第幾段；-1 是沒有要調 */
+  private owe = -1; private fresh = false;
+  private steps() { const full = this.fullDpr(); return [full, full * 0.84, full * 0.7].map((v, i) => (i && v < 1.1 ? 1 : v)); }
+  private size(i: number) { this.owe = -1; this.tier = i; this.dpr = this.steps()[i]; this.slow = this.good = 0; this.applySize(); this.keep(i, this.need); }
   /** 現在的解析度倍率，給 FPS 顯示用 */
   get res() { return this.dpr; }
   /** 底線是 60 fps。slow 累計比 57 fps 多花掉的時間：背景先讓，還不夠才分兩段降到七成；順了 need 秒升一段，撐不住就隔三倍久再試，撐過 20 秒就重新從 8 秒算起。wall 是真實經過的秒數 */
   private adapt(wall: number) {
+    // 改畫布大小那一格會頓一下：往上調只在剛換關、畫面本來就在換的時候做
+    if (this.fresh) { this.fresh = false; if (this.owe >= 0 && this.quality === 'auto') { if (this.owe) { this.need = Math.min(600, this.need * 3); this.rose = true; } this.size(this.owe); } }
     const now = performance.now(); if (this.quality !== 'auto' || wall > 0.25 || ++this.frames < 40 || now < this.settle) return;
     this.dtAvg += (wall - this.dtAvg) * 0.05;
-    const full = this.fullDpr(), step = [full, full * 0.84, full * 0.7].map((v, i) => (i && v < 1.1 ? 1 : v)), at = step.findIndex(v => v <= this.dpr + 0.01), set = (i: number) => { this.dpr = step[i]; this.slow = this.good = 0; this.applySize(); };
+    const step = this.steps(), at = step.findIndex(v => v <= this.dpr + 0.01), set = (i: number) => this.size(i);
     const next = step.findIndex(v => v < this.dpr - 0.01);
     if (this.trial > 0) {
       // 降一段沒變快可能只是還跨不過螢幕更新的門檻，再降一段看看；到底了還是沒用（省電模式、30 Hz），就把畫質還回去；先隔一分鐘再試，還是沒用就隔四分鐘、十六分鐘，免得一直來回跳
-      if (--this.trial === 0 && this.dtAvg > this.dtWas * 0.93) { if (next > 0) { this.trial = 90; set(next); } else { this.until = now + 6e4 * 4 ** Math.min(2, this.fails++); set(0); } }
+      if (--this.trial === 0 && this.dtAvg > this.dtWas * 0.93) { if (next > 0) { this.trial = 90; set(next); } else { this.until = now + 6e4 * 4 ** Math.min(2, this.fails++); this.owe = 0; this.slow = this.good = 0; } }
       return;
     }
     const lost = Math.min(0.05, Math.max(0, wall - 1 / 57)); this.slow = Math.max(0, this.slow + lost - wall * 0.05);
     this.good = lost > 0.004 ? Math.max(0, this.good - wall * 4) : this.good + wall;
-    if (at > 0 && this.good > this.need) { this.need = Math.min(600, this.need * 3); set(at - 1); this.rose = true; return; }
+    if (at > 0 && this.owe < 0 && this.good > this.need) this.owe = at - 1; else if (this.owe > 0 && this.slow > 0.15) this.owe = -1;
     if (this.rose && this.good > 20) { this.need = 8; this.rose = false; } // 撐得住，代表剛才的慢已經過去，下一段不必久等
     if (at <= 0 && this.good > 60) { this.need = 8; this.fails = 0; }
     if (now < this.until) { this.slow = 0; return; }
     if (this.slow > 0.15 && this.relief()) this.slow = 0;
-    if (this.slow > 0.4 && next > 0) { this.dtWas = this.dtAvg; this.trial = 90; this.rose = false; set(next); }
+    // 核心戰在打拍子，真的撐不住才動
+    if (this.slow > (this.gem?.awake ? 1.2 : 0.4) && next > 0) { this.dtWas = this.dtAvg; this.trial = 90; this.rose = false; set(next); }
   }
   private drawGuide() {
     const h = this.hold!, it = this.items[h.i], tk = it.track;

@@ -443,7 +443,9 @@ export class Backdrop {
       this.up = now + (base ? 1e4 : this.wait = Math.min(6e5, this.wait * 3)); if (base) this.was = avg; this.go(this.at - 1);
     } else if (now > this.up && this.at < (this.eco ? 2 : 4) && avg < Math.min(19, this.best * 1.15 + 1)) this.go(this.at + 1);
   }
-  private go(at: number) { this.held = at > this.at ? 0 : -1; this.at = at; this.resize(); }
+  /** Boss 戰與衝刺中不往上調，調那一下會頓 */
+  hush = false;
+  private go(at: number) { if (at > this.at && this.hush) return; this.held = at > this.at ? 0 : -1; this.at = at; this.resize(); }
   /** 省電畫質：固定不超過一半 */
   setEco(on: boolean) { this.eco = on; if (on && this.at > 2) this.go(2); }
   /** 方塊那邊開始掉格時，先從背景讓起；有退到才回 true */

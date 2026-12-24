@@ -129,4 +129,11 @@ await p.evaluate(() => { game.start(game.freeRef('cube', 0, 32, 5), true); }); a
 await p.waitForFunction(() => game.g.core && game.duel.on && game.duel.now > 0.3, null, { timeout: 90000 }); await p.keyboard.press('r'); await p.waitForTimeout(300); await p.keyboard.press('r'); await p.waitForFunction(() => game.g.gone.size === 0, null, { timeout: 9000 }).catch(() => {}); await p.waitForTimeout(1500);
 ok('核心戰中重來，回到乾淨的外殼', await p.evaluate(() => !game.duel.on && !game.g.core && game.g.gone.size === 0 && !document.body.classList.contains('duel')));
 await p.evaluate(() => { game.tap(game.bestFree()); }); await p.waitForTimeout(600); await p.evaluate(() => game.act('home')); await p.waitForTimeout(1500); ok('首頁寫得出沒打完的是 Boss 戰', /Boss/.test(await p.locator('.home .go span').first().textContent()));
+// 改鍵：核心戰與音遊共用一組，重複的互換，存得住
+await p.keyboard.press('q'); await p.evaluate(() => { game.act('settings'); game.act('keys'); }); await p.waitForTimeout(500);
+for (const [n, k] of [[0, 'KeyZ'], [4, 'KeyF']]) { await p.locator(`[data-a="cbind:${n}"]`).click(); await p.keyboard.press(k); await p.waitForTimeout(150); }
+ok('核心戰的鍵可以改，重複的互換', await p.evaluate(() => { const L = game.data.settings.lanes; return L.keys.join() === 'KeyZ,ArrowLeft,KeyJ,KeyK' && L.dirs[0] === 'KeyF' && JSON.stringify(JSON.parse(localStorage[Object.keys(localStorage).find(k => (localStorage[k] || '').includes('"lanes"'))])).includes('KeyZ'); }));
+ok('核心戰認新的鍵，舊的不算', await p.evaluate(() => { const d = game.duel, on = d.on, b = d.binds(); const at = c => b.keys.indexOf(c); return at('KeyZ') === 0 && at('KeyD') < 0 && b.dirs[0] === 'KeyF' && !on; }));
+await p.locator('[data-a=keyreset]').click(); ok('恢復預設一起還原', await p.evaluate(() => game.data.settings.lanes.keys.join() === 'KeyD,KeyF,KeyJ,KeyK' && game.data.settings.lanes.dirs[0] === 'ArrowLeft')); await p.evaluate(() => game.act('close')); await p.waitForTimeout(500);
+ok('打 Boss 時背景不調高畫質，離開就恢復', await p.evaluate(async () => { const nap = t => new Promise(r => setTimeout(r, t)); game.start(game.freeRef('cube', 0, 32, 5), true); await nap(2200); const a = game.back.hush; game.start(game.freeRef('cube', 0, 0, 5), true); await nap(1500); return a === true && game.back.hush === false; }));
 ok('沒有例外 ' + errs.join('\n'), !errs.length); await b.close(); process.exit(bad ? 1 : 0); })();

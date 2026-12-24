@@ -1,6 +1,7 @@
 // 配樂選單：音樂包（原版／remix／混合）、輪播歌單與試聽。哪一局播哪首也由這裡決定。
 import { baseOf, BOSS_IDS, SONG_IDS, hasArr, hasRemix, type BossId, type Phase, type SongId, type Sound, type TrackId } from './audio.ts';
 import { data, persist } from './store.ts';
+import { canStash, Stash, STASH_MB } from './stash.ts';
 import { songName, t, type Key } from './i18n.ts';
 
 const S = data.settings, PACKS = ['orig', 'remix', ...(hasArr('noon') ? ['arr'] as const : []), 'mix'] as const; // 離線單檔版不帶重編包
@@ -16,10 +17,11 @@ interface Host { ic(d: string): string; head(k: Key): string; sheet(html: string
 
 export class Music {
   static readonly icon = 'M9 18V5.5l11-2V16M9 18a2.75 2.75 0 1 1-5.5 0A2.75 2.75 0 0 1 9 18zM20 16a2.75 2.75 0 1 1-5.5 0 2.75 2.75 0 0 1 5.5 0z';
-  private open = false;
+  private open = false; private stash = new Stash();
   private sound: Sound; private host: Host;
   constructor(sound: Sound, host: Host) {
-    this.sound = sound; this.host = host; sound.onLoad = () => { const el = document.querySelector('.np.now small'); if (el) el.textContent = this.status(); };
+    this.sound = sound; this.host = host; this.stash.onStep = () => { const el = document.querySelector('.stash'); if (el) el.outerHTML = this.saver(); };
+    sound.onLoad = () => { const el = document.querySelector('.np.now small'); if (el) el.textContent = this.status(); };
     // 舊存檔固定播某一首：換成只勾那一首的歌單
     const old = isSong(S.song) ? [S.song] : Array.isArray(S.songs) ? S.songs : [];
     S.song = 'auto';
@@ -55,7 +57,9 @@ export class Music {
   private audition(id: TrackId) { this.sound.play(id, false, true); this.sound.setIntensity(0.8); }
   act(a: string) {
     const [k, v] = a.split(':'), all = S.songs.length === SONG_IDS.length;
-    if (!k) { this.open = true; this.show(); return; }
+    if (!k) { this.open = true; this.show(); void this.stash.count(); return; }
+    if (k === 'save') { if (!this.stash.done) void this.stash.toggle(); return; }
+    if (k === 'unsave') { void this.stash.clear(); return; }
     if (k === 'phase') this.sound.setPhase(+v as Phase);
     else if (k === 'try') { if (this.sound.track === v) { this.home(); this.open = true; } else { const ph = this.sound.stage, same = baseOf(this.sound.track) === baseOf(v); this.audition(v as TrackId); if (same) this.sound.setPhase(ph); } }
     else if (k === 'pack') {
@@ -72,12 +76,18 @@ export class Music {
 
   /** 重編版正在下載或下載不到；其他時候空白 */
   private status() { const s = this.sound; return !s.track.endsWith('_a') || s.arranged ? '' : s.loading === 'load' ? ` ${t('arrLoad')}…` : s.loading === 'fail' ? ` ${t('arrFail')}` : ''; }
+  /** 先下載全部音樂：一列，進度直接寫在上面 */
+  private saver() {
+    if (!canStash) return ''; const { have, all, state, done } = this.stash, p = { n: Math.max(0, have), m: all };
+    if (done) return `<div class="row stash"><span>${t('svOk')}<small>${t('svOkD')}</small></span><button class="chip" data-a="music:unsave">${t('svDel')}</button></div>`;
+    return `<button class="row stash" data-a="music:save"><span>${t('sv')}<small role="status">${state === 'load' ? t('svGo', p) : state === 'fail' ? t('svFail', p) : have > 0 ? t('svMore', p) : t('svD', { n: STASH_MB })}</small><i style="transform:scaleX(${(p.n / all).toFixed(3)})"></i></span><span class="more">${this.host.ic(state === 'load' ? 'M8 5.5v13M16 5.5v13' : 'M12 4v11M7 10.5l5 5 5-5M5 20h14')}</span></button>`;
+  }
   private show() {
     const { ic, head, sheet, bars } = this.host, now = this.now, vol = Math.round(S.music * 100), all = S.songs.length === SONG_IDS.length;
     const cur = songOf(now), listen = (id: TrackId, label: string) => `<button class="chip" aria-pressed="${now === id}" aria-label="${t('tryIt')} ${songName(id)}" data-a="music:try:${id}">${ic(now === id ? 'M8 5.5v13M16 5.5v13' : 'M8 5l11 7-11 7z')}${label}</button>`, chips = (id: SongId | BossId) => listen(id, t('v_orig')) + (hasRemix(id) ? listen(remix(id), t('p_remix')) : '') + (hasArr(id) ? listen(arr(id), t('v_arr')) : '');
     sheet(`${head('musicMenu')}<div class="np now"><span>${songName(now)}<small>${this.status()}</small></span><div aria-hidden="true">${'<i></i>'.repeat(bars())}</div></div>
     <div class="scroll" data-k="music"><button class="row lnin" data-a="lanes"><span>${t('ln')}<small>${t('ln_d')}</small></span><span class="more">${ic('M5 12h13M12 5.5 18.5 12 12 18.5')}</span></button><div class="mtop"><label class="row"><span>${t('music')}</span><input type="range" min="0" max="100" value="${vol}" style="--v:${vol}%" data-r="music"></label>
-    <div><h3>${t('pack')}</h3><div class="chips">${PACKS.map(p => `<button class="chip" aria-pressed="${S.pack === p}" data-a="music:pack:${p}">${t(`p_${p}`)}</button>`).join('')}</div>${S.pack === 'arr' || S.pack === 'mix' && hasArr('noon') ? `<p class="note">${t('arrSize')}</p>` : ''}</div></div>
+    <div><h3>${t('pack')}</h3><div class="chips">${PACKS.map(p => `<button class="chip" aria-pressed="${S.pack === p}" data-a="music:pack:${p}">${t(`p_${p}`)}</button>`).join('')}</div>${S.pack === 'arr' || S.pack === 'mix' && hasArr('noon') ? `<p class="note">${t('arrSize')}</p>` : ''}</div></div>${this.saver()}
     <div class="trh"><h3>${t('tracks')}<small>${S.songs.length}/${SONG_IDS.length}</small></h3><button class="chip" data-a="music:all">${t(all ? 'pickOne' : 'pickAll')}</button></div>
     <div class="trs">${SONG_IDS.map(id => { const on = S.songs.includes(id); return `<div class="tr${cur === id ? ' on' : ''}"><button class="ck" role="checkbox" aria-checked="${on}" data-a="music:use:${id}"><i>${on ? ic('M5.5 12.5l4.5 4.5 8.5-10') : ''}</i><span>${t(id)}</span></button>${chips(id)}</div>`; }).join('')}</div>
     <h3 class="bossh">${t('bossSongs')}</h3><div class="trs">${BOSS_IDS.map(id => `<div><div class="tr"><span class="ck">${t(id)}</span>${chips(id)}</div>${baseOf(now) === id ? `<div class="phs">${([0, 1, 2] as const).map(p => `<button class="chip" aria-pressed="${this.sound.stage === p}" data-a="music:phase:${p}">${t(`ph${p}`)}</button>`).join('')}</div>` : ''}</div>`).join('')}</div></div>`);

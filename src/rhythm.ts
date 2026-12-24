@@ -18,7 +18,7 @@ export interface Io {
   miss(): void; lash(): void; /** 過場開始（secs 秒）與結束；skip 是玩家點掉 */ scene(on: boolean, secs: number, skip: boolean): void;
   block(k: number): void; finish(): void; taught(): void; beat(k: number): void;
 }
-export interface Opt { /** 從第幾段開始 */ from: number; teach: boolean; zen: boolean; calm: boolean; /** 用滑鼠：示範的是游標，滑的時候不用按著 */ mouse?: boolean }
+export interface Opt { /** 從第幾段開始 */ from: number; teach: boolean; zen: boolean; calm: boolean; /** 用滑鼠：示範的是游標，滑的時候不用按著 */ mouse?: boolean; /** 八個位子上印的鍵名：四角、再來左下上右；空的就不印 */ keys?: string[] }
 
 interface Live { n: Note; t: number; end: number; /** 判定範圍，兩個音靠得很近時各分一半 */ w: number; /** 0 還沒、1 不錯、2 完美、-1 漏 */ got: number; /** 雙押還差幾下；先按的是哪一邊 */ need: number; side: number; path?: { t: number; lane: number; dir: number }[]; k: number; /** 按著它的手指 */ id: number; ax: number; far: number; dead: number }
 interface Finger { x: number; y: number; t: number; /** 沒校正過的時刻 */ raw: number; hist: { x: number; y: number; t: number }[]; /** 剛滑過，停下來或轉向才能再滑 */ used: number | null }
@@ -41,8 +41,6 @@ export const turnBy = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a -
 const LAG = 'arrow-cube-lag';
 /** 過了判定窗再等這麼久才算漏：畫面一卡，按下的事件會晚幾格才送到，準時按的人不能被判漏 */
 const LATE = 0.1;
-const KEYS: Record<string, number> = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3 };
-const ARROWS: Record<string, string> = { ArrowLeft: 'L', ArrowRight: 'R', ArrowUp: 'U', ArrowDown: 'D' };
 
 export class Duel {
   on = false; /** 自動打：測試與拍片用 */ auto = false;
@@ -134,9 +132,10 @@ export class Duel {
     this.hand0 = { x, y }; const e = s.n.last || (a.t <= s.t && t >= s.t) ? 0 : t < s.t ? t - s.t : a.t - s.t; this.judge(s, e); if (solo && s.need > 0) this.judge(s, e); return true;
   }
   up(id: number, stamp: number) { const t = this.at(stamp); if (this.on) this.expire(t); if (this.mouse) this.mouse.on = false; for (const l of this.live) if (l.id === id) { if (l.path && !l.dead && l.k === l.path.length - 1 && t >= l.end - this.c.level.ok) this.nodes(l, l.end); l.id = -1; } this.fingers.delete(id); }
-  /** 鍵盤：D F J K 或空白鍵是點與按住，方向鍵是滑 */
+  /** 鍵盤：四個位子的鍵是點與按住，四個方向的鍵是滑，玩家可以改；空白鍵與 Enter 沒被拿去用時也能點 */
+  binds = (): { keys: string[]; dirs: string[] } => ({ keys: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'], dirs: ['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'] });
   key(code: string, press: boolean, stamp: number): boolean {
-    const lane = KEYS[code] ?? (code === 'Space' || code === 'Enter' ? 1 : -1), dir = ARROWS[code];
+    const { keys, dirs } = this.binds(), dir = 'LDUR'[dirs.indexOf(code)], at = keys.indexOf(code), lane = at >= 0 || dir ? at : code === 'Space' || code === 'Enter' ? 1 : -1;
     if (lane < 0 && !dir) return false; this.mouse = null; const id = 900 + (dir ? 9 : lane);
     if (dir) { if (press) { const t = this.at(stamp); this.expire(t); if (!this.on) return true; const s = this.live.find(l => !l.got && l.n.kind === 'swipe' && (l.n.last ? t > l.t - this.c.level.ok : Math.abs(l.t - t) <= l.w)); if (s && (s.n.dir === dir || s.n.last)) { s.need = 1; this.hand0 = null; this.judge(s, s.n.last ? 0 : t - s.t); } for (const l of this.live) if (l.path && l.id >= 0 && ANGLE[dir] % Math.PI === 0) l.far = 99; } return true; }
     if (press) { this.down(id, this.laneX(lane), this.H + 200, stamp); for (const l of this.live) if (l.id === id) l.far = 99; } else this.up(id, stamp); return true;
@@ -331,6 +330,8 @@ export class Duel {
     // 四角是點的位子，四邊是滑的；四邊平常很淡，有箭要來才亮
     for (const k of [0, 1]) { const f = this.flash[k]; g.globalAlpha = (0.62 + this.pulse * 0.14 + f * 0.3) * see; g.strokeStyle = f > 0.25 || hot >= 1 ? L.accent : L.ink; g.lineWidth = 2.6 + f * 1.4; for (const q of k ? [CORNER[2], CORNER[3]] : [CORNER[0], CORNER[1]]) { const p = this.spot(q, 1); this.form(q, p.x, p.y, S * (1.1 + f * 0.06)); g.stroke(); } }
     g.strokeStyle = L.ink; g.lineWidth = 2; let come = ''; for (const l of this.live) { if (l.t > this.now + c.level.fall) break; if (!l.got && l.n.kind === 'swipe') come += l.n.dir; } for (const k in EDGE) { g.globalAlpha = (come.includes(k) ? 0.75 : 0.16) * see; const q = EDGE[k], p = this.spot(q, 1); this.form(q, p.x, p.y, S * 1.08); g.stroke(); }
+    // 用電腦玩：開打前與頭幾秒把鍵名印在位子上，手找到位置就淡掉
+    const cap = this.o.keys ?? [], show = this.teach >= 0 ? 1 : Math.min(1, Math.max(0, (9 - lead) / 2)); if (cap.length && show > 0) { g.fillStyle = L.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; [...CORNER, EDGE.L, EDGE.D, EDGE.U, EDGE.R].forEach((q, i) => { const p = this.spot(q, 1), s = cap[i]; g.globalAlpha = show * 0.85 * see; g.font = `600 ${Math.round(S * (s.length > 2 ? 0.24 : 0.36))}px system-ui, sans-serif`; g.fillText(s, p.x, p.y, S); }); }
     for (let k = 0; k < n; k++) { const bad = k < red, a = -Math.PI / 2 + (k + 0.5) * TAU / n, dim = lead < 0 && lead < (k * 4 / n - 4) * 4 * c.six; g.globalAlpha = (dim ? 0.2 : bad ? (red === n - 1 && !this.o.calm ? 0.75 + 0.25 * Math.sin(perf / 70) : 1) : 0.55 + this.pulse * 0.3) * see; g.strokeStyle = bad ? L.bad : L.ink; g.lineWidth = bad ? 6 : 2.4; g.beginPath(); this.path(a, Math.PI / n - 0.09, this.R * (1 + this.pulse * 0.03)); g.stroke(); }
   }
   /** 按住：一條光帶從核心流進角落，換邊的地方整段橫過去，箭號指著要帶的方向 */

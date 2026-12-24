@@ -678,7 +678,7 @@ export class Sound {
   away = false;
   /** 聲音被系統打斷（來電、Siri）的時刻，0 是正常。畫面可能還在，時鐘停著繼續排，恢復時也會一次全響，所以只放行剛斷的三分之一秒 */
   private lost = 0;
-  suspend() { this.away = true; const c = this.ctx as AudioContext | null; if (c?.state === 'running') void c.suspend(); }
+  suspend() { this.away = true; const c = this.ctx as AudioContext | null; if (c && c.state !== 'closed') void c.suspend().catch(() => {}); } // 不看 state：剛回來又切走時還沒變成 running，漏掉就會在背景一直播
   resume() { this.away = false; const c = this.ctx as AudioContext | null; if (c && this.opened) void c.resume().catch(() => {}); } // 不看 state：剛切出去又切回來時，暫停還沒生效，看起來仍是 running
 
   private gain(v: number, ...to: AudioNode[]) { const n = this.ctx!.createGain(); n.gain.value = v; for (const x of to) n.connect(x); return n; }
@@ -886,7 +886,8 @@ export class Sound {
       for (const g of [d.out.gain, d.rev.gain]) g.setTargetAtTime(v * arc, t, s && !fresh ? 0.7 : 0.08);
     }
     if (this.musicVol <= 0.001) { this.unreel(t); return; }
-    if (!k && (this.song.tape || way)) this.roll(part * 8 + bar, t, six * steps);
+    // 音量從 0 拉回來時音檔已經收掉，不等下一小節，隔半拍以內就從中間接上
+    if ((!k || (!d.reel && !(k % 2))) && (this.song.tape || way)) this.roll(part * 8 + bar, t - k * six, six * steps);
     if (d.reel || way) return;
     const now = b.half && k >= steps / 2 ? { ...b, ...b.half } : b;
     const i = b.m.findIndex(m => m[0] === k), hit = i >= 0 && (mode !== 2 || !!plan); // 核心戰的休息段照樣有旋律可以打
@@ -1874,14 +1875,18 @@ export class Sound {
   }
 
   // ── 音色 ──
+  /** 音效用的增益從 0 開始：預設是 1，起點剛好落在整數取樣格時，雜訊的第一個樣本會用原音量漏出去，聽起來是一聲爆點 */
+  private mute(g: GainNode, to: AudioNode) { if (to === this.sfx || to === this.sfxWet || this.side.has(to)) g.gain.value = 0; return g; }
+  /** 接在音效那一路上的節點 */
+  private side = new WeakSet<AudioNode>();
   private env(peak: number, t: number, a: number, d: number, to: AudioNode) {
-    const g = this.ctx!.createGain();
+    const g = this.mute(this.ctx!.createGain(), to);
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
     g.connect(to); return g;
   }
   /** 有持續段的包絡 */
   private hold(peak: number, t: number, a: number, len: number, rel: number, to: AudioNode) {
-    const g = this.ctx!.createGain(), e = t + Math.max(a, len);
+    const g = this.mute(this.ctx!.createGain(), to), e = t + Math.max(a, len);
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.linearRampToValueAtTime(peak * 0.7, e); g.gain.linearRampToValueAtTime(0.0001, e + rel);
     g.connect(to); return g;
   }
@@ -1889,12 +1894,12 @@ export class Sound {
     const o = this.ctx!.createOscillator(); if (typeof type === 'string') o.type = type as OscillatorType; else o.setPeriodicWave(type);
     o.frequency.setValueAtTime(f, t); o.connect(to as AudioNode); o.start(t); o.stop(end); return o;
   }
-  private panned(p: number, to: AudioNode) { const c = this.ctx!; if (!p || !c.createStereoPanner) return to; const n = c.createStereoPanner(); n.pan.value = p; n.connect(to); return n; }
-  private low(f: number, q: number, to: AudioNode) { const b = this.ctx!.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = q; b.connect(to); return b; }
+  private panned(p: number, to: AudioNode) { const c = this.ctx!; if (!p || !c.createStereoPanner) return to; const n = c.createStereoPanner(); n.pan.value = p; n.connect(to); if (to === this.sfx || to === this.sfxWet) this.side.add(n); return n; }
+  private low(f: number, q: number, to: AudioNode) { const b = this.ctx!.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = q; b.connect(to); if (to === this.sfx || to === this.sfxWet || this.side.has(to)) this.side.add(b); return b; }
   /** 播一個取樣音；d 是按住的秒數（0 表示讓它自然衰減），cut 是柔化用的低通 */
   private voice(name: Voice, m: number, t: number, v: number, pan: number, to: AudioNode, d = 0, cut = 0, a = 0) {
     const ctx = this.ctx!, bank = BANKS[name], bufs = this.samples.get(name), g = ctx.createGain();
-    let out = this.panned(pan, to); if (cut) out = this.low(cut, 0.4, out); g.connect(out);
+    let out = this.panned(pan, to); if (cut) out = this.low(cut, 0.4, out); g.connect(out); this.mute(g, out);
     if (!bufs) { this.synth(name, m, t, v, d, g, a); return; }
     let i = 0; bank.notes.forEach((n, j) => { if (Math.abs(n - m) < Math.abs(bank.notes[i] - m)) i = j; });
     const s = ctx.createBufferSource(), rate = 2 ** ((m - bank.notes[i]) / 12);
@@ -2113,7 +2118,7 @@ export class Sound {
     if (perfect && kind !== 'bend') this.glass(n + 12, t + 0.004, 0.075, 0.28, pan * 0.4, this.sfxWet);
   }
   /** 漏掉：悶悶的一下，不搶拍 */
-  slip() { if (!this.ok) return; const t = this.now; this.osc('sine', 130, t, t + 0.14, this.env(0.2, t, 0.002, 0.1, this.sfx)).frequency.exponentialRampToValueAtTime(64, t + 0.09); this.nz(t, 0.05, 0.1, 'lowpass', 700, 0.7, this.sfx); this.knock(t, 0.12, 380, 0.06); }
+  slip() { if (!this.ok) return; const t = this.now; this.osc('sine', 130, t, t + 0.14, this.env(0.2, t, 0.002, 0.1, this.sfx)).frequency.exponentialRampToValueAtTime(64, t + 0.09); this.nz(t, 0.05, 0.1, 'lowpass', 700, 0.7, this.sfx); this.knock(t, this.song.route ? 0.22 : 0.12, 380, 0.06); } // 重編版只有一軌，漏拍時旋律不會悶下去，這一聲要夠清楚
   /** Boss 鎖定：兩聲往上的短哨，聽到就要搶快 */
   warn() { if (!this.ok) return; const t = this.now; [0, 0.1].forEach((d, i) => this.chip(this.pulse, this.tone(4 + i * 2, t) + 12, t + d, 0.06, 0.18, 0, this.sfxWet)); }
   /** Boss 張盾：音往下關起來，聽到就停手 */

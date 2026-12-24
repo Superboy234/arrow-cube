@@ -69,6 +69,9 @@ ok('點飛標題的箭會換出標題方塊，進度還在，按繼續接得回�
 ok('主玩法沒有技能列', await p.evaluate(() => !document.querySelector('.skills') && !document.querySelector('#run')));
 await p.evaluate(() => game.start(game.freeRef('cube', 1, 1, 77), true)); await p.waitForTimeout(1500);
 ok('鑰匙開鎖', await p.evaluate(() => { const g = game.g, i = g.level.arrows.findIndex(a => a.key >= 0), k = g.level.arrows[i].key, h = g.hearts; game.tap(i); const kept = !g.gone.has(i) && g.hearts === h && game.locked(i); let n = 0; while (!g.gone.has(k) && n++ < 90) game.tap(game.isFree(k) ? k : game.bestFree()); return kept && !game.locked(i); }));
+await p.evaluate(() => game.start(game.freeRef('cube', 2, 1, 77), true)); await p.waitForTimeout(1500);
+ok('鎖和鑰匙有連線，平常藏著，指到任一頭才出現', await p.evaluate(() => { const A = game.g.level.arrows, i = A.findIndex(a => a.key >= 0), c = game.chains.find(c => c.a === i && c.b === A[i].key), on = () => c.el.classList.contains('on'); if (!c || on() || getComputedStyle(c.el).opacity !== '0') return false; const r = []; for (const k of [i, A[i].key]) { game.pairUp(k); r.push(on()); game.pairUp(-1); r.push(!on()); } return r.every(Boolean); }));
+ok('鑰匙飛走，連線跟著收掉', await p.evaluate(() => { const g = game.g, A = g.level.arrows, i = A.findIndex(a => a.key >= 0), k = A[i].key; let n = 0; while (!g.gone.has(k) && n++ < 120) game.tap(game.isFree(k) ? k : game.bestFree()); return g.gone.has(k) && !g.gone.has(i) && !game.chains.some(c => c.a === i && c.b === k); }));
 await p.evaluate(() => game.start(game.freeRef('cube', 2, 2, 5), true)); await p.waitForTimeout(1500);
 ok('連動一起走', await p.evaluate(() => { const g = game.g, i = g.level.arrows.findIndex(a => a.link >= 0), m = g.level.arrows[i].link; let n = 0; while (!g.gone.has(i) && n++ < 90) game.tap(game.isFree(i) ? i : game.bestFree()); return g.gone.has(m); }));
 await p.evaluate(() => game.start(game.freeRef('cube', 2, 2, 5), true)); await p.waitForTimeout(1500);

@@ -8,12 +8,17 @@ import { baseOf, BOSS_IDS, hasArr, SONG_IDS, SONGS, Sound } from '../src/audio.t
 import { lanes } from '../src/core/lanes.ts';
 import type { Tune } from '../src/core/chart.ts';
 import { CREDITS } from '../src/credits.ts';
+import { STASH_MB } from '../src/stash.ts';
 const root = new URL('../', import.meta.url), read = (f: string) => JSON.parse(readFileSync(new URL(f, root), 'utf8')), score = (id: string) => read(`src/tracks/rearrange/${id}.json`) as Score, boss = (id: string) => (BOSS_IDS as readonly string[]).includes(id);
 const tune = (id: string): Tune => { const s = score(id), { cut } = cuts(s, boss(id)); return { bpm: s.bpm, steps: s.steps, seed: 7, form: [[0, 0]], parts: Array.from({ length: Math.ceil(s.bars.length / 8) }, (_, p) => Array.from({ length: 8 }, (_, i) => { const [c, b, m] = s.bars[Math.min(p * 8 + i, s.bars.length - 1)]; return { c, b, m }; })), hits: s.bars.map(b => b[3]), cut }; };
 
 test('重編包：二十首都在，速度、拍號、搖擺跟原版一樣，樂譜跟交付的資料一致', () => {
   assert.equal(ARRANGED.length, 20); assert.deepEqual(readdirSync(new URL('studio/deliver/rearrange', root)).filter(f => f.endsWith('.mp3')).map(f => f.slice(0, -4)).sort(), [...ARRANGED].sort()); assert.ok(!hasArr('critical') && !hasArr('stampede') && SONG_IDS.every(hasArr)); assert.equal(baseOf('noon_a'), 'noon');
   for (const id of ARRANGED) { const s = score(id), d = read(`studio/deliver/rearrange/${id}.json`), o = SONGS[id as 'noon'] as { bpm: number; steps: number; swing: number }; assert.deepEqual([s.bpm, s.steps, s.swing, s.bars.length, s.end], [o.bpm, o.steps, o.swing, d.bars, d.end], id); assert.equal(s.bars.reduce((v, b) => v + b[2].length, 0), d.lead.length, id); assert.ok(s.bars.every(b => b[3].length === s.steps && b[0].length > 2), id); assert.equal(SONGS[`${id}_a` as 'noon_a'], SONGS[id as 'noon'], `${id} 還沒下載好要照原版播`); }
+});
+test('先下載全部音樂：說明寫的大小跟檔案差不到 2 MB', () => {
+  const sum = (d: string, re: RegExp) => readdirSync(new URL(d, root)).filter(f => re.test(f)).reduce((v, f) => v + readFileSync(new URL(d + f, root)).length, 0);
+  const mb = (sum('studio/deliver/rearrange/', /mp3$/) + sum('src/tracks/rearrange/', /json$/) + sum('src/tracks/', /mp3$/)) / 1e6; assert.ok(Math.abs(mb - STASH_MB) < 2, `${mb}`);
 });
 test('重編包：Boss 照順序切三段，核心戰在半速段之後，約一分鐘', () => {
   for (const id of ARRANGED) { const s = score(id), { route, cut } = cuts(s, boss(id)), sec = cut.blocks.reduce((v, b) => v + b[2] - b[1], 0) * s.steps * 15 / s.bpm; assert.ok(cut.blocks.every(b => b[3].length === b[2] - b[1] && b[2] <= s.bars.length), id); assert.equal(cut.blocks.filter(b => b[0] === 'climax').length, 1, id); assert.equal(cut.blocks.filter(b => b[0] === 'break').length, 1, id);
