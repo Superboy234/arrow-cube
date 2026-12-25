@@ -9,7 +9,7 @@ import './lanes.css';
 import { build, count, lanes, rankOf, type Fall, type Lanes, type Rank, type Style } from './core/lanes.ts';
 import { Follow } from './core/clock.ts';
 import { ArrowView, type Shot } from './lanes-arrow.ts';
-import { ANGLE, turnBy } from './rhythm.ts';
+import { ANGLE, FLICK, SETTLE, turnBy } from './rhythm.ts';
 import { baseOf, BOSS_IDS, hasArr, hasRemix, SONG_IDS, SONGS, Sound, type BossId, type SongId, type TrackId } from './audio.ts';
 import { better, data, LANES, persist } from './store.ts';
 import { bindable, label } from './keys.ts';
@@ -20,7 +20,7 @@ import type { Theme } from './themes.ts';
 interface Host { ic(d: string): string; sound: Sound; theme(): Theme; /** 收掉小遊戲，回到首頁 */ leave(): void }
 export interface Live { n: Fall; t: number; end: number; /** 頭：0 還沒、1 不錯、2 完美、-1 漏；tail 同，只有長條用 */ got: number; tail: number; /** 手指還按著 */ grip: boolean; /** 頭漏了或暫停過才接上的 */ late: boolean; /** 暫停時正按著：在這個時刻以前接回去都不算漏 */ wait: number; /** 箭頭玩法：路線的每個彎、判到第幾個、哪根手指按著 */ path: { t: number; lane: number; dir: number }[]; k: number; by: number }
 /** 箭頭玩法要看手指怎麼動。used 是剛滑過的方向，停下來或轉向才能再滑；ax、far 是跟著路線時帶了多遠 */
-interface Finger { x: number; hist: { x: number; y: number; t: number }[]; used: number | null; ax: number; far: number }
+interface Finger { x: number; y: number; hist: { x: number; y: number; t: number }[]; used: number | null; ax: number; far: number; /** 按下時沒打中東西 */ free: boolean }
 type Screen = 'pick' | 'setup' | 'tap' | 'play' | 'pause' | 'end';
 
 const S = data.settings, DIRS = ['L', 'D', 'U', 'R'] as const;
@@ -213,7 +213,7 @@ export class LaneGame {
   // ── 判定 ──
   private press(lane: number, id: number, stamp: number, x = 0, y = 0) {
     this.held[lane].add(id); this.glow[lane] = 1; if (!this.synced) return; const j = this.at(stamp), { ok } = this.r;
-    if (this.arrow) { this.fingers.set(id, { x, hist: [{ x, y, t: j }], used: null, ax: x, far: 0 }); this.catch(lane, id, j); return; }
+    if (this.arrow) { this.fingers.set(id, { x, y, hist: [{ x, y, t: j }], used: null, ax: x, far: 0, free: true }); this.catch(lane, id, j); return; }
     const w = this.waits(j).find(l => l.n.lane === lane); if (w) { w.grip = true; w.wait = 0; return; }
     for (let i = this.first; i < this.live.length; i++) { const l = this.live[i];
       if (l.t - j > ok) break; if (l.n.lane !== lane) continue;
@@ -229,18 +229,22 @@ export class LaneGame {
   /** 箭頭玩法按下：按哪裡都算，同一軌的優先，其次挑時間最近的；滑的音要等手指動。跟丟的長帶再按就接上 */
   private catch(lane: number, id: number, j: number) {
     let best: Live | null = null, d = 9, lost: Live | null = this.waits(j)[0] ?? null; for (let i = this.first; i < this.live.length; i++) { const l = this.live[i]; if (l.t - j > this.r.ok) break; const e = Math.abs(l.t - j) + (l.n.lane === lane ? 0 : 0.03); if (!l.got && !l.n.dir && Math.abs(l.t - j) <= this.r.ok && e < d) { best = l; d = e; } if (l.n.end !== undefined && l.got && !l.tail && !l.grip && j < l.end) lost ??= l; }
-    if (best) this.strike(best, j - best.t, id); else if (lost) { lost.grip = true; lost.by = id; if (lost.wait) lost.wait = 0; else lost.late = true; }
+    const f = this.fingers.get(id); if (f && (best || lost)) f.free = false; if (best) this.strike(best, j - best.t, id); else if (lost) { lost.grip = true; lost.by = id; if (lost.wait) lost.wait = 0; else lost.late = true; }
   }
   /** 鍵盤的方向鍵：雙押的兩支箭一下就算兩邊 */
   /** 給空字串是空白鍵：哪個方向都算 */
   private flick(dir: string, stamp: number) { if (!this.synced) return; const j = this.at(stamp); let s = -1; for (let i = this.first; i < this.live.length; i++) { const l = this.live[i]; if (l.t - j > this.r.ok) break; if (!l.got && l.n.dir && (!dir || l.n.dir === dir) && j - l.t <= this.r.ok && (s < 0 || l.n.s === s)) { s = l.n.s; this.strike(l, j - l.t, 0); } } }
   /** 手指移動：帶著長帶轉彎，或是滑。起手到滑完那段時間蓋到拍點就算準 */
   private move(id: number, x: number, y: number, stamp: number) {
-    const f = this.fingers.get(id); if (!f || !this.synced) return; const j = this.at(stamp); f.x = x; f.hist.push({ x, y, t: j }); while (f.hist.length > 2 && j - f.hist[0].t > 0.2) f.hist.shift(); // 手機忙的時候事件很疏，窗太短會把起點丟掉
+    const f = this.fingers.get(id); if (!f || !this.synced) return; const j = this.at(stamp); f.x = x; f.y = y; f.hist.push({ x, y, t: j }); while (f.hist.length > 2 && j - f.hist[0].t > 0.2) f.hist.shift(); // 手機忙的時候事件很疏，窗太短會把起點丟掉
     for (let i = this.first; i < this.live.length && this.live[i].t <= j + 1; i++) { const l = this.live[i], p = l.path[l.k]; if (l.grip && l.by === id && p) { f.far = Math.max(f.far, (x - f.ax) * p.dir); if ((x - f.ax) * p.dir < 0) f.ax = x; } }
-    const a = f.hist[0], dx = x - a.x, dy = y - a.y, dist = Math.hypot(dx, dy), way = Math.atan2(dy, dx); if (f.used !== null && (dist < 7 || (dist > 14 && turnBy(way, f.used) > 1.2))) f.used = null; if (dist < 22 || f.used !== null) return;
-    let wrong: Live | null = null; for (let i = this.first; i < this.live.length; i++) { const l = this.live[i]; if (l.t - j > this.r.ok) break; if (l.got || !l.n.dir || a.t - l.t > this.r.ok) continue; if (turnBy(way, ANGLE[l.n.dir]) > (this.c.level > 2 ? 0.96 : 1.2)) { wrong ??= l; continue; } f.used = way; f.hist = [{ x, y, t: j }]; this.strike(l, a.t <= l.t && j >= l.t ? 0 : j < l.t ? j - l.t : a.t - l.t, id); return; }
-    if (wrong) { f.used = way; f.hist = [{ x, y, t: j }]; if (this.c.level > 3) this.lose(wrong, false); } // 前四級滑錯邊不算，還可以再滑一次
+    this.cut(f, id, j, false);
+  }
+  /** 這根手指算不算滑了一下，跟核心戰的 cut 同一套 */
+  private cut(f: Finger, id: number, j: number, lift: boolean) {
+    const { x, y } = f, a = f.hist[0], dx = x - a.x, dy = y - a.y, dist = Math.hypot(dx, dy), way = Math.atan2(dy, dx); if (f.used !== null && ((dist < 7 && j - a.t > SETTLE) || (dist > 14 && turnBy(way, f.used) > 1.2))) f.used = null; if (dist < (f.free ? FLICK.flick : FLICK.touch) || f.used !== null) return;
+    let wrong: Live | null = null; for (let i = this.first; i < this.live.length; i++) { const l = this.live[i]; if (l.t - j > this.r.ok) break; if (l.got || !l.n.dir || a.t - l.t > this.r.ok) continue; if (turnBy(way, ANGLE[l.n.dir]) > (this.c.level > 2 ? 0.96 : 1.2)) { wrong ??= l; continue; } if (!lift && dist < FLICK.touch && j < l.t - this.r.fine) return; f.used = way; f.free = false; f.hist = [{ x, y, t: j }]; this.strike(l, a.t <= l.t && j >= l.t ? 0 : j < l.t ? j - l.t : a.t - l.t, id); return; }
+    if (wrong && f.free && dist >= FLICK.touch) { f.used = way; f.free = false; f.hist = [{ x, y, t: j }]; if (this.c.level > 3) this.lose(wrong, false); } // 前四級滑錯邊不算，還可以再滑一次
   }
   /** 長帶的彎：手指往那邊帶，或已經在那一軌，就過；用鍵盤只要按著 */
   private bend(l: Live, j: number) {
@@ -250,7 +254,7 @@ export class LaneGame {
     }
   }
   private lift(id: number, stamp: number) {
-    if (this.arrow) { const j = this.at(stamp); for (const h of this.held) h.delete(id); if (this.synced && this.screen === 'play') this.rewait(j, l => l.by === id); if (this.synced && this.screen === 'play') for (let i = this.first; i < this.live.length && this.live[i].t <= j + 1; i++) { const l = this.live[i]; if (l.grip && l.by === id) { if (j >= l.end - this.r.ok && l.k === l.path.length) this.tail(l, !l.late); else l.grip = false; } } this.fingers.delete(id); return; }
+    if (this.arrow) { const j = this.at(stamp), f = this.fingers.get(id); if (f?.free && this.synced && this.screen === 'play') this.cut(f, id, j, true); for (const h of this.held) h.delete(id); if (this.synced && this.screen === 'play') this.rewait(j, l => l.by === id); if (this.synced && this.screen === 'play') for (let i = this.first; i < this.live.length && this.live[i].t <= j + 1; i++) { const l = this.live[i]; if (l.grip && l.by === id) { if (j >= l.end - this.r.ok && l.k === l.path.length) this.tail(l, !l.late); else l.grip = false; } } this.fingers.delete(id); return; }
     this.held.forEach((h, lane) => {
       if (!h.delete(id) || h.size || !this.synced || this.screen !== 'play') return; const j = this.at(stamp); this.rewait(j, l => l.n.lane === lane);
       for (const l of this.live) if (l.grip && l.n.lane === lane) { l.grip = false; const e = j - l.end; if (e < -this.r.ok) this.lose(l, true); else this.tail(l, e >= -this.r.fine * 1.6 && !l.late); }

@@ -22,7 +22,7 @@ export interface Io {
 export interface Opt { /** 從第幾段開始 */ from: number; teach: boolean; zen: boolean; calm: boolean; /** 用滑鼠：示範的是游標，滑的時候不用按著 */ mouse?: boolean; /** 八個位子上印的鍵名：四角、再來左下上右；空的就不印 */ keys?: string[] }
 
 interface Live { n: Note; t: number; end: number; /** 判定範圍，兩個音靠得很近時各分一半 */ w: number; /** 0 還沒、1 不錯、2 完美、-1 漏 */ got: number; /** 雙押還差幾下；先按的是哪一邊 */ need: number; side: number; path?: { t: number; lane: number; dir: number }[]; k: number; /** 按著它的手指 */ id: number; ax: number; far: number; dead: number }
-interface Finger { x: number; y: number; t: number; /** 沒校正過的時刻 */ raw: number; hist: { x: number; y: number; t: number }[]; /** 剛滑過，停下來或轉向才能再滑 */ used: number | null }
+interface Finger { x: number; y: number; t: number; /** 沒校正過的時刻 */ raw: number; hist: { x: number; y: number; t: number }[]; /** 剛滑過，停下來或轉向才能再滑 */ used: number | null; /** 按下時沒打中東西：這一下就是要滑 */ free: boolean }
 /** 位子：從核心看出去的方向（橢圓半徑的倍數）；箭才有 dir */
 interface Seat { x: number; y: number; dir?: string }
 interface Fx { k: 'hit' | 'in' | 'away' | 'drop' | 'touch'; t: number; at: Seat; c: string; big: number; part?: Part; x: number; y: number }
@@ -34,8 +34,10 @@ export const ANGLE: Record<string, number> = { R: 0, D: Math.PI / 2, L: Math.PI,
 const CORNER: Seat[] = [{ x: -0.74, y: 0.72 }, { x: -0.74, y: -0.72 }, { x: 0.74, y: -0.72 }, { x: 0.74, y: 0.72 }], EDGE: Record<string, Seat> = { R: { x: 1, y: 0, dir: 'R' }, L: { x: -1, y: 0, dir: 'L' }, U: { x: 0, y: -1, dir: 'U' }, D: { x: 0, y: 1, dir: 'D' } }, SEATS = [...CORNER, ...Object.values(EDGE)];
 const TAU = Math.PI * 2;
 const NONE = { x: 0, y: 0, w: 0, h: 0 };
-/** 滑多遠才算：手指、按著滑鼠、沒按就劃過去 */
-const FLICK = { touch: 22, drag: 16, sweep: 36 };
+/** 滑多遠才算：手指、按著滑鼠、沒按就劃過去。手機上輕輕一甩常常不到 20 像素，所以按下時沒打中東西的手指 flick 就算；打中點的手指會跟著滾一小段，要滑滿 touch 才不會誤觸 */
+export const FLICK = { touch: 22, flick: 12, drag: 16, sweep: 36 };
+/** 手指滑完還會往前帶一段。這麼久才動不到 7 像素，才算停下來；只看距離的話，更新率高的手機每次只回報幾像素，會被當成又滑了一次 */
+export const SETTLE = 0.045;
 /** 滑鼠停這麼久再動就是新的一劃；只看位移的話，停一下再用力甩，第一步就超過門檻，會一直當成上一劃 */
 const REST = 0.06;
 const left = (lane: number) => lane < 2;
@@ -93,16 +95,16 @@ export class Duel {
   // ── 手指 ──
   /** solo：滑鼠這種只有一個點的，不分左右手，雙押按一下就算 */
   down(id: number, x: number, y: number, stamp: number, solo = false) {
-    if (!this.on) return false; const t = this.at(stamp); this.expire(t); if (!this.on) return false; /* 收漏的那一下可能剛好被震開 */ this.hand0 = { x, y }; if (solo) this.track(x, y, t, true); this.fingers.set(id, { x, y, t, raw: t + this.lag, hist: [{ x, y, t }], used: null }); if (!solo) this.flash[x < this.W / 2 ? 0 : 1] = 1; if (!this.shut) { this.taps.push(t + this.lag); this.learn(); }
+    if (!this.on) return false; const t = this.at(stamp); this.expire(t); if (!this.on) return false; /* 收漏的那一下可能剛好被震開 */ this.hand0 = { x, y }; if (solo) this.track(x, y, t, true); this.fingers.set(id, { x, y, t, raw: t + this.lag, hist: [{ x, y, t }], used: null, free: true }); if (!solo) this.flash[x < this.W / 2 ? 0 : 1] = 1; if (!this.shut) { this.taps.push(t + this.lag); this.learn(); }
     this.fx.push({ k: 'touch', t: this.perf, at: CORNER[0], c: this.look.ink, big: 0.6, x, y });
     if (this.shut) { if (!this.skipped) { this.skipped = true; this.io.scene(false, 0, true); } return false; } // 過場點一下就跳掉
     // 普通以上要用對的那隻手；正中間一條兩邊都算
     const near = solo || Math.abs(x - this.W / 2) < this.W * 0.07, strict = !near && this.c.level.pairs > 0 && !this.o.zen && !this.o.calm && this.teach < 0, me = x < this.W / 2 ? 0 : 1, wrong = (l: Live) => l.n.kind !== 'swipe' && (l.need === 1 && l.side >= 0 ? !near && l.side === me : strict && l.n.twin === undefined && left(l.n.lane) !== (me === 0));
     let best: Live | null = null, d = 9;
     for (const l of this.live) { if (l.t - t > 0.5) break; if (l.got || l.need < 1 || wrong(l)) continue; const e = Math.abs(l.t - t); if (l.n.last ? t > l.t - this.c.level.ok : e <= l.w) if (e < d) { best = l; d = e; } }
-    if (best && best.n.kind !== 'swipe') { if (best.n.twin !== undefined) best.side = me; const e = best.n.last ? 0 : t - best.t; this.judge(best, e); if (solo && best.need > 0) this.judge(best, e); if (best.path) { best.id = id; best.ax = x; best.far = 0; } return true; }
+    const f = this.fingers.get(id)!; if (best && best.n.kind !== 'swipe') { f.free = false; if (best.n.twin !== undefined) best.side = me; const e = best.n.last ? 0 : t - best.t; this.judge(best, e); if (solo && best.need > 0) this.judge(best, e); if (best.path) { best.id = id; best.ax = x; best.far = 0; } return true; }
     // 跟丟了，再按回去就接上
-    const h = this.live.find(l => l.path && l.id < 0 && t > l.t - 0.02 && t < l.end); if (h) { h.id = id; h.ax = x; h.far = 0; return true; }
+    const h = this.live.find(l => l.path && l.id < 0 && t > l.t - 0.02 && t < l.end); if (h) { f.free = false; h.id = id; h.ax = x; h.far = 0; return true; }
     if (best) return false; // 滑的音等手指動
     // 太早按：提早太多會漏掉那顆，所以亂點過不了
     if (this.o.zen || this.teach >= 0 || this.c.level.lax) return false;
@@ -122,16 +124,22 @@ export class Duel {
   move(id: number, x: number, y: number, stamp: number, solo = false) {
     if (!this.on) return false; const f = this.fingers.get(id), t = this.at(stamp); this.expire(t); if (!this.on) return false; if (!f) return solo && this.sweep(x, y, t); if (solo) { this.track(x, y, t, true); if (t - f.hist[f.hist.length - 1].t > REST) f.used = null; } f.x = x; f.y = y; f.hist.push({ x, y, t }); while (f.hist.length > 2 && t - f.hist[0].t > 0.12) f.hist.shift();
     for (const l of this.live) if (l.id === id && l.path) { const p = l.path[l.k]; if (p?.dir) l.far = Math.max(l.far, (x - l.ax) * p.dir); if (p?.dir && (x - l.ax) * p.dir < 0) l.ax = x; }
-    const a = f.hist[0], dx = x - a.x, dy = y - a.y, dist = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
-    if (f.used !== null && (dist < 7 || (dist > 14 && turnBy(ang, f.used) > 1.2))) f.used = null;
-    if (dist < (solo ? FLICK.drag : FLICK.touch) || f.used !== null || this.shut) return false;
+    return this.cut(f, t, solo, false);
+  }
+  /** 這根手指到現在為止算不算滑了一下。lift：手指離開了，短短一甩不會再變長 */
+  private cut(f: Finger, t: number, solo: boolean, lift: boolean) {
+    const { x, y } = f, a = f.hist[0], dx = x - a.x, dy = y - a.y, dist = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+    if (f.used !== null && ((dist < 7 && (solo || t - a.t > SETTLE)) || (dist > 14 && turnBy(ang, f.used) > 1.2))) f.used = null;
+    if (dist < (solo ? FLICK.drag : f.free ? FLICK.flick : FLICK.touch) || f.used !== null || this.shut) return false;
     const k = this.taps.indexOf(f.raw); if (k >= 0) this.taps.splice(k, 1); // 這一下是滑，起手的時間不準，不拿來對時
-    const s = this.live.find(l => !l.got && l.n.kind === 'swipe' && l.need > 0 && (l.n.last ? t > l.t - this.c.level.ok : a.t - l.t <= l.w && l.t - t <= l.w)); if (!s) return false;
-    f.used = ang; f.hist = [{ x, y, t }];
-    if (turnBy(ang, ANGLE[s.n.dir!]) > (this.c.level.pairs ? 0.96 : 1.2)) { if (!s.n.last && this.teach < 0 && !this.c.level.lax) this.lose(s); return false; }
+    const near = this.live.filter(l => !l.got && l.n.kind === 'swipe' && l.need > 0 && (l.n.last ? t > l.t - this.c.level.ok : a.t - l.t <= l.w && l.t - t <= l.w)), wide = this.c.level.pairs ? 0.96 : 1.2;
+    // 兩手緊接著往不同方向滑時，窗裡有兩支箭：挑方向對、時間最近的，不要拿去對另一隻手那支
+    const mine = near.filter(l => turnBy(ang, ANGLE[l.n.dir!]) <= wide).reduce<Live | undefined>((m, l) => (m && Math.abs(m.t - t) <= Math.abs(l.t - t) ? m : l), undefined), s = mine ?? near[0], off = !mine; if (!s) return false; if (!solo && (off ? !f.free || dist < FLICK.touch : !lift && dist < FLICK.touch && t < s.t - this.c.level.fine)) return false; // 點完手指滾掉的、剛起步方向還不準的，都不罰；還太早就等他滑完再算
+    f.used = ang; f.hist = [{ x, y, t }]; f.free = false; // 同一根手指沒離開又滑，多半是收手，方向錯不罰
+    if (off) { if (!s.n.last && this.teach < 0 && !this.c.level.lax) this.lose(s); return false; }
     this.hand0 = { x, y }; const e = s.n.last || (a.t <= s.t && t >= s.t) ? 0 : t < s.t ? t - s.t : a.t - s.t; this.judge(s, e); if (solo && s.need > 0) this.judge(s, e); return true;
   }
-  up(id: number, stamp: number) { const t = this.at(stamp); if (this.on) this.expire(t); if (this.mouse) this.mouse.on = false; for (const l of this.live) if (l.id === id) { if (l.path && !l.dead && l.k === l.path.length - 1 && t >= l.end - this.c.level.ok) this.nodes(l, l.end); l.id = -1; } this.fingers.delete(id); }
+  up(id: number, stamp: number) { const t = this.at(stamp), f = this.fingers.get(id); if (this.on) this.expire(t); if (this.on && f?.free) this.cut(f, t, false, true); if (this.mouse) this.mouse.on = false; for (const l of this.live) if (l.id === id) { if (l.path && !l.dead && l.k === l.path.length - 1 && t >= l.end - this.c.level.ok) this.nodes(l, l.end); l.id = -1; } this.fingers.delete(id); }
   /** 鍵盤：四個位子的鍵是點與按住，四個方向的鍵是滑，玩家可以改。兩隻手擺在位子鍵上就沒手按方向了，所以空白鍵（拇指）哪個方向的箭都算 */
   binds = (): { keys: string[]; dirs: string[] } => ({ keys: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'], dirs: ['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'] });
   key(code: string, press: boolean, stamp: number): boolean {
@@ -146,10 +154,12 @@ export class Duel {
   private expire(t: number, late = 0) {
     for (const l of this.live) {
       if (l.t > t || !this.on) break;
-      if (!l.got && !l.n.last && t > l.t + l.w + late) { if (l.dead) l.got = 1; else this.lose(l); }
+      if (!l.got && !l.n.last && t > l.t + l.w + late && !(l.n.kind === 'swipe' && this.moving(l, t))) { if (l.dead) l.got = 1; else this.lose(l); }
       if (l.path && l.got && l.k < l.path.length) this.nodes(l, t, late);
     }
   }
+  /** 拍點前就按下、正滑到一半的手指：等他滑完，不要在半路判漏 */
+  private moving(l: Live, t: number) { for (const f of this.fingers.values()) if (f.free && f.used === null && f.t <= l.t && f.t > l.t - 0.12 && t < f.t + 0.16) return true; return false; }
   private judge(l: Live, err: number) {
     const good = Math.abs(err) <= this.c.level.fine * (this.o.calm ? 1.5 : 1), first = !l.got && l.need === (l.n.twin === undefined ? 1 : 2);
     l.need--; const twin = l.n.twin !== undefined, lane = twin && !first ? l.n.twin! : l.n.lane, part: Part = twin ? 'twin' : l.n.kind;
